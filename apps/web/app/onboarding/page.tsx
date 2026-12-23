@@ -105,7 +105,7 @@ export default function OnboardingPage() {
     <DashboardShell user={user} features={features} signOut={signOut}>
       <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Business account setup</h1>
-        {!showIntake && <Link href="/dashboard" className="nx-workspace-button min-h-11">Back to Home</Link>}
+        {!showIntake && <Link href="/dashboard" className="nx-workspace-button min-h-10">Back to Home</Link>}
       </header>
 
       {err && (
@@ -154,14 +154,14 @@ export default function OnboardingPage() {
                 type="button"
                 disabled={refreshing}
                 onClick={() => void refresh()}
-                className="nx-workspace-button mt-3 min-h-11"
+                className="nx-workspace-button mt-3 min-h-10"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
                 {t("onboarding.refresh")}
               </button>
             )}
             {status.completed && canEditProfile && (
-              <button type="button" onClick={() => setEditingProfile(true)} className="nx-workspace-button mt-3 min-h-11">
+              <button type="button" onClick={() => setEditingProfile(true)} className="nx-workspace-button mt-3 min-h-10">
                 Review profile
               </button>
             )}
@@ -210,7 +210,7 @@ function Checklist({ status, onEditProfile }: { status: OnboardingStatus; onEdit
                 </div>
                 <p className="mt-2 text-sm leading-5 text-[var(--nx-muted)]">{step.description}</p>
                 {step.key === "complete_profile" ? onEditProfile && (
-                  <button type="button" onClick={onEditProfile} className="nx-workspace-button mt-4 min-h-11">
+                  <button type="button" onClick={onEditProfile} className="nx-workspace-button mt-4 min-h-10">
                     {step.ctaLabel} <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                 ) : <Link
@@ -245,7 +245,7 @@ function StepBubble({ done, index }: { done: boolean; index: number }) {
 function CompletionCard() {
   const { t } = useI18n();
   return (
-    <div className="rounded-md border border-emerald-300 bg-emerald-50 p-6 text-center shadow-sm">
+    <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-6 text-center shadow-sm">
       <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-600 text-2xl text-white">
         ✓
       </div>
@@ -256,7 +256,7 @@ function CompletionCard() {
       <div className="mt-5 grid gap-3 text-left sm:grid-cols-3">
         <Link
           href="/dashboard"
-          className="rounded-md border border-emerald-300 bg-white p-3 text-sm hover:border-emerald-500"
+          className="nx-workspace-button min-h-10 rounded-xl px-4"
         >
           <div className="font-semibold text-slate-900">{t("onboarding.openDashboard")}</div>
           <div className="mt-1 text-xs text-slate-600">
@@ -265,7 +265,7 @@ function CompletionCard() {
         </Link>
         <Link
           href="/inbox"
-          className="rounded-md border border-emerald-300 bg-white p-3 text-sm hover:border-emerald-500"
+          className="nx-workspace-button min-h-10 rounded-xl px-4"
         >
           <div className="font-semibold text-slate-900">{t("onboarding.watchInbox")}</div>
           <div className="mt-1 text-xs text-slate-600">
@@ -274,7 +274,7 @@ function CompletionCard() {
         </Link>
         <Link
           href="/campaigns"
-          className="rounded-md border border-emerald-300 bg-white p-3 text-sm hover:border-emerald-500"
+          className="nx-workspace-button min-h-10 rounded-xl px-4"
         >
           <div className="font-semibold text-slate-900">{t("onboarding.sendCampaign")}</div>
           <div className="mt-1 text-xs text-slate-600">
@@ -286,7 +286,7 @@ function CompletionCard() {
   );
 }
 
-const intakeInput = "nx-workspace-field mt-2 min-h-11 w-full";
+const intakeInput = "nx-workspace-field mt-2 min-h-10 w-full";
 const INTAKE_COUNTRIES = [
   "India",
   "United States",
@@ -356,7 +356,7 @@ function IntakeWizard({
   return (
     <form onSubmit={(event) => { event.preventDefault(); void submit(); }} className="nx-surface mx-auto max-w-3xl p-5 sm:p-7">
       <h2 className="text-lg font-semibold text-[var(--nx-text)]">{onCancel ? "Review your business profile" : "Tell us about your business"}</h2>
-      {err && <p role="alert" className="mt-4 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">{err}</p>}
+      {err && <p role="alert" className="mt-4 rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">{err}</p>}
       <fieldset disabled={busy} className="mt-5 grid min-w-0 gap-4 sm:grid-cols-2">
         <label className="text-sm font-medium text-[var(--nx-text)]">
           Business name
@@ -391,9 +391,9 @@ function IntakeWizard({
         </label>
       </fieldset>
       <div className="mt-6 flex flex-wrap justify-end gap-2">
-        {onCancel ? <button type="button" disabled={busy} onClick={onCancel} className="nx-workspace-button min-h-11">Cancel</button>
-          : <Link href="/dashboard" className="nx-workspace-button min-h-11">Set up later</Link>}
-        <button type="submit" disabled={busy || !name.trim() || !country} className="nx-workspace-button nx-workspace-button-primary min-h-11">
+        {onCancel ? <button type="button" disabled={busy} onClick={onCancel} className="nx-workspace-button min-h-10">Cancel</button>
+          : <Link href="/dashboard" className="nx-workspace-button min-h-10">Set up later</Link>}
+        <button type="submit" disabled={busy || !name.trim() || !country} className="nx-workspace-button nx-workspace-button-primary min-h-10">
           {busy ? "Saving…" : "Save profile"}
         </button>
       </div>

@@ -49,6 +49,7 @@ router.get("/limits", async (req: RequestWithAuth, res: Response, next: NextFunc
 
 const limitsSchema = z.object({
   monthlyCapCents: z.number().int().min(0).max(AI_LIMIT_MAX_CAP_CENTS).nullable(),
+  dailyCapCents: z.number().int().min(0).max(AI_LIMIT_MAX_CAP_CENTS).nullable().optional(),
   chatReplyCap: z.number().int().min(1).max(AI_LIMIT_MAX_CHAT_REPLIES).nullable(),
 });
 router.put("/limits", async (req: RequestWithAuth, res: Response, next: NextFunction) => {

@@ -298,7 +298,7 @@ function DisplayNameStatusWorkspace({ auth }: { auth: ReturnType<typeof useAuth>
                         type="button"
                         onClick={() => void syncCase(item)}
                         disabled={!canManage || !item.connected || busy || syncingId === item.tenantId}
-                        className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:border-emerald-300 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                       >
                         <RefreshCw className={`h-3.5 w-3.5 ${syncingId === item.tenantId ? "animate-spin" : ""}`} />
                         Sync Meta

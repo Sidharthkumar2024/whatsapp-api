@@ -172,6 +172,7 @@ function validCoordinate(value: unknown, maximum: number) {
 function expectedOutputs(node: ToolNode): string[] {
   if (node.type === "CONDITION" && node.config.conditions) return ["yes", "no"];
   if (node.type === "BOOK_APPOINTMENT") return ["booked", "no_time"];
+  if (node.type === "PAYMENT_LINK") return ["paid", "unpaid"];
   if (node.type === "BUSINESS_HOURS_CHECK") return ["open", "closed"];
   if (node.type === "ASK_QUESTION" || node.type === "ASK_LOCATION") return ["answered"];
   if (node.type === "AB_SPLIT" || node.type === "RANDOMIZER") {

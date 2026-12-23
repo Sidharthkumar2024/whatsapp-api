@@ -195,6 +195,21 @@ export function matchesConditionGroups(value: unknown, fields: ConditionFields):
   }));
 }
 
+const wordCharacter = /[\p{L}\p{M}\p{N}_]/u;
+
+/** The keyword anywhere in the message as a whole word: "price" matches "What is the price?", not "priceless". */
+function containsWholeWord(text: string, keyword: string): boolean {
+  const first = [...keyword][0];
+  const last = [...keyword].at(-1)!;
+  for (let at = text.indexOf(keyword); at !== -1; at = text.indexOf(keyword, at + 1)) {
+    const before = [...text.slice(Math.max(0, at - 2), at)].at(-1);
+    const after = [...text.slice(at + keyword.length, at + keyword.length + 2)][0];
+    if (!(before && wordCharacter.test(first) && wordCharacter.test(before)) &&
+        !(after && wordCharacter.test(last) && wordCharacter.test(after))) return true;
+  }
+  return false;
+}
+
 export function matchesTriggerKeyword(message: string, keyword: string, mode?: z.infer<typeof matchMode>) {
   const value = keyword.trim();
   if (!value) return false;
@@ -205,6 +220,6 @@ export function matchesTriggerKeyword(message: string, keyword: string, mode?: z
     case "contains": return text.includes(lower);
     case "startsWith": return text.startsWith(lower);
     case "regex": return safeTest(value, message);
-    default: return text === lower || text.startsWith(`${lower} `) || text.includes(` ${lower} `);
+    default: return containsWholeWord(text, lower);
   }
 }

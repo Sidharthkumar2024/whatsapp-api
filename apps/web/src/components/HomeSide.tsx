@@ -26,7 +26,7 @@ export function HomeAssistant() {
         <div className="mt-4 grid gap-2">
           {IDEAS.map((idea) => (
             <button key={idea} type="button" onClick={() => setPrompt(idea)}
-              className="min-h-11 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-4 py-2 text-start text-sm font-medium text-[var(--nx-text)] transition-colors hover:border-[var(--nx-control-selected-border)] hover:bg-[var(--nx-live-soft)]">
+              className="text-start nx-workspace-button min-h-10 rounded-xl px-4">
               {idea}
             </button>
           ))}

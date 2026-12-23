@@ -206,7 +206,7 @@ export default function PartnerProposalsPage() {
           aria-label="Filter proposal status"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as ProposalStatus | "ALL")}
-          className="min-h-12 w-fit rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-xs font-semibold text-[var(--nx-text)] outline-none focus:border-indigo-500"
+          className="min-h-10 w-fit rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-xs font-semibold text-[var(--nx-text)] outline-none focus:border-indigo-500"
         >
           <option value="ALL">All statuses</option>
           {STATUS_OPTIONS.map((status) => (
@@ -216,7 +216,7 @@ export default function PartnerProposalsPage() {
       </div>
 
       {err && (
-        <div className="mb-5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-700">
+        <div className="mb-5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-700">
           {err}
         </div>
       )}
@@ -265,20 +265,20 @@ export default function PartnerProposalsPage() {
                 onChange={(e) => setBrief((prev) => ({ ...prev, goals: e.target.value }))}
                 placeholder="Missed appointment leads, slow replies, no campaign analytics..."
                 rows={4}
-                className="min-h-28 mt-1 w-full resize-none rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-sm text-[var(--nx-text)] outline-none focus:border-indigo-500"
+                className="min-h-28 mt-1 w-full resize-none rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-sm text-[var(--nx-text)] outline-none focus:border-indigo-500"
               />
             </label>
             <button
               onClick={generateDraft}
               disabled={busy === "generate" || !brief.prospectName.trim() || !brief.industry.trim()}
-              className="min-h-12 inline-flex items-center justify-center gap-2 rounded-lg bg-[#0b8560] px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-black/5 hover:bg-[#0b7454] disabled:opacity-50 sm:col-span-2"
+              className="sm:col-span-2 nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
             >
               <Sparkles className="h-4 w-4" />
               {busy === "generate" ? "Generating..." : "Generate proposal"}
             </button>
           </div>
 
-          <div className="mt-5 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+          <div className="mt-5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
             <div className="mb-3 flex items-center justify-between gap-3">
               <div>
                 <div className="text-xs font-bold uppercase tracking-wider text-[var(--nx-muted)]">
@@ -291,7 +291,7 @@ export default function PartnerProposalsPage() {
               <button
                 onClick={saveProposal}
                 disabled={busy === "save" || !draftJson.trim()}
-                className="min-h-12 inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+                className="nx-workspace-button nx-workspace-button-primary min-h-8 rounded-xl px-3 text-xs"
               >
                 <Save className="h-4 w-4" />
                 {busy === "save" ? "Saving..." : "Save"}
@@ -303,7 +303,7 @@ export default function PartnerProposalsPage() {
               rows={15}
               spellCheck={false}
               placeholder="Generated proposal JSON appears here."
-              className="min-h-28 w-full resize-y rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 font-mono text-xs leading-5 text-[var(--nx-text)] outline-none focus:border-indigo-500"
+              className="min-h-28 w-full resize-y rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 font-mono text-xs leading-5 text-[var(--nx-text)] outline-none focus:border-indigo-500"
             />
           </div>
         </div>
@@ -319,7 +319,7 @@ export default function PartnerProposalsPage() {
                   <h2 className="mt-3 text-xl font-black tracking-tight text-[var(--nx-text)]">{draft.title}</h2>
                   <p className="mt-2 text-sm leading-6 text-[var(--nx-text)]">{preview.executiveSummary}</p>
                 </div>
-                <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-4 py-3 text-right">
+                <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-4 py-3 text-right">
                   <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-800">Monthly</div>
                   <div className="text-xl font-black text-[var(--nx-text)]">
                     {preview.recommendedPlan.currency} {preview.recommendedPlan.priceMonthly.toLocaleString()}
@@ -378,7 +378,7 @@ export default function PartnerProposalsPage() {
           </div>
           <button
             onClick={() => void load()}
-            className="rounded-lg border border-[var(--nx-border)] px-3 py-2 text-xs font-semibold text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)]"
+            className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
           >
             Refresh
           </button>

@@ -157,6 +157,7 @@ import needsAttentionRoutes from "./routes/needs-attention.routes";
 import adPlansRoutes from "./routes/ad-plans.routes";
 import channelAvailabilityRoutes, { adminChannelAvailabilityRouter } from "./routes/channel-availability.routes";
 import googleAdsRoutes from "./routes/google-ads.routes";
+import { aiAppsRoutes, mcpRoutes } from "./routes/ai-apps.routes";
 import adsOAuthRoutes from "./routes/ads-oauth.routes";
 import devicesRoutes from "./routes/devices.routes";
 import complianceRoutes from "./routes/compliance.routes";
@@ -449,6 +450,9 @@ app.use(
 // Leads from portals and forms; the private URL token is the credential.
 app.use("/webhooks/leads", redisRateLimit({ name: "lead-sources", windowMs: 60 * 1000, max: 600 }), leadSourceIntakeRoutes);
 
+// AI apps connector (ADR-112): own sign-in, own limits, no browser session.
+app.use(mcpRoutes);
+
 const apiLimiter = redisRateLimit({
   name: "api",
   windowMs: 15 * 60 * 1000,
@@ -604,6 +608,7 @@ app.use("/api/v1/webhooks", webhooksRoutes);
 app.use("/api/v1/domains", domainsRoutes);
 app.use("/api/v1/wallets", walletsRoutes);
 app.use("/api/v1/api-keys", apiKeysRoutes);
+app.use("/api/v1/ai-apps", aiAppsRoutes);
 app.use("/api/v1/secret-vault", secretVaultRoutes);
 app.use("/api/v1/ai-providers", aiProvidersRoutes);
 app.use("/api/v1/2fa", twoFactorRoutes);

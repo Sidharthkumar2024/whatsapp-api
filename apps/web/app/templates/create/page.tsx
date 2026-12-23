@@ -787,7 +787,7 @@ export default function CreateTemplatePage() {
       </header>
 
       {err && (
-        <div role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+        <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
           {err}
         </div>
       )}
@@ -1552,7 +1552,7 @@ function Step1({
                 aria-describedby={`template-category-${id}`}
                 aria-pressed={category === id}
                 onClick={() => onCategory(id)}
-                className="flex min-w-0 gap-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 text-start transition-colors hover:bg-[var(--nx-surface-raised)] aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)] sm:flex-col"
+                className="min-w-0 text-start aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)] sm:flex-col nx-workspace-button min-h-10 rounded-xl px-4"
               >
                 <span className={`grid size-8 shrink-0 place-items-center rounded-lg ${tone}`}><Icon size={16} aria-hidden="true" /></span>
                 <span className="min-w-0">
@@ -1578,9 +1578,9 @@ function Step1({
                 aria-label={label}
                 aria-describedby={`template-format-${id}`}
                 onClick={() => onType(id)}
-                className="flex w-full items-center gap-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 text-start transition-colors hover:border-[var(--nx-border-strong)] hover:bg-[var(--nx-surface-raised)] aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)]"
+                className="w-full text-start aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)] nx-workspace-button min-h-10 rounded-xl px-4"
               >
-                <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--nx-surface-raised)] text-[var(--ag-green-strong)]">
+                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[var(--nx-surface-raised)] text-[var(--ag-green-strong)]">
                   <Icon size={17} aria-hidden="true" />
                 </span>
                 <span className="min-w-0 flex-1">
@@ -1641,11 +1641,11 @@ function VariableMenu({ label, onAdd, disabled, includeCustom, iconOnly }: {
       <DropdownMenu.Portal>
         <DropdownMenu.Content data-portal-appearance-overlay align="end" sideOffset={5} className="z-50 min-w-40 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1.5 shadow-lg">
           {VARIABLE_SUGGESTIONS.map((suggestion) => (
-            <DropdownMenu.Item key={suggestion.label} onSelect={() => onAdd(suggestion)} className="nx-popover-item flex cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm text-[var(--nx-text)] outline-none data-[highlighted]:bg-[var(--nx-control-selected)]">
+            <DropdownMenu.Item key={suggestion.label} onSelect={() => onAdd(suggestion)} className="nx-popover-item flex cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2 text-sm text-[var(--nx-text)] outline-none data-[highlighted]:bg-[var(--nx-control-selected)]">
               {suggestion.label}<span className="text-xs text-[var(--nx-muted)]">{suggestion.sample}</span>
             </DropdownMenu.Item>
           ))}
-          {includeCustom && <DropdownMenu.Item onSelect={() => onAdd()} className="nx-popover-item cursor-pointer rounded-lg px-3 py-2 text-sm text-[var(--nx-text)] outline-none data-[highlighted]:bg-[var(--nx-control-selected)]">Custom variable</DropdownMenu.Item>}
+          {includeCustom && <DropdownMenu.Item onSelect={() => onAdd()} className="nx-popover-item cursor-pointer rounded-xl px-3 py-2 text-sm text-[var(--nx-text)] outline-none data-[highlighted]:bg-[var(--nx-control-selected)]">Custom variable</DropdownMenu.Item>}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
@@ -1785,16 +1785,16 @@ function AddButtonMenu({
             key={option.type}
             disabled={!!reason}
             onSelect={() => onAdd(option.type)}
-            className="nx-popover-item flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm outline-none data-[highlighted]:bg-[var(--nx-control-selected)] data-[disabled]:cursor-default data-[disabled]:opacity-65"
+            className="nx-popover-item flex min-h-10 cursor-pointer items-center gap-2.5 rounded-xl px-2 py-1.5 text-sm outline-none data-[highlighted]:bg-[var(--nx-control-selected)] data-[disabled]:cursor-default data-[disabled]:opacity-65"
           >
-            <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]"><TemplateButtonIcon type={option.type} /></span>
+            <span className="grid size-7 shrink-0 place-items-center rounded-xl bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]"><TemplateButtonIcon type={option.type} /></span>
             <span className="grid gap-0.5">{option.label}{reason && <span className="text-xs text-[var(--nx-muted)]">{reason}</span>}</span>
           </DropdownMenu.Item>;
         })}
         {showCallingAvailability && <>
           <DropdownMenu.Separator className="my-1 border-t border-[var(--nx-border)]" />
-          <DropdownMenu.Item disabled className="flex items-start gap-2.5 rounded-lg px-2 py-1.5 text-[var(--nx-muted)]">
-            <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-[var(--nx-surface-raised)]"><Phone size={14} aria-hidden="true" /></span>
+          <DropdownMenu.Item disabled className="flex items-start gap-2.5 rounded-xl px-2 py-1.5 text-[var(--nx-muted)]">
+            <span className="grid size-7 shrink-0 place-items-center rounded-xl bg-[var(--nx-surface-raised)]"><Phone size={14} aria-hidden="true" /></span>
             <span className="grid gap-0.5"><span className="text-sm font-medium">Call WhatsApp number</span><span className="text-xs">Requires a number with WhatsApp Calling enabled.</span></span>
           </DropdownMenu.Item>
         </>}

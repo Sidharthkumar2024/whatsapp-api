@@ -171,7 +171,7 @@ export default function BlueTickAssistancePage() {
         ) : loadError ? (
           <div className="nx-surface p-5">
             <p role="alert" className="text-sm text-red-700 dark:text-red-300">{loadError}</p>
-            <button type="button" className="nx-workspace-button mt-3 min-h-11" onClick={() => { setLoaded(null); setReload(value => value + 1); }}>Retry</button>
+            <button type="button" className="nx-workspace-button mt-3 min-h-10" onClick={() => { setLoaded(null); setReload(value => value + 1); }}>Retry</button>
           </div>
         ) : !billing ? (
           <p role="status" className="text-sm text-[var(--nx-muted)]">Loading assistance and orders…</p>
@@ -191,7 +191,7 @@ export default function BlueTickAssistancePage() {
                 <p className="mt-3 text-sm text-[var(--nx-muted)]">
                   {orderInProgress ? "Finish the order below before starting another purchase." : "After payment is verified, enter your name, WhatsApp number and email for Support."}
                 </p>
-                <button type="button" className="nx-workspace-button nx-workspace-button-primary mt-4 min-h-11"
+                <button type="button" className="nx-workspace-button nx-workspace-button-primary mt-4 min-h-10"
                   disabled={Boolean(busy) || orderInProgress} onClick={() => startCheckout(quote)}>
                   {busy === "purchase" ? "Opening checkout…" : "Buy Now"}
                 </button>
@@ -218,8 +218,8 @@ export default function BlueTickAssistancePage() {
                   )}
                   {pending && (
                     <div className="mt-4 flex flex-wrap gap-2">
-                      {url && !busy && <a href={url} className="nx-workspace-button nx-workspace-button-primary min-h-11">Continue payment</a>}
-                      <button type="button" className="nx-workspace-button min-h-11" disabled={Boolean(busy)} onClick={() => void checkStatus(order.id)}>
+                      {url && !busy && <a href={url} className="nx-workspace-button nx-workspace-button-primary min-h-10">Continue payment</a>}
+                      <button type="button" className="nx-workspace-button min-h-10" disabled={Boolean(busy)} onClick={() => void checkStatus(order.id)}>
                         {busy === order.id ? "Checking…" : "Check payment status"}
                       </button>
                     </div>
@@ -250,7 +250,7 @@ function AssistanceDetails({ disabled, onSubmit }: { disabled: boolean; onSubmit
         Email
         <input name="email" type="email" required maxLength={254} autoComplete="email" className="nx-workspace-input min-h-11" />
       </label>
-      <button type="submit" className="nx-workspace-button nx-workspace-button-primary min-h-11" disabled={disabled}>Send to Support</button>
+      <button type="submit" className="nx-workspace-button nx-workspace-button-primary min-h-10" disabled={disabled}>Send to Support</button>
     </form>
   );
 }

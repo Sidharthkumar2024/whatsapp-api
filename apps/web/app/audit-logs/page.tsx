@@ -117,7 +117,7 @@ export default function AuditLogsPage() {
             className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
           />
         </label>
-        <button className="self-end rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800">
+        <button className="self-end nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">
           Apply
         </button>
       </form>

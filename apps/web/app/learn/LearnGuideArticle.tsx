@@ -39,7 +39,7 @@ export function LearnGuideArticle({ guide }: { guide: Guide }) {
         <div className="mx-auto flex min-h-16 max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-8">
           <Link href="/learn" aria-label="Nexadly Learn home" className={`rounded-xl ${focus}`}><PublicBrandLockup dark={dark} /></Link>
           <div className="flex items-center gap-2">
-            <Link href="/learn/search" className="nx-workspace-button min-h-11 px-3"><Search size={16} aria-hidden="true" /><span className="hidden sm:inline">Search guides</span><span className="sm:hidden">Search</span></Link>
+            <Link href="/learn/search" className="nx-workspace-button min-h-10 px-3"><Search size={16} aria-hidden="true" /><span className="hidden sm:inline">Search guides</span><span className="sm:hidden">Search</span></Link>
             <PortalAppearance />
           </div>
         </div>
@@ -93,7 +93,7 @@ export function LearnGuideArticle({ guide }: { guide: Guide }) {
             </li>)}
           </ol>
           <div className="mt-6 flex flex-wrap gap-2" aria-label="Workspace shortcuts">
-            {guide.links.map(({ href, label }, index) => <Link key={href} href={platformAppHref(href)} className={`nx-workspace-button min-h-12 px-4 ${index === 0 ? "nx-workspace-button-primary" : ""}`}>{label}<ArrowRight size={16} aria-hidden="true" /></Link>)}
+            {guide.links.map(({ href, label }, index) => <Link key={href} href={platformAppHref(href)} className={`nx-workspace-button min-h-10 px-4 ${index === 0 ? "nx-workspace-button-primary" : ""}`}>{label}<ArrowRight size={16} aria-hidden="true" /></Link>)}
           </div>
 
           {details?.checks && details.checks.length > 0 && <section id="check-your-result" className="mt-8 scroll-mt-32 rounded-xl border border-[var(--nx-border)] p-5">
@@ -105,7 +105,7 @@ export function LearnGuideArticle({ guide }: { guide: Guide }) {
           {related.length > 0 && <section id="related-guides" className="mt-8 scroll-mt-32 border-t border-[var(--nx-border)] pt-7">
             <h2 className="text-xl font-semibold">Next guides</h2><div className="mt-4 grid gap-3 sm:grid-cols-2">{related.map((item) => <Link key={item.id} href={`/learn/guide/${item.id}`} className={`flex items-center justify-between gap-3 rounded-xl border border-[var(--nx-border)] p-4 text-sm font-medium hover:bg-[var(--nx-live-soft)] ${focus}`}>{item.title}<ArrowRight size={16} aria-hidden="true" className="shrink-0" /></Link>)}</div>
           </section>}
-          <footer className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--nx-border)] pt-6"><Link href="/learn" className="nx-workspace-button min-h-11 px-4"><ArrowLeft size={16} aria-hidden="true" />All guides</Link><Link href={platformAppHref("/dashboard/support")} className="nx-workspace-button min-h-11 px-4"><HelpCircle size={16} aria-hidden="true" />Get help with this guide</Link></footer>
+          <footer className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--nx-border)] pt-6"><Link href="/learn" className="nx-workspace-button min-h-10 px-4"><ArrowLeft size={16} aria-hidden="true" />All guides</Link><Link href={platformAppHref("/dashboard/support")} className="nx-workspace-button min-h-10 px-4"><HelpCircle size={16} aria-hidden="true" />Get help with this guide</Link></footer>
         </article>
 
         <nav aria-label="On this page" className="hidden max-h-[calc(100dvh-7rem)] overflow-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 2xl:sticky 2xl:top-24 2xl:block"><h2 className="flex items-center gap-2 text-sm font-semibold"><List size={16} aria-hidden="true" />On this page</h2>{contents}</nav>

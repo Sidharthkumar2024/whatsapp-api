@@ -2,8 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   buildKeywordBotNodes,
   extractReplyPreview,
+  isSimpleBot,
+  keywordProblem,
   normalizeKeywords,
+  replaceReplyText,
   summarizeBot,
+  triggerForKeywords,
   type ChatbotFlowRow,
 } from "./chatbotCore";
 
@@ -32,6 +36,34 @@ describe("normalizeKeywords", () => {
   it("returns [] for junk", () => {
     expect(normalizeKeywords(null)).toEqual([]);
     expect(normalizeKeywords("  , ,\n")).toEqual([]);
+  });
+});
+
+describe("editing a keyword bot", () => {
+  it("answers any message when there are no keywords, and leaves event bots alone", () => {
+    expect(triggerForKeywords([])).toBe("message_received");
+    expect(triggerForKeywords(["price"], "message_received")).toBe("keyword");
+    expect(triggerForKeywords([], "shopify_order_paid")).toBe("shopify_order_paid");
+  });
+  it("limits keywords", () => {
+    expect(keywordProblem(["price"])).toBeNull();
+    expect(keywordProblem(Array.from({ length: 21 }, (_, i) => `k${i}`))).toContain("20");
+    expect(keywordProblem(["x".repeat(41)])).toContain("40");
+  });
+  it("changes only the reply and keeps the bot's conditions", () => {
+    const options = { conditions: { match: "all" } };
+    const nodes = JSON.stringify([
+      { id: "start", type: "START", isEntry: true, config: { triggerOptions: options }, next: "reply" },
+      { id: "reply", type: "MESSAGE", config: { text: "Old", previewUrl: true }, next: null },
+    ]);
+    const next = JSON.parse(replaceReplyText(nodes, "New")!);
+    expect(next[0].config.triggerOptions).toEqual(options);
+    expect(next[1].config).toEqual({ text: "New", previewUrl: true });
+  });
+  it("does not treat a short visual flow as a keyword bot", () => {
+    const nodes = JSON.stringify([{ id: "start", type: "START", config: {} }, { id: "a", type: "MESSAGE", config: { text: "Hi" } }, { id: "b", type: "BUTTONS", config: {} }]);
+    expect(isSimpleBot(nodes)).toBe(false);
+    expect(replaceReplyText(nodes, "New")).toBeNull();
   });
 });
 

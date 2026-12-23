@@ -181,7 +181,7 @@ function RechargeRequestsPageWorkspace({ auth }: { auth: ReturnType<typeof useAu
           <button
             onClick={() => void load()}
             disabled={busy}
-            className="rounded-md bg-slate-900 px-3 py-1 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+            className="nx-workspace-button nx-workspace-button-primary min-h-8 rounded-xl px-3 text-xs"
           >
             {busy ? "Refreshing…" : "Refresh"}
           </button>
@@ -189,19 +189,19 @@ function RechargeRequestsPageWorkspace({ auth }: { auth: ReturnType<typeof useAu
       </div>
 
       {!canWrite && <p role="status" className="nx-surface mb-4 p-3 text-sm">Your role has read-only access. Changes require Owner or Finance.</p>}
-      {!readReady && err && <button type="button" className="nx-workspace-button mb-4 min-h-11 px-4" onClick={() => void load()}>Retry page data</button>}
+      {!readReady && err && <button type="button" className="nx-workspace-button mb-4 min-h-10 px-4" onClick={() => void load()}>Retry page data</button>}
       {err && (
-        <div className="mb-4 rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+        <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
           {err}
         </div>
       )}
       {notice && (
-        <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
           {notice}
         </div>
       )}
 
-      <section className="rounded-lg border border-slate-200 bg-white">
+      <section className="rounded-xl border border-slate-200 bg-white">
         <header className="border-b border-slate-200 px-5 py-3 text-xs font-medium uppercase tracking-wide text-slate-500">
           {requests.length} {STATUS_META[statusFilter].label.toLowerCase()} request
           {requests.length === 1 ? "" : "s"}
@@ -299,7 +299,7 @@ function RechargeRequestsPageWorkspace({ auth }: { auth: ReturnType<typeof useAu
                           <button
                             onClick={() => void decide(r.id, "approve")}
                             disabled={!canMutate || Boolean(isActing)}
-                            className="rounded-md bg-emerald-700 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-600 disabled:opacity-50"
+                            className="nx-workspace-button nx-workspace-button-primary min-h-8 rounded-lg px-3 text-xs"
                           >
                             {isActing === "approve" ? "Approving…" : "Approve & credit"}
                           </button>

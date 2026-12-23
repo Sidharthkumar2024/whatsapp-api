@@ -263,8 +263,8 @@ function StorageConfigWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) 
       {!canEdit && <p className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">Your role can view storage settings. An owner or operations admin can make changes.</p>}
       <ChatMediaSettings canEdit={canEdit} />
 
-      {err && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err} {!loaded && <button type="button" onClick={() => setLoadAttempt(value => value + 1)} className="ml-3 underline">Retry storage settings</button>}</div>}
-      {notice && <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
+      {err && <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err} {!loaded && <button type="button" onClick={() => setLoadAttempt(value => value + 1)} className="ml-3 underline">Retry storage settings</button>}</div>}
+      {notice && <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
 
       <form id="storage-bucket" aria-labelledby="storage-bucket-heading" onSubmit={save} className="scroll-mt-6 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
         <div className="mb-4 flex flex-wrap items-start justify-between gap-2">

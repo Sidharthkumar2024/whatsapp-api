@@ -17,7 +17,7 @@ interface ImportResult {
   hasMore: boolean; nextCursor: string | null;
 }
 
-const button = "nx-workspace-button min-h-11 px-4";
+const button = "nx-workspace-button min-h-10 px-4";
 
 export function ShopifyCatalogImport({ integrationId, connected, onSessionChanged }: {
   integrationId: string; connected: boolean; onSessionChanged: () => void;

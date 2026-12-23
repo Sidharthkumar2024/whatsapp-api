@@ -293,10 +293,10 @@ export default function PipelinesPage() {
             <div className="mt-3 flex flex-wrap gap-1.5">
               {LOST_REASONS.map((r) => <button key={r} type="button" onClick={() => setLostReason(r)} className={`rounded-full border px-2 py-0.5 text-xs ${lostReason === r ? "border-red-500 bg-red-50 text-red-800" : "border-slate-200"}`}>{r}</button>)}
             </div>
-            <input autoFocus value={lostReason} maxLength={200} onChange={(e) => setLostReason(e.target.value)} placeholder="Reason" className="mt-3 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
+            <input autoFocus value={lostReason} maxLength={200} onChange={(e) => setLostReason(e.target.value)} placeholder="Reason" className="mt-3 w-full rounded-xl border border-slate-300 px-2 py-1.5 text-sm" />
             <div className="mt-4 flex justify-end gap-2">
-              <button type="button" onClick={() => setLostDrop(null)} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm">Cancel</button>
-              <button type="button" disabled={!lostReason.trim()} onClick={() => void move(lostDrop.dealId, lostDrop.stageId, lostReason.trim())} className="rounded-md bg-red-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">Mark lost</button>
+              <button type="button" onClick={() => setLostDrop(null)} className="nx-workspace-button min-h-10 rounded-xl px-4">Cancel</button>
+              <button type="button" disabled={!lostReason.trim()} onClick={() => void move(lostDrop.dealId, lostDrop.stageId, lostReason.trim())} className="rounded-xl bg-red-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50">Mark lost</button>
             </div>
           </div>
         </div>
@@ -381,12 +381,12 @@ function NewDealDialog({ stageId, pipeline, members, canAssign, onClose, onCreat
     }
   }
 
-  const input = "mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm";
+  const input = "mt-1 w-full rounded-xl border border-slate-300 px-2 py-1.5 text-sm";
   return (
     <div role="dialog" aria-modal="true" aria-label="New deal" className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4">
       <form onSubmit={submit} className="w-full max-w-md space-y-3 rounded-xl bg-white p-5">
         <h2 className="font-semibold text-slate-900">New deal</h2>
-        {err && <p role="alert" className="rounded-md bg-red-50 p-2 text-sm text-red-700">{err}</p>}
+        {err && <p role="alert" className="rounded-xl bg-red-50 p-2 text-sm text-red-700">{err}</p>}
         <label className="block text-xs font-semibold text-slate-600">Title<input required maxLength={200} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className={input} /></label>
         <label className="block text-xs font-semibold text-slate-600">Contact
           <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or number" className={input} />
@@ -398,13 +398,13 @@ function NewDealDialog({ stageId, pipeline, members, canAssign, onClose, onCreat
           <label className="block text-xs font-semibold text-slate-600">Value (₹)<input type="number" min={0} value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value })} className={input} /></label>
           <label className="block text-xs font-semibold text-slate-600">Expected close<input type="date" value={form.expectedCloseAt} onChange={(e) => setForm({ ...form, expectedCloseAt: e.target.value })} className={input} /></label>
           <label className="block text-xs font-semibold text-slate-600">Stage
-            <select value={form.stageId} onChange={(e) => setForm({ ...form, stageId: e.target.value })} className="nx-workspace-field nx-workspace-select mt-2 min-h-11 w-full rounded-lg">
+            <select value={form.stageId} onChange={(e) => setForm({ ...form, stageId: e.target.value })} className="nx-workspace-field nx-workspace-select mt-2 min-h-10 w-full rounded-xl">
               {pipeline.stages.filter((s) => s.kind !== "LOST").map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           </label>
           {canAssign && (
             <label className="block text-xs font-semibold text-slate-600">Owner
-              <select value={form.assigneeId} onChange={(e) => setForm({ ...form, assigneeId: e.target.value })} className="nx-workspace-field nx-workspace-select mt-2 min-h-11 w-full rounded-lg">
+              <select value={form.assigneeId} onChange={(e) => setForm({ ...form, assigneeId: e.target.value })} className="nx-workspace-field nx-workspace-select mt-2 min-h-10 w-full rounded-xl">
                 <option value="">Me</option>
                 {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
               </select>
@@ -413,8 +413,8 @@ function NewDealDialog({ stageId, pipeline, members, canAssign, onClose, onCreat
         </div>
         <label className="block text-xs font-semibold text-slate-600">Tags (comma)<input value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} className={input} /></label>
         <div className="flex justify-end gap-2 pt-1">
-          <button type="button" onClick={onClose} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm">Cancel</button>
-          <button type="submit" disabled={!contactId || !form.title.trim()} className="nx-workspace-button nx-workspace-button-primary rounded-lg px-4 text-sm disabled:opacity-50">Create deal</button>
+          <button type="button" onClick={onClose} className="nx-workspace-button min-h-10 rounded-xl px-4">Cancel</button>
+          <button type="submit" disabled={!contactId || !form.title.trim()} className="nx-workspace-button nx-workspace-button-primary rounded-xl px-4 text-sm disabled:opacity-50">Create deal</button>
         </div>
       </form>
     </div>

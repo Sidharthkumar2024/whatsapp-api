@@ -107,7 +107,7 @@ export default function HelpCenterPage() {
         </div>
         <button
           onClick={() => setShowForm((s) => !s)}
-          className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+          className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
         >
           {showForm ? "Cancel" : "New article"}
         </button>
@@ -115,13 +115,13 @@ export default function HelpCenterPage() {
       <HelpCenterTabs />
 
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
           {err}
         </div>
       )}
 
       {showForm && (
-        <form onSubmit={submit} className="mb-6 grid gap-3 rounded-lg border border-slate-200 bg-white p-5">
+        <form onSubmit={submit} className="mb-6 grid gap-3 rounded-xl border border-slate-200 bg-white p-5">
           <div className="grid gap-3 md:grid-cols-2">
             <div>
               <label className="block text-sm font-medium text-slate-700">Title</label>
@@ -130,7 +130,7 @@ export default function HelpCenterPage() {
                 value={form.title}
                 onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
                 placeholder="How do I reset my password?"
-                className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
             <div>
@@ -139,7 +139,7 @@ export default function HelpCenterPage() {
                 value={form.category}
                 onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
                 placeholder="General"
-                className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
           </div>
@@ -151,7 +151,7 @@ export default function HelpCenterPage() {
               value={form.content}
               onChange={(e) => setForm((f) => ({ ...f, content: e.target.value }))}
               placeholder="Write the article body…"
-              className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
           <div className="flex items-center justify-between">
@@ -166,7 +166,7 @@ export default function HelpCenterPage() {
             <button
               type="submit"
               disabled={busy}
-              className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+              className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
             >
               {busy ? "Saving…" : "Save article"}
             </button>

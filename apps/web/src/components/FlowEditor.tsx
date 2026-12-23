@@ -109,7 +109,7 @@ const GROUP_TONES: Record<string, string> = {
 const ACTION_ICONS: Record<string, typeof Workflow> = {
   START: Play, END: Square, MESSAGE: MessageSquare, IMAGE: ImageIcon, VIDEO: Video, AUDIO: Mic,
   DOCUMENT: FileText, LOCATION: MapPin, BUTTONS: ListChecks, LIST: List, SEND_FORM: ClipboardList, DELAY: Timer,
-  BOOK_APPOINTMENT: CalendarCheck, LOOKUP_ORDER: PackageSearch, PAYMENT: CreditCard, WEBHOOK: ExternalLink,
+  BOOK_APPOINTMENT: CalendarCheck, LOOKUP_ORDER: PackageSearch, PAYMENT: CreditCard, PAYMENT_LINK: CreditCard, WEBHOOK: ExternalLink,
   CONTACT_CARD: Contact, STICKER: Sticker, CTA_URL: CornerUpRight, ASK_LOCATION: Compass,
   CATALOG: Package, PRODUCT_LIST: LayoutGrid, SEND_TEMPLATE: ClipboardPaste,
   WAIT_FOR_REPLY: Hourglass, SWITCH: ArrowRightLeft, CONDITION: GitBranch,
@@ -136,6 +136,7 @@ const ACTION_DESCRIPTIONS: Record<string, string> = {
   DELAY: "Wait before the next step", WAIT_FOR_REPLY: "Pause for a customer reply", SWITCH: "Route by a value",
   CONDITION: "Follow a path when rules match", WEBHOOK: "Call an HTTP endpoint",
   BOOK_APPOINTMENT: "Offer available times and confirm the customer’s selection",
+  PAYMENT_LINK: "Send a payment link and continue once it is paid",
   LOOKUP_ORDER: "Find an order linked to this customer",
   PAYMENT: "Send a WhatsApp payment request for an order",
 };
@@ -267,6 +268,7 @@ function weightedPaths(config: NexaNode["config"]): { id: string; label?: string
 function replyOutputs(node: NexaNode): BranchOutput[] | undefined {
   if (node.type === "CONDITION" && node.config.conditions) return CONDITION_OUTPUTS;
   if (node.type === "LOOKUP_ORDER") return [{ key: "found", label: "Found" }, { key: "not_found", label: "Not found" }];
+  if (node.type === "PAYMENT_LINK") return [{ key: "paid", label: "Paid" }, { key: "unpaid", label: "Not paid" }];
   if (node.type === "BOOK_APPOINTMENT") {
     return [
       { key: "booked", label: "Booked" },
@@ -532,6 +534,7 @@ function makeSubtitle(node: NexaNode): string | undefined {
   if ((node.type === "ASK_QUESTION" || node.type === "ASK_LOCATION") && typeof c.saveAs === "string" && c.saveAs) {
     return `→ {{${c.saveAs}}}${node.type === "ASK_QUESTION" && typeof c.answerType === "string" ? ` · ${c.answerType}` : ""}`;
   }
+  if (node.type === "PAYMENT_LINK") return c.amount ? `₹${String(c.amount)} · waits until paid` : "enter an amount";
   if (node.type === "BOOK_APPOINTMENT") return `next ${Number(c.days ?? 7)} days · holds, then confirms`;
   if (node.type === "SET_CHAT_STATUS") return c.status === "done" ? "Mark done" : "Mark open";
   if (node.type === "MOVE_DEAL_STAGE" && typeof c.status === "string") return `→ ${c.status}`;
@@ -1042,6 +1045,7 @@ export function FlowEditor({
         SET_CHAT_STATUS: { status: "done" },
         MOVE_DEAL_STAGE: { status: "QUALIFIED" },
         ASK_QUESTION: { question: "", answerType: "text", saveAs: "answer", retries: 2, retryMessage: "", timeoutSeconds: 0 },
+        PAYMENT_LINK: { amount: "", description: "", timeoutMinutes: 1440 },
         LOOKUP_ORDER: { orderReference: "", saveAs: "order" },
         BOOK_APPOINTMENT: { question: "Choose a time that suits you.", serviceId: "", days: 7, timeoutMinutes: 60 },
       };
@@ -1187,7 +1191,7 @@ export function FlowEditor({
     };
     const outputs = replyOutputs(nextNode);
     let dropBranches = false;
-    if (["BUTTONS", "AB_SPLIT", "RANDOMIZER", "ASK_QUESTION", "ASK_LOCATION", "WEBHOOK", "BOOK_APPOINTMENT", "LOOKUP_ORDER", "CONDITION"].includes(selectedNode.type)) {
+    if (["BUTTONS", "AB_SPLIT", "RANDOMIZER", "ASK_QUESTION", "ASK_LOCATION", "WEBHOOK", "BOOK_APPOINTMENT", "LOOKUP_ORDER", "PAYMENT_LINK", "CONDITION"].includes(selectedNode.type)) {
       setRfEdges((edges) => edges.filter((edge) => edge.source !== nextNode.id ||
         (outputs ? outputs.some(({ key }) => key === edge.sourceHandle) : !edge.sourceHandle)));
       if (!outputs && (isReplyBranchNode(selectedNode) || selectedNode.type === "WEBHOOK" || selectedNode.type === "CONDITION")) dropBranches = true;
@@ -1660,7 +1664,7 @@ export function FlowEditor({
               {matchingSteps.map(({ node, label, subtitle }) => (
                 <li key={node.id}>
                   <button type="button" onClick={() => focusCanvasStep(node.id)}
-                    className="block w-full rounded-md border border-[var(--nx-border)] px-3 py-2 text-start text-sm hover:bg-[var(--nx-surface-raised)] active:bg-[var(--nx-live-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]">
+                    className="block w-full text-start nx-workspace-button min-h-10 rounded-xl px-4">
                     <span className="font-semibold">{label}</span>
                     <span className="ms-2 text-xs text-[var(--nx-muted)]">{node.id}</span>
                     {subtitle && <span className="mt-0.5 block truncate text-xs text-[var(--nx-muted)]">{subtitle}</span>}
@@ -2174,7 +2178,7 @@ function SwitchCaseForm({ nodes, cases, addCase }: {
       </label>
       {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
       <button type="submit" disabled={!value.trim() || !target}
-        className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium disabled:opacity-50">
+        className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs">
         Add case
       </button>
     </form>
@@ -2910,6 +2914,21 @@ function NodeConfigForm({
         </div>
       );
     }
+    case "PAYMENT_LINK":
+      return (
+        <div className="space-y-2 text-xs">
+          <label className="block font-medium text-[var(--nx-muted)]">Amount in rupees
+            <input inputMode="decimal" value={str("amount")} maxLength={80} onChange={(e) => patch({ amount: e.target.value })} placeholder="499" className={fieldInput} />
+          </label>
+          <label className="block font-medium text-[var(--nx-muted)]">What the payment is for
+            <input value={str("description")} maxLength={200} onChange={(e) => patch({ description: e.target.value })} placeholder="Consultation fee" className={fieldInput} />
+          </label>
+          <label className="block font-medium text-[var(--nx-muted)]">Wait for the payment (hours)
+            <input type="number" min={1} max={168} value={Math.round(num("timeoutMinutes", 1440) / 60)} onChange={(e) => patch({ timeoutMinutes: Math.min(168, Math.max(1, Number(e.target.value) || 1)) * 60 })} className={fieldInput} />
+          </label>
+          <p className="text-[var(--nx-muted)]">Uses your own Razorpay account. Set up its webhook under Payment links so the chatbot continues as soon as the customer pays; without it, the payment is checked when the wait ends.</p>
+        </div>
+      );
     case "BOOK_APPOINTMENT":
       return <BookingStepForm config={config} patch={patch} />;
     case "ASK_QUESTION":
@@ -3531,7 +3550,7 @@ function ButtonsForm({
           onClick={() =>
             patch({ buttons: [...buttons, { id: nextButtonId(new Set(buttons.map(({ id }) => id))), title: `Button ${buttons.length + 1}` }] })
           }
-          className="rounded-md border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50"
+          className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
         >
           + Add button
         </button>
@@ -3616,7 +3635,7 @@ function ListForm({
         <button
           type="button"
           onClick={() => patch({ rows: [...rows, { id: `row_${Date.now().toString(36)}`, title: `List ${rows.length + 1}` }] })}
-          className="rounded-md border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50"
+          className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
         >
           + Add row
         </button>
@@ -3722,7 +3741,7 @@ function PaymentForm({
       <button
         type="button"
         onClick={() => patch({ items: [...items, { name: "", amount: 0, quantity: 1 }] })}
-        className="rounded-md border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50"
+        className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
       >
         + Add item
       </button>

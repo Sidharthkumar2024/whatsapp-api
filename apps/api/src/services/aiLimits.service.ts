@@ -32,44 +32,59 @@ export function spendCapReached(monthToDateCents: number, capCents: number | nul
   return capCents != null && capCents >= 0 && monthToDateCents >= capCents;
 }
 
-export async function monthToDateAiCents(tenantId: string, now = new Date()): Promise<number> {
+async function aiCentsSince(tenantId: string, since: Date): Promise<number> {
   const sum = await prisma.aiUsage.aggregate({
-    where: { tenantId, createdAt: { gte: monthStart(now) } },
+    where: { tenantId, createdAt: { gte: since } },
     _sum: { costInCents: true },
   });
   return sum._sum.costInCents ?? 0;
 }
 
+export const monthToDateAiCents = (tenantId: string, now = new Date()) => aiCentsSince(tenantId, monthStart(now));
+
+export function dayStart(now = new Date()): Date {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+}
+
 export interface AiLimits {
   monthlyCapCents: number | null;
+  dailyCapCents: number | null;
   chatReplyCap: number | null;
   monthToDateCents: number;
+  todayCents: number;
   monthStart: string;
 }
 
 export async function getAiLimits(tenantId: string): Promise<AiLimits> {
-  const [tenant, spent] = await Promise.all([
-    prisma.tenant.findUnique({ where: { id: tenantId }, select: { aiMonthlyCapCents: true, aiChatReplyCap: true } }),
+  const [tenant, spent, today] = await Promise.all([
+    prisma.tenant.findUnique({ where: { id: tenantId }, select: { aiMonthlyCapCents: true, aiDailyCapCents: true, aiChatReplyCap: true } }),
     monthToDateAiCents(tenantId),
+    aiCentsSince(tenantId, dayStart()),
   ]);
   return {
     monthlyCapCents: tenant?.aiMonthlyCapCents ?? null,
     chatReplyCap: tenant?.aiChatReplyCap ?? null,
+    dailyCapCents: tenant?.aiDailyCapCents ?? null,
     monthToDateCents: spent,
+    todayCents: today,
     monthStart: monthStart().toISOString(),
   };
 }
 
-export async function setAiLimits(tenantId: string, input: { monthlyCapCents: number | null; chatReplyCap: number | null }) {
-  const before = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { aiMonthlyCapCents: true, aiChatReplyCap: true } });
+export async function setAiLimits(tenantId: string, input: { monthlyCapCents: number | null; dailyCapCents?: number | null; chatReplyCap: number | null }) {
+  const before = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { aiMonthlyCapCents: true, aiDailyCapCents: true, aiChatReplyCap: true } });
   await prisma.tenant.update({
     where: { id: tenantId },
     // A new or raised limit can alert again this month if it is reached.
-    data: { aiMonthlyCapCents: input.monthlyCapCents, aiChatReplyCap: input.chatReplyCap, aiCapAlertedMonth: null },
+    data: {
+      aiMonthlyCapCents: input.monthlyCapCents, aiChatReplyCap: input.chatReplyCap, aiCapAlertedMonth: null,
+      ...(input.dailyCapCents !== undefined ? { aiDailyCapCents: input.dailyCapCents, aiDailyCapAlertedOn: null } : {}),
+    },
   });
   return { before, after: await getAiLimits(tenantId) };
 }
 
+export const AI_DAILY_LIMIT_MESSAGE = "Today's AI spending limit is reached. A business admin can raise it under AI usage.";
 export const AI_SPEND_LIMIT_MESSAGE = "This month's AI spending limit is reached. A business admin can raise it under AI usage.";
 
 /**
@@ -77,7 +92,27 @@ export const AI_SPEND_LIMIT_MESSAGE = "This month's AI spending limit is reached
  * the first time (claimed with a conditional update so it goes out once).
  */
 export async function assertAiSpendAllowed(tenantId: string, now = new Date()): Promise<void> {
-  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { aiMonthlyCapCents: true, aiCapAlertedMonth: true } });
+  const tenant = await prisma.tenant.findUnique({
+    where: { id: tenantId },
+    select: { aiMonthlyCapCents: true, aiCapAlertedMonth: true, aiDailyCapCents: true, aiDailyCapAlertedOn: true },
+  });
+  if (tenant?.aiDailyCapCents != null && spendCapReached(await aiCentsSince(tenantId, dayStart(now)), tenant.aiDailyCapCents)) {
+    const today = now.toISOString().slice(0, 10);
+    if (tenant.aiDailyCapAlertedOn !== today) {
+      const claimed = await prisma.tenant.updateMany({
+        where: { id: tenantId, OR: [{ aiDailyCapAlertedOn: null }, { aiDailyCapAlertedOn: { not: today } }] },
+        data: { aiDailyCapAlertedOn: today },
+      });
+      if (claimed.count === 1) {
+        void notifyTenantRoles({
+          tenantId, roles: [UserRole.BUSINESS_ADMIN], type: "AI_LIMIT", title: "Daily AI spending limit reached",
+          body: "AI features are paused until tomorrow or until the limit is raised. Chats with the AI bot go to your team.",
+          linkUrl: "/ai-usage",
+        }).catch((error) => console.warn("[ai-limits] alert failed", error));
+      }
+    }
+    throw new ApiError(ErrorCodes.QUOTA_EXCEEDED, 402, AI_DAILY_LIMIT_MESSAGE);
+  }
   if (tenant?.aiMonthlyCapCents == null) return;
   const spent = await monthToDateAiCents(tenantId, now);
   if (!spendCapReached(spent, tenant.aiMonthlyCapCents)) return;

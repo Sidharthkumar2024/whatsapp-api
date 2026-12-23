@@ -22,7 +22,7 @@ export function AiKnowledgeNav({ current, role, permissions, knowledge, agents }
       (href !== "/knowledge-base" || knowledge !== false) && (href !== "/ai-agents" || agents !== false),
     ).map(({ href, label, icon: Icon }) =>
       <Link key={href} href={href} aria-current={current === href ? "page" : undefined}
-        className={`nx-workspace-button min-h-10 rounded-lg px-3 ${current === href ? "nx-workspace-button-primary" : ""}`}>
+        className={`nx-workspace-button min-h-10 rounded-xl px-3 ${current === href ? "nx-workspace-button-primary" : ""}`}>
         <Icon size={16} aria-hidden="true" />{label}
       </Link>,
     )}

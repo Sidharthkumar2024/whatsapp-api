@@ -14,7 +14,7 @@ vi.mock("@nexaflow/db", () => ({
     chatbotFlow: { findFirst: vi.fn() },
   },
 }));
-vi.mock("./engine", () => ({ executeFlowRun: mocks.execute }));
+vi.mock("./engine", () => ({ executeFlowRun: mocks.execute, executeFlowRunSafely: (runId: string) => mocks.execute(runId) }));
 vi.mock("./flowVersions.service", () => ({ findFlowVersion: mocks.version }));
 
 import { resumeWaitingFlowRuns } from "./flowWait.service";
@@ -96,7 +96,7 @@ describe("resume chatbot reply-button prompts", () => {
     const legacy = { ...run, currentNodeId: "wait", trail: '[{"nodeId":"wait","result":{"waiting":true}}]' };
     mocks.waiting.mockResolvedValueOnce([]).mockResolvedValueOnce([legacy]);
     mocks.version.mockResolvedValue({ nodes: '[{"id":"wait","type":"WAIT_FOR_REPLY","next":"end"}]' });
-    expect(await resumeWaitingFlowRuns({ ...inbound, inboundText: "Hello", reply: { kind: "text", text: "Hello" } })).toBe(false);
+    expect(await resumeWaitingFlowRuns({ ...inbound, inboundText: "Hello", reply: { kind: "text", text: "Hello" } })).toBe(true);
     expect(mocks.claim.mock.calls[0][0].data).toMatchObject({ status: "RUNNING", currentNodeId: "end" });
     expect(mocks.execute).toHaveBeenCalledTimes(1);
     expect(mocks.execute).toHaveBeenCalledWith("run");

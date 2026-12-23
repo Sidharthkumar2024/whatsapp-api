@@ -45,13 +45,13 @@ export function HeaderPageHelp({ pathname, canOpenSupport }: { pathname: string;
           <p className="text-sm leading-5 text-[var(--nx-muted)]">{topic.text}</p>
           {"guide" in topic && (
             <Popover.Close asChild>
-              <Link href={platformAppHref(`/learn/guide/${topic.guide}`)} className="nx-workspace-button mt-3 min-h-11 w-full justify-between">
+              <Link href={platformAppHref(`/learn/guide/${topic.guide}`)} className="nx-workspace-button mt-3 min-h-10 w-full justify-between">
                 Read the {topic.title} guide <ArrowRight aria-hidden="true" className="size-4" />
               </Link>
             </Popover.Close>
           )}
           <Popover.Close asChild>
-            <Link href={platformAppHref("/learn")} className="nx-workspace-button mt-3 min-h-11 w-full justify-between">
+            <Link href={platformAppHref("/learn")} className="nx-workspace-button mt-3 min-h-10 w-full justify-between">
               <span className="inline-flex items-center gap-2"><BookOpen aria-hidden="true" className="size-4" /> Open Learn Hub</span>
               <ArrowRight aria-hidden="true" className="size-4" />
             </Link>

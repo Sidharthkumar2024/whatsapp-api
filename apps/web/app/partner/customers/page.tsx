@@ -591,7 +591,7 @@ export default function PartnerCustomersPage() {
             }}
           >
             <input
-              className="nx-workspace-field min-h-12 w-full min-w-0 sm:w-64"
+              className="nx-workspace-field min-h-10 w-full min-w-0 sm:w-64"
               type="search"
               aria-label="Search customer or admin"
               placeholder="Search customer or admin"
@@ -601,7 +601,7 @@ export default function PartnerCustomersPage() {
             <button
               type="submit"
               disabled={customersLoading}
-              className="nx-workspace-button min-h-12 px-4"
+              className="nx-workspace-button min-h-10 px-4"
             >
               <Search className="h-4 w-4" />
               Search
@@ -611,7 +611,7 @@ export default function PartnerCustomersPage() {
             type="button"
             onClick={() => void refresh(search)}
             disabled={customersLoading}
-            className="nx-workspace-button min-h-12 px-4"
+            className="nx-workspace-button min-h-10 px-4"
           >
             <RefreshCw
               className={`h-4 w-4 ${customersLoading ? "animate-spin" : ""}`}
@@ -623,7 +623,7 @@ export default function PartnerCustomersPage() {
             onClick={() => setShowForm((v) => !v)}
             aria-expanded={showForm}
             aria-controls="partner-customer-create"
-            className="nx-workspace-button nx-workspace-button-primary min-h-12 px-4"
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4"
           >
             <Plus className="h-4 w-4" />
             Add customer
@@ -716,7 +716,7 @@ export default function PartnerCustomersPage() {
                     `${adminResetResult.loginUrl}\n${adminResetResult.admin.email}\n${adminResetResult.temporaryPassword}`,
                   )
                 }
-                className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4"
+                className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4"
               >
                 <Copy className="h-3.5 w-3.5" />
                 Copy access
@@ -724,7 +724,7 @@ export default function PartnerCustomersPage() {
               <button
                 type="button"
                 onClick={() => setAdminResetResult(null)}
-                className="nx-workspace-button min-h-11 px-4"
+                className="nx-workspace-button min-h-10 px-4"
               >
                 <X className="h-3.5 w-3.5" />
                 Dismiss
@@ -743,13 +743,13 @@ export default function PartnerCustomersPage() {
           <div>
             <h2 className="text-lg font-semibold text-[var(--nx-text)]">Add a customer</h2>
             <p className="mt-1 text-sm text-[var(--nx-muted)]">Set up the business, primary admin and plan limits. Partner account funding is reviewed before activation or renewal. White-label customer charges use the partner’s published pricing.</p>
-            {canManageFinance && <Link href="/partner/plan" className="nx-workspace-button mt-3 inline-flex min-h-11 px-3 text-xs">View wholesale rates and account capacity</Link>}
+            {canManageFinance && <Link href="/partner/plan" className="nx-workspace-button mt-3 inline-flex min-h-10 px-3 text-xs">View wholesale rates and account capacity</Link>}
           </div>
           <div className="grid gap-4 md:grid-cols-2">
             <label className="text-sm font-medium text-[var(--nx-muted)]">
               Business name
               <input
-                className="nx-workspace-field mt-2 min-h-12 w-full"
+                className="nx-workspace-field mt-2 min-h-10 w-full"
                 placeholder="Cutz & Bangs"
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -759,7 +759,7 @@ export default function PartnerCustomersPage() {
             <label className="text-sm font-medium text-[var(--nx-muted)]">
               Industry pack
               <input
-                className="nx-workspace-field mt-2 min-h-12 w-full"
+                className="nx-workspace-field mt-2 min-h-10 w-full"
                 placeholder="salon, clinic, real estate..."
                 value={form.industry}
                 onChange={(e) => setForm({ ...form, industry: e.target.value })}
@@ -768,7 +768,7 @@ export default function PartnerCustomersPage() {
             <label className="text-sm font-medium text-[var(--nx-muted)]">
               Admin name
               <input
-                className="nx-workspace-field mt-2 min-h-12 w-full"
+                className="nx-workspace-field mt-2 min-h-10 w-full"
                 placeholder="Account owner"
                 value={form.adminName}
                 onChange={(e) =>
@@ -780,7 +780,7 @@ export default function PartnerCustomersPage() {
             <label className="text-sm font-medium text-[var(--nx-muted)]">
               Admin email
               <input
-                className="nx-workspace-field mt-2 min-h-12 w-full"
+                className="nx-workspace-field mt-2 min-h-10 w-full"
                 type="email"
                 placeholder="owner@example.com"
                 value={form.adminEmail}
@@ -793,7 +793,7 @@ export default function PartnerCustomersPage() {
             <label className="text-sm font-medium text-[var(--nx-muted)]">
               Temporary password
               <input
-                className="nx-workspace-field mt-2 min-h-12 w-full"
+                className="nx-workspace-field mt-2 min-h-10 w-full"
                 type="password"
                 placeholder="Minimum 8 characters"
                 value={form.adminPassword}
@@ -807,7 +807,7 @@ export default function PartnerCustomersPage() {
             <label className="text-sm font-medium text-[var(--nx-muted)]">
               Plan
               <select
-                className="nx-workspace-field mt-2 min-h-12 w-full"
+                className="nx-workspace-field mt-2 min-h-10 w-full"
                 value={form.planId}
                 onChange={(e) => setForm({ ...form, planId: e.target.value })}
               >
@@ -821,7 +821,7 @@ export default function PartnerCustomersPage() {
             </label>
           </div>
 
-          <div className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
+          <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
             {selectedPlan ? (
               <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_260px]">
                 <div>
@@ -836,14 +836,14 @@ export default function PartnerCustomersPage() {
                     {selectedPlan.features.slice(0, 6).map((feature) => (
                       <span
                         key={feature}
-                        className="rounded-md bg-[var(--nx-surface)] px-2 py-1"
+                        className="rounded-xl bg-[var(--nx-surface)] px-2 py-1"
                       >
                         {feature}
                       </span>
                     ))}
                   </div>
                 </div>
-                <div className="rounded-lg bg-[var(--nx-surface)] p-3 text-sm">
+                <div className="rounded-xl bg-[var(--nx-surface)] p-3 text-sm">
                   <dl className="mt-3 space-y-1 text-xs text-[var(--nx-muted)]">
                     <div className="flex justify-between gap-3">
                       <dt>Contacts</dt>
@@ -888,7 +888,7 @@ export default function PartnerCustomersPage() {
             <button
               type="submit"
               disabled={busy}
-              className="nx-workspace-button nx-workspace-button-primary min-h-12 px-4"
+              className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4"
             >
               <Plus className="h-4 w-4" />
               {busy ? "Creating…" : "Create customer"}
@@ -896,7 +896,7 @@ export default function PartnerCustomersPage() {
             <button
               type="button"
               onClick={() => setShowForm(false)}
-              className="nx-workspace-button min-h-12 px-4"
+              className="nx-workspace-button min-h-10 px-4"
             >
               Cancel
             </button>
@@ -911,7 +911,7 @@ export default function PartnerCustomersPage() {
         </p>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
           <select
-            className="nx-workspace-field min-h-12 w-full"
+            className="nx-workspace-field min-h-10 w-full"
             value={statusFilter}
             onChange={(event) => setStatusFilter(event.target.value)}
             aria-label="Filter customers by status"
@@ -924,7 +924,7 @@ export default function PartnerCustomersPage() {
             ))}
           </select>
           <select
-            className="nx-workspace-field min-h-12 w-full"
+            className="nx-workspace-field min-h-10 w-full"
             value={planFilter}
             onChange={(event) => setPlanFilter(event.target.value)}
             aria-label="Filter customers by plan"
@@ -938,7 +938,7 @@ export default function PartnerCustomersPage() {
             ))}
           </select>
           <select
-            className="nx-workspace-field min-h-12 w-full"
+            className="nx-workspace-field min-h-10 w-full"
             value={usageFilter}
             onChange={(event) => setUsageFilter(event.target.value)}
             aria-label="Filter customers by quota usage"
@@ -948,7 +948,7 @@ export default function PartnerCustomersPage() {
             <option value="OVER_LIMIT">Over limit (100%+)</option>
           </select>
           <select
-            className="nx-workspace-field min-h-12 w-full"
+            className="nx-workspace-field min-h-10 w-full"
             value={adminHealthFilter}
             onChange={(event) => setAdminHealthFilter(event.target.value)}
             aria-label="Filter customers by admin health"
@@ -963,7 +963,7 @@ export default function PartnerCustomersPage() {
             type="button"
             onClick={exportFilteredCustomers}
             disabled={filteredCustomers.length === 0}
-            className="nx-workspace-button min-h-12 px-4"
+            className="nx-workspace-button min-h-10 px-4"
           >
             <Download className="h-4 w-4" />
             Export CSV
@@ -1046,7 +1046,7 @@ export default function PartnerCustomersPage() {
                         <button
                           type="button"
                           onClick={() => void copyAdminDetails(c)}
-                          className="nx-workspace-button min-h-11 px-3 text-xs"
+                          className="nx-workspace-button min-h-10 px-3 text-xs"
                         >
                           <Copy className="h-3.5 w-3.5" />
                           {copiedAdminCustomerId === c.id
@@ -1084,7 +1084,7 @@ export default function PartnerCustomersPage() {
                             type="button"
                             disabled={Boolean(chargingCustomerId)}
                             onClick={() => void chargeCustomerAccount(c, activeSubscription.isTrial ? "activate" : "renew")}
-                            className="nx-workspace-button mt-2 min-h-11 w-full px-3 text-xs"
+                            className="nx-workspace-button mt-2 min-h-10 w-full px-3 text-xs"
                           >
                             {chargingCustomerId === c.id ? "Reviewing…" : activeSubscription.isTrial ? "Review activation" : "Review renewal"}
                           </button>}
@@ -1095,7 +1095,7 @@ export default function PartnerCustomersPage() {
                         </span>
                       )}
                       <select
-                        className="nx-workspace-field min-h-12 w-full min-w-0 text-sm disabled:opacity-50"
+                        className="nx-workspace-field min-h-10 w-full min-w-0 text-sm disabled:opacity-50"
                         value={activeSubscription?.plan.id ?? ""}
                         disabled={
                           plans.length === 0 || changingPlanCustomerId === c.id
@@ -1166,7 +1166,7 @@ export default function PartnerCustomersPage() {
                                 adminEmail: c.primaryAdmin?.email,
                               })
                             }
-                            className="nx-workspace-button nx-workspace-button-primary min-h-11 w-full px-3 text-xs"
+                            className="nx-workspace-button nx-workspace-button-primary min-h-10 w-full px-3 text-xs"
                             title={
                               c.status !== "ACTIVE"
                                 ? "Reactivate this customer before opening the account."
@@ -1178,7 +1178,7 @@ export default function PartnerCustomersPage() {
                             <ArrowUpRight className="h-3.5 w-3.5" />
                             Open account
                           </button>
-                          <button type="button" onClick={() => setWhatsAppCustomer({ id: c.id, name: c.name })} className="nx-workspace-button min-h-11 w-full px-3 text-xs">
+                          <button type="button" onClick={() => setWhatsAppCustomer({ id: c.id, name: c.name })} className="nx-workspace-button min-h-10 w-full px-3 text-xs">
                             <MessageCircle aria-hidden="true" className="h-3.5 w-3.5" />
                             WhatsApp connection
                           </button>
@@ -1191,7 +1191,7 @@ export default function PartnerCustomersPage() {
                                 c.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE",
                               )
                             }
-                            className="nx-workspace-button min-h-11 w-full px-3 text-xs"
+                            className="nx-workspace-button min-h-10 w-full px-3 text-xs"
                           >
                             {c.status === "ACTIVE" ? (
                               <PauseCircle className="h-3.5 w-3.5" />
@@ -1208,7 +1208,7 @@ export default function PartnerCustomersPage() {
                             type="button"
                             disabled={resettingAdminCustomerId === c.id}
                             onClick={() => void resetCustomerAdminAccess(c)}
-                            className="nx-workspace-button min-h-11 w-full px-3 text-xs"
+                            className="nx-workspace-button min-h-10 w-full px-3 text-xs"
                           >
                             <KeyRound className="h-3.5 w-3.5" />
                             {resettingAdminCustomerId === c.id
@@ -1230,8 +1230,8 @@ export default function PartnerCustomersPage() {
                 >
                   <p className="font-medium text-[var(--nx-text)]">{customersLoading ? "Loading customer accounts…" : customers.length === 0 ? "No customers yet" : "No matching customers"}</p>
                   <p className="mt-2 text-sm">{customers.length === 0 ? "Add your first customer to start managing their account here." : "Try another status, plan, usage or admin filter."}</p>
-                  {!customersLoading && customers.length === 0 && <button type="button" onClick={() => setShowForm(true)} className="nx-workspace-button nx-workspace-button-primary mt-5 min-h-12 px-4">Add customer</button>}
-                  {!customersLoading && customers.length > 0 && <button type="button" onClick={() => { setStatusFilter("ALL"); setPlanFilter("ALL"); setUsageFilter("ALL"); setAdminHealthFilter("ALL"); }} className="nx-workspace-button mt-5 min-h-12 px-4">Clear filters</button>}
+                  {!customersLoading && customers.length === 0 && <button type="button" onClick={() => setShowForm(true)} className="nx-workspace-button nx-workspace-button-primary mt-5 min-h-10 px-4">Add customer</button>}
+                  {!customersLoading && customers.length > 0 && <button type="button" onClick={() => { setStatusFilter("ALL"); setPlanFilter("ALL"); setUsageFilter("ALL"); setAdminHealthFilter("ALL"); }} className="nx-workspace-button mt-5 min-h-10 px-4">Clear filters</button>}
                 </td>
               </tr>
             )}

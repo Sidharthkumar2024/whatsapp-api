@@ -378,7 +378,7 @@ export default function AiRoutingPage() {
               <button
                 type="button"
                 onClick={() => void saveSettings()}
-                className="mt-5 rounded-lg bg-slate-950 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                className="mt-5 nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
               >
                 {busySettings ? "Saving..." : "Save global settings"}
               </button>
@@ -399,7 +399,7 @@ export default function AiRoutingPage() {
             </div>
             <Link
               href="/secret-vault"
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              className="nx-workspace-button min-h-10 rounded-xl px-4"
             >
               Open Secret Vault
               <ExternalLink className="h-4 w-4" />
@@ -452,7 +452,7 @@ export default function AiRoutingPage() {
               type="button"
               onClick={() => void saveRoutes()}
               disabled={!canEdit}
-              className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+              className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
             >
               {busyRoutes ? "Saving..." : "Save routing"}
             </button>

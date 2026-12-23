@@ -213,7 +213,7 @@ function AndroidAppWorkspace() {
     return loadError ? (
       <section className="nx-surface space-y-3 p-5">
         <p role="alert" className="text-sm text-[var(--nx-muted)]">{loadError}</p>
-        <button type="button" className="nx-workspace-button min-h-11 px-4" onClick={() => { setLoadError(null); setReload((value) => value + 1); }}>Refresh status</button>
+        <button type="button" className="nx-workspace-button min-h-10 px-4" onClick={() => { setLoadError(null); setReload((value) => value + 1); }}>Refresh status</button>
       </section>
     ) : <p role="status" className="text-sm text-[var(--nx-muted)]">Loading your Android app workspace…</p>;
   }
@@ -245,22 +245,22 @@ function AndroidAppWorkspace() {
               <p className="mt-2 text-3xl font-bold tracking-tight text-[var(--nx-text)]">{currencyFormat.format(app.pricePaise / 100)}</p>
               <p className="mt-2 max-w-lg text-sm leading-6 text-[var(--nx-muted)]">Separate APK purchase. Your White-label plan and customer account credits are billed separately.</p>
               {paymentNote && <p role="status" className="mt-3 text-sm font-medium text-[var(--nx-text)]">{paymentNote}</p>}
-              {!app.canPurchase && !checkoutUrl && app.purchaseBlockReason && <p className="mt-3 rounded-lg bg-[var(--nx-warning-soft)] p-3 text-sm text-[var(--nx-text)]">{app.purchaseBlockReason}</p>}
+              {!app.canPurchase && !checkoutUrl && app.purchaseBlockReason && <p className="mt-3 rounded-xl bg-[var(--nx-warning-soft)] p-3 text-sm text-[var(--nx-text)]">{app.purchaseBlockReason}</p>}
               <div className="mt-4 flex flex-wrap items-center gap-2">
                 {app.canPurchase && (
                   <button type="button" disabled={Boolean(action)} onClick={openCheckout}
-                    className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4 disabled:opacity-60">
+                    className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4 disabled:opacity-60">
                     {action === "checkout" ? "Opening checkout…" : app.order?.status === "CREATED" ? "Resume SwiftUPI checkout" : "Pay with SwiftUPI"}
                   </button>
                 )}
                 {checkoutUrl && (
-                  <a href={checkoutUrl.href} className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4">
+                  <a href={checkoutUrl.href} className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4">
                     Continue payment <ArrowUpRight aria-hidden="true" className="h-4 w-4" />
                   </a>
                 )}
                 {pendingOrder && orderId && (
                   <button type="button" disabled={Boolean(action)} onClick={() => void verifyOrder(orderId)}
-                    className="nx-workspace-button min-h-11 px-4 disabled:opacity-60">
+                    className="nx-workspace-button min-h-10 px-4 disabled:opacity-60">
                     {action === "verify" ? "Checking payment…" : "Check payment status"}
                   </button>
                 )}
@@ -273,9 +273,9 @@ function AndroidAppWorkspace() {
           <p className="mt-2 text-sm leading-6 text-[var(--nx-muted)]">Manage the name, square logo, colors and branded domain in White-label Setup. The build uses the settings saved for this workspace.</p>
           <p className="mt-2 text-sm leading-6 text-[var(--nx-muted)]">Branded app sign-in emails use your verified and enabled SMTP server.</p>
           <div className="mt-4 flex flex-wrap gap-2">
-            <Link href="/partner/whitelabel" className="nx-workspace-button min-h-11 px-4">White-label setup</Link>
-            <Link href="/partner/domains" className="nx-workspace-button min-h-11 px-4">Domain health</Link>
-            <Link href="/partner/whitelabel#partner-smtp" className="nx-workspace-button min-h-11 px-4">SMTP status</Link>
+            <Link href="/partner/whitelabel" className="nx-workspace-button min-h-10 px-4">White-label setup</Link>
+            <Link href="/partner/domains" className="nx-workspace-button min-h-10 px-4">Domain health</Link>
+            <Link href="/partner/whitelabel#partner-smtp" className="nx-workspace-button min-h-10 px-4">SMTP status</Link>
           </div>
         </section>
       </div>
@@ -289,14 +289,14 @@ function AndroidAppWorkspace() {
             {publishedAt && <p className="mt-1 text-xs text-[var(--nx-muted)]">Published {publishedAt}{app.build?.versionCode ? ` · Version ${app.build.versionCode}` : ""}</p>}
           </div>
           {customerUrl && (
-            <a href={customerUrl.href} className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4">
+            <a href={customerUrl.href} className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4">
               <Download aria-hidden="true" className="h-4 w-4" /> Customer APK download
             </a>
           )}
           {app.entitlement && app.build?.status === "FAILED" && (
             <button type="button" disabled={Boolean(action)}
               onClick={() => void performAction("retry", () => api.post<AndroidApp>(`${endpoint}/build/retry`, {}))}
-              className="nx-workspace-button min-h-11 px-4 disabled:opacity-60">
+              className="nx-workspace-button min-h-10 px-4 disabled:opacity-60">
               {action === "retry" ? "Queuing build…" : "Retry build"}
             </button>
           )}
@@ -326,7 +326,7 @@ export default function PartnerAndroidAppPage() {
               <p className="mt-1.5 max-w-xl text-sm leading-6 text-[var(--nx-muted)]">Purchase a branded APK and follow its release from payment confirmation to customer download.</p>
             </div>
           </div>
-          <Link href="/partner/plan" className="nx-workspace-button min-h-11 px-4">Partner plan</Link>
+          <Link href="/partner/plan" className="nx-workspace-button min-h-10 px-4">Partner plan</Link>
         </header>
         {canManage
           ? <AndroidAppWorkspace key={`${user.tenantId}:${user.id}`} />

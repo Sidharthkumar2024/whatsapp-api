@@ -126,7 +126,7 @@ export default function DashboardProductsPage() {
           <button
             type="button"
             onClick={() => void refresh()}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
+            className="nx-workspace-button min-h-10 rounded-xl px-4"
           >
             Refresh
           </button>
@@ -306,7 +306,7 @@ function ProductCard({ product }: { product: ProductAccessItem }) {
         {product.enabled && product.routeHref && (
           <a
             href={href}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+            className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
           >
             Open
             <ExternalLink className="h-3.5 w-3.5" />

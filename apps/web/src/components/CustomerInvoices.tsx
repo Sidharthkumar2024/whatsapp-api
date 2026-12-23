@@ -109,7 +109,7 @@ export function CustomerInvoices({ refreshRevision = 0 }: { refreshRevision?: nu
       {downloadError && <p role="alert" className="mt-4 text-sm text-red-700 dark:text-red-300">{downloadError}</p>}
       {loading && <p role="status" className="mt-4 text-sm text-[var(--nx-muted)]">Loading invoices…</p>}
       {!loading && !listError && invoices?.length === 0 && (
-        <p className="mt-4 rounded-lg bg-[var(--nx-surface-raised)] p-4 text-sm text-[var(--nx-muted)]">No paid invoices are available yet.</p>
+        <p className="mt-4 rounded-xl bg-[var(--nx-surface-raised)] p-4 text-sm text-[var(--nx-muted)]">No paid invoices are available yet.</p>
       )}
       {!!invoices?.length && (
         <ul className="mt-4 divide-y divide-[var(--nx-border)] border-t border-[var(--nx-border)]">

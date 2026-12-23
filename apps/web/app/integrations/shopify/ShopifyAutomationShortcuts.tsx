@@ -5,7 +5,7 @@ import { ArrowUpRight, MessageSquare, ShoppingCart, Workflow } from "lucide-reac
 import type { CommerceStarter } from "@nexaflow/shared";
 import { CommerceStarterPack } from "../../dashboard/integrations/CommerceStarterPack";
 
-const button = "nx-workspace-button min-h-11 px-4";
+const button = "nx-workspace-button min-h-10 px-4";
 
 export function ShopifyAutomationShortcuts({ starterKinds, canAutomate, canCommerce }: {
   starterKinds: CommerceStarter["kind"][];

@@ -296,3 +296,39 @@ test("all contacts and campaign retargeting preview eligible contacts and preser
     audience: { retarget: { campaignId: "retarget-source", states: ["read"] }, bodyParams: [] },
   } }]);
 });
+
+test("the message language can be switched, and a new language is saved as a draft", async ({ page, baseURL }) => {
+  await mockCampaignApi(page, baseURL!);
+  const headers = { "Access-Control-Allow-Origin": new URL(baseURL!).origin, "Access-Control-Allow-Headers": "Authorization, Content-Type" };
+  const versions = [
+    { id: "offer-en", name: "festive_offer", bodyText: "Your offer is ready.", language: "en_US", category: "MARKETING", status: "APPROVED" },
+    { id: "offer-hi", name: "festive_offer", bodyText: "आपका ऑफ़र तैयार है।", language: "hi", category: "MARKETING", status: "APPROVED" },
+  ];
+  let clone: unknown;
+  await page.route("**/api/v1/templates**", (route) => {
+    const request = route.request();
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    if (request.method() === "POST") {
+      clone = request.postDataJSON();
+      return route.fulfill({ headers, json: { success: true, data: { ...versions[0], id: "offer-ta", language: "ta", status: "DRAFT" } } });
+    }
+    return route.fulfill({ headers, json: { success: true, data: versions } });
+  });
+  await page.goto("/broadcast/create");
+  await page.getByLabel("Campaign name").fill("Festive");
+  await page.getByRole("button", { name: "Continue to audience" }).click();
+  await page.getByRole("radio", { name: "Paste numbers" }).check();
+  await page.getByLabel("Recipient phone numbers").fill("+15551234567");
+  await page.getByRole("button", { name: "Continue to message" }).click();
+  await primaryPicker(page).click();
+  await page.getByRole("dialog", { name: "Choose a message template" }).getByRole("button", { name: /Your offer is ready/ }).click();
+  const preview = page.getByRole("complementary", { name: "Message preview" });
+  await expect(preview).toContainText("Your offer is ready.");
+  await page.getByRole("combobox", { name: "Message language" }).selectOption("offer-hi");
+  await expect(preview).toContainText("आपका ऑफ़र तैयार है।");
+  await page.getByRole("combobox", { name: "Add another language" }).selectOption("ta");
+  await page.getByRole("button", { name: "Translate with AI" }).click();
+  await expect(page.getByRole("link", { name: "Review the draft" })).toHaveAttribute("href", "/templates?draft=offer-ta");
+  expect(clone).toEqual({ language: "ta", translate: true });
+  await expect(page.getByRole("combobox", { name: "Message language" }).getByRole("option")).toHaveCount(2);
+});

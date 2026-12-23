@@ -96,7 +96,7 @@ export default function PartnerInvoicesPage() {
       </div>
 
       {error && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}
         </div>
       )}
@@ -104,7 +104,7 @@ export default function PartnerInvoicesPage() {
       {busy && <p className="text-sm text-[var(--nx-muted)]">Loading invoices…</p>}
 
       {!busy && invoices.length === 0 && (
-        <div className="rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-4 py-6 text-center">
+        <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-4 py-6 text-center">
           <p className="text-sm text-[var(--nx-muted)]">No invoices yet.</p>
         </div>
       )}
@@ -114,13 +114,13 @@ export default function PartnerInvoicesPage() {
           <div className="flex justify-end">
             <button
               onClick={downloadCsv}
-              className="rounded-md border border-[var(--nx-border)] px-3 py-2 text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)]"
+              className="nx-workspace-button min-h-10 rounded-xl px-4"
             >
               Export CSV
             </button>
           </div>
 
-          <div className="overflow-x-auto rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-sm">
+          <div className="overflow-x-auto rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-sm">
             <table className="w-full">
               <thead>
                 <tr className="border-b border-[var(--nx-border)] bg-[var(--nx-surface-raised)]">

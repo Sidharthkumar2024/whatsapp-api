@@ -263,7 +263,7 @@ button:disabled {
   }
 
   .nx-button-primary {
-    @apply border-[#17171f] bg-[#17171f] text-white shadow-[0_8px_20px_rgba(18,18,26,.14)] hover:-translate-y-px hover:bg-[#292934];
+    @apply border-[#0b8560] bg-[#0b8560] text-white hover:border-[#0b7454] hover:bg-[#0b7454];
   }
 
   .nx-button-brand {
@@ -295,7 +295,7 @@ button:disabled {
   }
 
   .nx-workspace-button {
-    @apply inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 rounded-[10px] border border-[#e3e8e6] bg-[#f6f8f7] px-2.5 text-sm font-medium text-[#0f1f1a] transition-colors hover:bg-[#eaf0ed] disabled:opacity-50;
+    @apply inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#e3e8e6] bg-[#f6f8f7] px-3.5 text-sm font-medium text-[#0f1f1a] transition-colors hover:bg-[#eaf0ed] disabled:opacity-50;
   }
 
   .nx-workspace-button-primary {
@@ -303,7 +303,7 @@ button:disabled {
   }
 
   .nx-workspace-field {
-    @apply min-h-9 min-w-0 rounded-[10px] border border-[#d8dfdc] bg-white px-3 text-sm text-[#0f1f1a] placeholder:text-[#60716a] focus:border-[#0b8560];
+    @apply min-h-10 min-w-0 rounded-xl border border-[#d8dfdc] bg-white px-3 text-sm text-[#0f1f1a] placeholder:text-[#60716a] focus:border-[#0b8560];
   }
 
   .nx-workspace-button:focus-visible,
@@ -663,6 +663,10 @@ html[data-portal-canvas="dark"]:has([data-portal-appearance="light"]) {
   color: var(--nx-text);
   background-color: var(--nx-surface-raised);
   border-color: var(--nx-border-strong);
+}
+/* One height everywhere: 40px on a computer, 44px on phones for fingers. Compact row buttons (min-h-8) stay small. */
+@media (max-width: 767px), (pointer: coarse) {
+  .nx-workspace-button:not(.min-h-8), select.nx-workspace-field:not(.min-h-8) { min-height: 2.75rem; }
 }
 :is(button, a).nx-button-secondary:disabled,
 button.nx-workspace-button:not(.nx-workspace-button-primary):disabled {

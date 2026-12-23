@@ -116,13 +116,13 @@ function CustomerReferralsWorkspace({ auth }: { auth: ReturnType<typeof useAuth>
         <p className="max-w-2xl text-sm text-slate-500">Businesses that earned from referrals. Wallet credit is for INR earnings; other currencies are paid by bank transfer.</p>
       </header>
       {!canRevealPlatformSecrets(user.platformRole) && <p role="status" className="mb-4 text-sm text-slate-500">Only a platform owner can record or cancel customer referral payouts.</p>}
-      <button type="button" disabled={busy} onClick={() => void load()} className="mb-4 rounded-md border border-slate-300 px-3 py-2 text-sm">Refresh referrers</button>
-      {err && <p role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</p>}
-      {notice && <p role="status" className="mb-3 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+      <button type="button" disabled={busy} onClick={() => void load()} className="mb-4 nx-workspace-button min-h-10 rounded-xl px-4">Refresh referrers</button>
+      {err && <p role="alert" className="mb-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</p>}
+      {notice && <p role="status" className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
       {!rows ? <p className="text-sm text-slate-500">Loading…</p> : rows.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">No referral earnings yet.</p>
+        <p className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">No referral earnings yet.</p>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
           <table className="w-full text-sm">
             <thead className="text-left text-xs uppercase tracking-wide text-slate-500">
               <tr><th className="px-4 py-2">Business</th><th className="px-4 py-2">Referred</th><th className="px-4 py-2">Unpaid</th><th className="px-4 py-2">Paid</th><th className="px-4 py-2" /></tr>
@@ -134,7 +134,7 @@ function CustomerReferralsWorkspace({ auth }: { auth: ReturnType<typeof useAuth>
                   <td className="px-4 py-2">{r.referred}</td>
                   <td className="px-4 py-2">{Object.entries(r.totals).map(([c, t]) => money(t.accrued, c)).join(" · ") || "—"}</td>
                   <td className="px-4 py-2 text-slate-600">{Object.entries(r.totals).map(([c, t]) => money(t.paid, c)).join(" · ") || "—"}</td>
-                  <td className="px-4 py-2 text-right"><button type="button" onClick={() => void openReferrer(r)} className="rounded-md border border-slate-300 px-3 py-1 text-xs font-semibold">Open</button></td>
+                  <td className="px-4 py-2 text-right"><button type="button" onClick={() => void openReferrer(r)} className="nx-workspace-button min-h-8 rounded-xl px-3 text-xs">Open</button></td>
                 </tr>
               ))}
             </tbody>
@@ -143,17 +143,17 @@ function CustomerReferralsWorkspace({ auth }: { auth: ReturnType<typeof useAuth>
       )}
 
       {open && (
-        <section className="mt-6 rounded-lg border border-slate-200 bg-white p-4">
+        <section className="mt-6 rounded-xl border border-slate-200 bg-white p-4">
           <h2 className="font-semibold text-slate-900">{open.name}</h2>
-          <button type="button" disabled={busy} onClick={() => void openReferrer(open)} className="mt-2 rounded-md border border-slate-300 px-3 py-1 text-xs">Refresh earnings</button>
+          <button type="button" disabled={busy} onClick={() => void openReferrer(open)} className="mt-2 nx-workspace-button min-h-8 rounded-xl px-3 text-xs">Refresh earnings</button>
           <div className="mt-3 flex flex-wrap items-end gap-3">
             {Object.entries(open.totals).filter(([, t]) => t.accrued > 0).map(([c, t]) => (
-              <div key={c} className="rounded-md border border-slate-200 p-3 text-sm">
+              <div key={c} className="rounded-xl border border-slate-200 p-3 text-sm">
                 <p className="font-semibold">{money(t.accrued, c)} unpaid</p>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  {c === "INR" && <button type="button" disabled={!canManage || busy} onClick={() => void pay(open, c, "WALLET_CREDIT")} className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">Pay as wallet credit</button>}
-                  <input disabled={!canManage || busy} value={bankRef} onChange={(e) => setBankRef(e.target.value)} maxLength={120} placeholder="Bank transfer reference" className="rounded-md border border-slate-300 px-2 py-1 text-xs" />
-                  <button type="button" disabled={!canManage || busy || !bankRef.trim()} onClick={() => void pay(open, c, "BANK")} className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold disabled:opacity-50">Mark paid by bank</button>
+                  {c === "INR" && <button type="button" disabled={!canManage || busy} onClick={() => void pay(open, c, "WALLET_CREDIT")} className="nx-workspace-button nx-workspace-button-primary min-h-8 rounded-xl px-3 text-xs">Pay as wallet credit</button>}
+                  <input disabled={!canManage || busy} value={bankRef} onChange={(e) => setBankRef(e.target.value)} maxLength={120} placeholder="Bank transfer reference" className="rounded-xl border border-slate-300 px-2 py-1 text-xs" />
+                  <button type="button" disabled={!canManage || busy || !bankRef.trim()} onClick={() => void pay(open, c, "BANK")} className="nx-workspace-button min-h-8 rounded-xl px-3 text-xs">Mark paid by bank</button>
                 </div>
               </div>
             ))}

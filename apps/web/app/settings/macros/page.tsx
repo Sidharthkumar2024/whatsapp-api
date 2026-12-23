@@ -175,7 +175,7 @@ export default function MacrosPage() {
         </div>
         <button
           onClick={() => (showForm ? reset() : setShowForm(true))}
-          className="shrink-0 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+          className="shrink-0 nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
         >
           {showForm ? "Cancel" : "Add macro"}
         </button>
@@ -255,7 +255,7 @@ export default function MacrosPage() {
           <button
             type="submit"
             disabled={busy}
-            className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
           >
             {busy ? "Saving…" : editingId ? "Update macro" : "Create macro"}
           </button>

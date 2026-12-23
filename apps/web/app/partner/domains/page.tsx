@@ -381,12 +381,12 @@ export default function PartnerDomainsPage() {
       )}
 
       {err && (
-        <div role="alert" className="mb-4 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+        <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
           {err}
         </div>
       )}
       {notice && (
-        <div role="status" className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+        <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
           {notice}
         </div>
       )}
@@ -412,15 +412,15 @@ export default function PartnerDomainsPage() {
         <form onSubmit={(event) => void saveInfrastructure(event)}>
         <fieldset disabled={infraLoad !== "ready" || infraBusy !== null}>
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <label className="text-xs text-[var(--nx-muted)]">Cloudflare zone ID<input value={infraDraft.zoneId} onChange={(event) => setInfraDraft((current) => ({ ...current, zoneId: event.target.value }))} placeholder="Zone ID" className="min-h-12 mt-1 w-full rounded-lg border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]" /></label>
-          <label className="text-xs text-[var(--nx-muted)]">API token<input type="password" value={infraDraft.apiToken} onChange={(event) => setInfraDraft((current) => ({ ...current, apiToken: event.target.value }))} placeholder={infrastructure?.hasApiToken ? "Saved — leave blank to keep" : "Zone DNS edit token"} className="min-h-12 mt-1 w-full rounded-lg border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]" /></label>
-          <label className="text-xs text-[var(--nx-muted)]">SPF include<input value={infraDraft.emailSpfInclude} onChange={(event) => setInfraDraft((current) => ({ ...current, emailSpfInclude: event.target.value }))} placeholder="include:_spf.resend.com" className="min-h-12 mt-1 w-full rounded-lg border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]" /></label>
-          <label className="text-xs text-[var(--nx-muted)]">DMARC policy<select value={infraDraft.emailDmarcPolicy} onChange={(event) => setInfraDraft((current) => ({ ...current, emailDmarcPolicy: event.target.value as typeof current.emailDmarcPolicy }))} className="min-h-12 mt-1 w-full rounded-lg border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]"><option value="none">Monitor (none)</option><option value="quarantine">Quarantine</option><option value="reject">Reject</option></select></label>
-          <label className="text-xs text-[var(--nx-muted)]">DKIM selector<input value={infraDraft.emailDkimSelector} onChange={(event) => setInfraDraft((current) => ({ ...current, emailDkimSelector: event.target.value }))} placeholder="resend" className="min-h-12 mt-1 w-full rounded-lg border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]" /></label>
-          <label className="text-xs text-[var(--nx-muted)] sm:col-span-2">DKIM value<input type="password" value={infraDraft.emailDkimValue} onChange={(event) => setInfraDraft((current) => ({ ...current, emailDkimValue: event.target.value }))} placeholder={infrastructure?.hasEmailDkimValue ? "Saved — leave blank to keep" : "v=DKIM1; k=rsa; p=…"} className="min-h-12 mt-1 w-full rounded-lg border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]" /></label>
-          <label className="flex items-center gap-2 self-end rounded-lg border border-[var(--nx-border)] px-3 py-2.5 text-xs font-medium text-[var(--nx-text)]"><input type="checkbox" checked={infraDraft.autoRemediation} onChange={(event) => setInfraDraft((current) => ({ ...current, autoRemediation: event.target.checked }))} />Enable auto-remediation</label>
+          <label className="text-xs text-[var(--nx-muted)]">Cloudflare zone ID<input value={infraDraft.zoneId} onChange={(event) => setInfraDraft((current) => ({ ...current, zoneId: event.target.value }))} placeholder="Zone ID" className="min-h-10 mt-1 w-full rounded-xl border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]" /></label>
+          <label className="text-xs text-[var(--nx-muted)]">API token<input type="password" value={infraDraft.apiToken} onChange={(event) => setInfraDraft((current) => ({ ...current, apiToken: event.target.value }))} placeholder={infrastructure?.hasApiToken ? "Saved — leave blank to keep" : "Zone DNS edit token"} className="min-h-10 mt-1 w-full rounded-xl border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]" /></label>
+          <label className="text-xs text-[var(--nx-muted)]">SPF include<input value={infraDraft.emailSpfInclude} onChange={(event) => setInfraDraft((current) => ({ ...current, emailSpfInclude: event.target.value }))} placeholder="include:_spf.resend.com" className="min-h-10 mt-1 w-full rounded-xl border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]" /></label>
+          <label className="text-xs text-[var(--nx-muted)]">DMARC policy<select value={infraDraft.emailDmarcPolicy} onChange={(event) => setInfraDraft((current) => ({ ...current, emailDmarcPolicy: event.target.value as typeof current.emailDmarcPolicy }))} className="min-h-10 mt-1 w-full rounded-xl border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]"><option value="none">Monitor (none)</option><option value="quarantine">Quarantine</option><option value="reject">Reject</option></select></label>
+          <label className="text-xs text-[var(--nx-muted)]">DKIM selector<input value={infraDraft.emailDkimSelector} onChange={(event) => setInfraDraft((current) => ({ ...current, emailDkimSelector: event.target.value }))} placeholder="resend" className="min-h-10 mt-1 w-full rounded-xl border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]" /></label>
+          <label className="text-xs text-[var(--nx-muted)] sm:col-span-2">DKIM value<input type="password" value={infraDraft.emailDkimValue} onChange={(event) => setInfraDraft((current) => ({ ...current, emailDkimValue: event.target.value }))} placeholder={infrastructure?.hasEmailDkimValue ? "Saved — leave blank to keep" : "v=DKIM1; k=rsa; p=…"} className="min-h-10 mt-1 w-full rounded-xl border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]" /></label>
+          <label className="flex items-center gap-2 self-end rounded-xl border border-[var(--nx-border)] px-3 py-2.5 text-xs font-medium text-[var(--nx-text)]"><input type="checkbox" checked={infraDraft.autoRemediation} onChange={(event) => setInfraDraft((current) => ({ ...current, autoRemediation: event.target.checked }))} />Enable auto-remediation</label>
         </div>
-        {infrastructure?.lastError && <div className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{infrastructure.lastError}</div>}
+        {infrastructure?.lastError && <div className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700">{infrastructure.lastError}</div>}
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-[var(--nx-muted)]">Last connection test: {timeAgo(infrastructure?.lastTestedAt ?? null)}</p>
           <div className="flex flex-wrap gap-2">
@@ -435,7 +435,7 @@ export default function PartnerDomainsPage() {
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--nx-muted)]">Recent remediation</p>
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {remediationRuns.slice(0, 6).map((run) => (
-                <div key={run.id} className="rounded-lg bg-[var(--nx-surface-raised)] px-3 py-2 text-xs">
+                <div key={run.id} className="rounded-xl bg-[var(--nx-surface-raised)] px-3 py-2 text-xs">
                   <div className="flex items-center justify-between gap-2"><span className="font-medium text-[var(--nx-text)]">{run.domain ?? "Domain removed"}</span><span className={run.status === "SUCCEEDED" ? "text-emerald-700" : run.status === "FAILED" ? "text-rose-700" : "text-amber-700"}>{run.status.toLowerCase()}</span></div>
                   <p className="mt-1 truncate text-[var(--nx-muted)]">{run.error ?? timeAgo(run.startedAt)}</p>
                 </div>
@@ -454,13 +454,13 @@ export default function PartnerDomainsPage() {
       </div>
 
       {atRiskCount > 0 && (
-        <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
           The latest check failed for {atRiskCount} domain{atRiskCount === 1 ? "" : "s"}. See the history below for details.
         </div>
       )}
 
       {!busy && rows.length === 0 && (
-        <div className="rounded-lg border border-dashed border-[var(--nx-border)] bg-[var(--nx-surface)] p-8 text-center text-sm text-[var(--nx-muted)]">
+        <div className="rounded-xl border border-dashed border-[var(--nx-border)] bg-[var(--nx-surface)] p-8 text-center text-sm text-[var(--nx-muted)]">
           Add a domain in <Link href="/partner/whitelabel#white-label-launch-title" className="font-semibold text-emerald-700 underline">White-label setup</Link> and verify its DNS to start monitoring.
         </div>
       )}
@@ -556,7 +556,7 @@ export default function PartnerDomainsPage() {
                           <button
                             type="button"
                             onClick={() => void explain(row.domainId)}
-                            className="rounded-md border border-indigo-200 bg-[var(--nx-surface)] px-2 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
+                            className="text-indigo-700 nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                           >
                             ✦ Explain this error
                           </button>
@@ -570,7 +570,7 @@ export default function PartnerDomainsPage() {
                       onClick={() => void remediate(row.domainId)}
                       disabled={infraLoad !== "ready" || infraBusy !== null || !infrastructure?.autoRemediation ||
                         !infrastructure.hasApiToken || !infrastructure.zoneId || row.status === "SUSPENDED"}
-                      className="rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="text-indigo-700 nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                     >
                       {infraBusy === row.domainId ? "Repairing…" : "Repair DNS & SSL"}
                     </button>

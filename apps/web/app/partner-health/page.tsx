@@ -197,7 +197,7 @@ export default function PartnerHealthPage() {
                     <div className="flex flex-col items-start gap-2">
                       {canManageDomains && r.tier?.requiresLivePaidCustomer && (r.domain.asleep || r.domain.sleepsAt) && (
                         <button type="button" disabled={Boolean(busy) || refreshing} onClick={() => void restartCountdown(r)}
-                          className="rounded-md border border-slate-300 px-2 py-1 text-xs font-semibold text-slate-700 disabled:opacity-60">
+                          className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs">
                           {busy === `domain:${r.id}` ? "Updating…" : r.domain.asleep ? "Wake domain" : "Restart countdown"}
                         </button>
                       )}
@@ -239,7 +239,7 @@ function FeeDateForm({ partner, disabled, saving, onSave }: {
           value={date} onChange={(event) => setDate(event.target.value)} className="nx-input mt-1 block h-8" />
       </label>
       <button type="submit" disabled={disabled || !date || date === currentDate}
-        className="rounded-md border border-slate-300 px-2 py-1.5 text-xs font-semibold text-slate-700 disabled:opacity-60">
+        className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs">
         {saving ? "Saving…" : "Save fee date"}
       </button>
     </form>

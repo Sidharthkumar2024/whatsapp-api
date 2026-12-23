@@ -313,12 +313,12 @@ export default function WhitelabelPage() {
       </header>
 
       {notice && (
-        <div role="status" className="mb-6 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-700">
+        <div role="status" className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-700">
           {notice}
         </div>
       )}
       {err && (
-        <div role="alert" className="mb-6 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">
+        <div role="alert" className="mb-6 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">
           {err}
         </div>
       )}
@@ -372,7 +372,7 @@ export default function WhitelabelPage() {
                     aria-label="Choose primary color"
                     value={primaryColor}
                     onChange={(e) => setPrimaryColor(e.target.value)}
-                    className="h-10 w-10 shrink-0 cursor-pointer rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)]"
+                    className="h-10 w-10 shrink-0 cursor-pointer rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)]"
                   />
                   <input
                     type="text"
@@ -391,7 +391,7 @@ export default function WhitelabelPage() {
                     aria-label="Choose secondary color"
                     value={secondaryColor}
                     onChange={(e) => setSecondaryColor(e.target.value)}
-                    className="h-10 w-10 shrink-0 cursor-pointer rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)]"
+                    className="h-10 w-10 shrink-0 cursor-pointer rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)]"
                   />
                   <input
                     type="text"
@@ -410,7 +410,7 @@ export default function WhitelabelPage() {
                     aria-label="Choose accent color"
                     value={accentColor}
                     onChange={(e) => setAccentColor(e.target.value)}
-                    className="h-10 w-10 shrink-0 cursor-pointer rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)]"
+                    className="h-10 w-10 shrink-0 cursor-pointer rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)]"
                   />
                   <input
                     type="text"
@@ -448,7 +448,7 @@ export default function WhitelabelPage() {
         <section className="nx-surface p-4 sm:p-6">
           <h2 className="text-base font-semibold text-[var(--nx-text)] mb-4">Live preview</h2>
           <div
-            className="overflow-hidden rounded-lg border"
+            className="overflow-hidden rounded-xl border"
             style={{ borderColor: secondaryColor, fontFamily }}
           >
             <div className="flex items-center justify-between gap-2 px-4 py-3" style={{ backgroundColor: primaryColor, color: previewTextColor(primaryColor) }}>
@@ -543,7 +543,7 @@ export default function WhitelabelPage() {
               return (
                 <li
                   key={d.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3 py-2"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3 py-2"
                 >
                   <span className="break-all font-mono text-xs text-[var(--nx-text)]">
                     {d.domain}
@@ -620,7 +620,7 @@ export default function WhitelabelPage() {
         </form>
 
         {check && (
-          <div className="mt-4 space-y-2 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4 text-xs">
+          <div className="mt-4 space-y-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4 text-xs">
             <div className="font-semibold text-[var(--nx-text)]">DNS records for {check.domain}</div>
             <div className="grid gap-2 sm:grid-cols-3">
               <span className={`rounded px-2.5 py-1 text-center font-medium ${check.spfPresent ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-rose-50 text-rose-700 border border-rose-200"}`}>

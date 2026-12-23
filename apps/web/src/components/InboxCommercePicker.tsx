@@ -9,7 +9,7 @@ import { InboxShopifyOffers } from "./InboxShopifyOffers";
 
 type Draft = { requestId: string; kind: "CATALOG" | "PRODUCT" | "COLLECTION"; product: CommerceProduct; products?: CommerceProduct[]; catalogId: string; body: string; footer?: string; result?: CommerceSendResult; uncertain?: boolean; error?: string };
 type Opened = { key: string; conversationId: string; contactName: string; session: BrowserSessionSnapshot };
-const button = "nx-workspace-button inline-flex min-h-11 items-center justify-center rounded-lg border px-3 py-2 text-sm disabled:opacity-60";
+const button = "nx-workspace-button inline-flex min-h-10 items-center justify-center rounded-xl border px-3 py-2 text-sm disabled:opacity-60";
 const field = "nx-workspace-field block min-h-11 min-w-0 w-full rounded-lg px-3 py-2 text-sm";
 const message = (error: unknown) => error instanceof Error ? error.message : "Catalog could not load. Try again.";
 

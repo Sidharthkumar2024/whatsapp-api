@@ -85,7 +85,7 @@ interface EnrollmentChallenge {
   qrCodeDataUrl?: string | null;
 }
 
-const securityLink = "nx-workspace-button min-h-11 gap-2 px-3 font-semibold";
+const securityLink = "nx-workspace-button min-h-10 gap-2 px-3 font-semibold";
 const destructiveAction = `${securityLink} nx-action-danger`;
 const codeField = "nx-workspace-field mt-2 block min-h-11 w-44 max-w-full py-2 font-mono text-lg tracking-widest";
 
@@ -362,12 +362,12 @@ export default function SecurityPage() {
       </div>
 
       {err && (
-        <div role="alert" className="mb-4 rounded-md border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950 px-4 py-3 text-sm text-red-700 dark:text-red-300">
+        <div role="alert" className="mb-4 rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950 px-4 py-3 text-sm text-red-700 dark:text-red-300">
           {err}
         </div>
       )}
       {notice && (
-        <div role="status" className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 dark:bg-emerald-950 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300">
+        <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 dark:bg-emerald-950 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300">
           {notice}
         </div>
       )}
@@ -399,7 +399,7 @@ export default function SecurityPage() {
                   type="button"
                   onClick={() => void disconnectAccount(a.id)}
                   disabled={busy}
-                  className="nx-workspace-button nx-action-danger min-h-11"
+                  className="nx-workspace-button nx-action-danger min-h-10"
                 >
                   Disconnect
                 </button>
@@ -411,7 +411,7 @@ export default function SecurityPage() {
           googleAvailable === null ? <p role="status" className="mt-3 text-sm text-[var(--nx-muted)]">Checking Google sign-in availability…</p>
             : !googleAvailable ? <p className="mt-3 text-sm text-[var(--nx-muted)]">Google sign-in is unavailable here.</p>
             : linkGoogle ? (
-            <form onSubmit={connectGoogle} className="mt-5 w-full space-y-4 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4 sm:p-5">
+            <form onSubmit={connectGoogle} className="mt-5 w-full space-y-4 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4 sm:p-5">
               <p className="break-words text-sm text-[var(--nx-muted)]">Confirm your current password and choose the Google account that uses {user.email}.</p>
               <label htmlFor="google-current-password" className="block text-sm font-medium text-[var(--nx-text)]">Current password</label>
               <input
@@ -421,7 +421,7 @@ export default function SecurityPage() {
                 value={googlePassword}
                 onChange={(e) => setGooglePassword(e.target.value)}
                 required
-                className="nx-workspace-field min-h-11 w-full sm:max-w-xl"
+                className="nx-workspace-field min-h-10 w-full sm:max-w-xl"
               />
               <div className="flex flex-wrap gap-3">
                 <button type="submit" disabled={busy} className={`${securityLink} min-h-12 px-4 [&_svg]:size-5`}>
@@ -469,7 +469,7 @@ export default function SecurityPage() {
         </div>
 
         {recoveryCodes && (
-          <div className="mt-5 rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-950 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
+          <div className="mt-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
             <div className="text-sm font-semibold">Save your recovery codes</div>
             <p className="mt-1 text-xs text-amber-800 dark:text-amber-200">
               Store these somewhere safe. Each works once if you lose access to your
@@ -498,14 +498,14 @@ export default function SecurityPage() {
                     setRecoveryFeedback({ copied: false, text: "Clipboard unavailable. Select and copy the recovery codes manually." });
                   }
                 }}
-                className="nx-workspace-button min-h-11"
+                className="nx-workspace-button min-h-10"
               >
                 Copy all
               </button>
               <button
                 type="button"
                 onClick={() => { setRecoveryCodes(null); setRecoveryFeedback(null); }}
-                className="nx-workspace-button nx-workspace-button-primary min-h-11"
+                className="nx-workspace-button nx-workspace-button-primary min-h-10"
               >
                 I&apos;ve saved them
               </button>
@@ -515,7 +515,7 @@ export default function SecurityPage() {
         )}
 
         {status?.enabled && !recoveryCodes && (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3 py-2">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3 py-2">
             <span className="text-xs text-[var(--nx-muted)]">
               {status.recoveryCodesRemaining} recovery code
               {status.recoveryCodesRemaining === 1 ? "" : "s"} remaining
@@ -537,7 +537,7 @@ export default function SecurityPage() {
               type="button"
               onClick={() => void beginEnroll()}
               disabled={busy}
-              className="nx-workspace-button nx-workspace-button-primary min-h-11"
+              className="nx-workspace-button nx-workspace-button-primary min-h-10"
             >
               {busy ? "Starting..." : "Use authenticator app"}
             </button>
@@ -583,11 +583,11 @@ export default function SecurityPage() {
             <h3 className="text-sm font-semibold text-[var(--nx-text)]">{challenge.qrCodeDataUrl ? "1. Scan the QR code" : "1. Add the setup key to your app"}</h3>
             {challenge.qrCodeDataUrl && <>
               <p className="mt-1 text-xs text-[var(--nx-muted)]">Use Google Authenticator, Authy, 1Password or another authenticator app.</p>
-              <img src={challenge.qrCodeDataUrl} width={192} height={192} alt="Authenticator setup QR code" className="mt-3 rounded-lg border border-[var(--nx-border)]" />
+              <img src={challenge.qrCodeDataUrl} width={192} height={192} alt="Authenticator setup QR code" className="mt-3 rounded-xl border border-[var(--nx-border)]" />
             </>}
             <details open={challenge.qrCodeDataUrl ? undefined : true} className="mt-3">
               <summary className="cursor-pointer text-sm font-medium text-[var(--nx-text)]">Set up manually</summary>
-              <p className="mt-2 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 font-mono text-sm tracking-widest text-[var(--nx-text)] break-all">
+              <p className="mt-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 font-mono text-sm tracking-widest text-[var(--nx-text)] break-all">
                 {challenge.secret}
               </p>
               <a href={challenge.otpauthUrl} className="mt-2 inline-block text-xs font-semibold text-emerald-700 dark:text-emerald-300 underline">
@@ -613,7 +613,7 @@ export default function SecurityPage() {
                 <button
                   type="submit"
                   disabled={busy || !/^\d{6}$/.test(code)}
-                  className="nx-workspace-button nx-workspace-button-primary min-h-11"
+                  className="nx-workspace-button nx-workspace-button-primary min-h-10"
                 >
                   {busy ? "Verifying..." : "Confirm & enable"}
                 </button>
@@ -657,7 +657,7 @@ export default function SecurityPage() {
                 <button
                   type="submit"
                   disabled={busy || code.trim().length !== 6}
-                  className="nx-workspace-button nx-workspace-button-primary min-h-11"
+                  className="nx-workspace-button nx-workspace-button-primary min-h-10"
                 >
                   {busy ? "Verifying..." : "Confirm & enable"}
                 </button>

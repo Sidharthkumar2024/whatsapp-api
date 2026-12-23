@@ -336,7 +336,7 @@ export default function AnalyticsPage() {
       )}
 
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
           {err}
         </div>
       )}
@@ -389,10 +389,10 @@ export default function AnalyticsPage() {
       )}
 
       {summary?.sendQuota && (
-        <section className="mt-6 rounded-lg border border-slate-200 bg-white p-5">
+        <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex flex-col justify-between gap-3 md:flex-row md:items-center">
             <div className="flex items-center gap-3">
-              <span className="rounded-md bg-emerald-50 p-2 text-emerald-700">
+              <span className="rounded-xl bg-emerald-50 p-2 text-emerald-700">
                 <Send className="h-5 w-5" />
               </span>
               <div>
@@ -576,11 +576,11 @@ export default function AnalyticsPage() {
         </div>
 
         {scheduleError && (
-          <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{scheduleError}</p>
+          <p role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{scheduleError}</p>
         )}
         {scheduleSaved && <p role="status" className="mt-3 text-sm font-medium text-[var(--ag-green-strong)]">Schedule saved.</p>}
         {schedule?.lastStatus === "FAILED" && schedule.lastError && schedule.lastError !== scheduleError && (
-          <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+          <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
             {schedule.lastError}
           </div>
         )}
@@ -607,7 +607,7 @@ function MetricCard({
   hint: string;
 }) {
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-5">
+    <div className="rounded-xl border border-slate-200 bg-white p-5">
       <div className="text-xs font-medium uppercase tracking-wide text-slate-500">
         {label}
       </div>

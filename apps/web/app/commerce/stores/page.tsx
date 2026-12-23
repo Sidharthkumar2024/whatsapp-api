@@ -32,7 +32,7 @@ const statuses: Record<StoreStatus, { label: string; tone: string }> = {
   DISABLED: { label: "Disabled", tone: "border-[var(--nx-border)] bg-[var(--nx-surface-raised)] text-[var(--nx-muted)]" },
   ERROR: { label: "Needs attention", tone: "nx-status-danger" },
 };
-const button = "nx-workspace-button min-h-11 gap-2 px-4";
+const button = "nx-workspace-button min-h-10 gap-2 px-4";
 const field = "nx-workspace-field min-h-11 w-full min-w-0";
 
 function savedDomain(store: StoreConnection) {

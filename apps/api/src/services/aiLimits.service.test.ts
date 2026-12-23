@@ -57,6 +57,17 @@ describe("assertAiSpendAllowed", () => {
     await expect(assertAiSpendAllowed("t1", NOW)).resolves.toBeUndefined();
     expect(m.aggregate.mock.calls[0][0].where).toEqual({ tenantId: "t1", createdAt: { gte: new Date("2026-11-01T00:00:00Z") } });
   });
+  it("refuses at the daily limit, alerts once a day, and counts from midnight UTC", async () => {
+    m.tenantFindUnique.mockResolvedValue({ aiMonthlyCapCents: null, aiDailyCapCents: 200, aiDailyCapAlertedOn: null });
+    m.aggregate.mockResolvedValue({ _sum: { costInCents: 200 } });
+    m.tenantUpdateMany.mockResolvedValue({ count: 1 });
+    await expect(assertAiSpendAllowed("t1", NOW)).rejects.toMatchObject({ statusCode: 402 });
+    expect(m.aggregate.mock.calls[0][0].where).toEqual({ tenantId: "t1", createdAt: { gte: new Date("2026-11-13T00:00:00Z") } });
+    expect(m.notify).toHaveBeenCalledTimes(1);
+    m.tenantFindUnique.mockResolvedValue({ aiMonthlyCapCents: null, aiDailyCapCents: 200, aiDailyCapAlertedOn: "2026-11-13" });
+    await expect(assertAiSpendAllowed("t1", NOW)).rejects.toMatchObject({ statusCode: 402 });
+    expect(m.notify).toHaveBeenCalledTimes(1);
+  });
   it("refuses at the limit and alerts admins once a month", async () => {
     m.tenantFindUnique.mockResolvedValue({ aiMonthlyCapCents: 1000, aiCapAlertedMonth: null });
     m.aggregate.mockResolvedValue({ _sum: { costInCents: 1000 } });

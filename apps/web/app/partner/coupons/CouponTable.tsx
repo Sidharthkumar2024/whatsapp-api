@@ -80,7 +80,7 @@ function CouponRow({
             type="button"
             disabled={busy}
             onClick={() => onToggle(coupon)}
-            className="rounded-lg border border-[var(--nx-border)] px-3 py-2 text-xs font-semibold text-[var(--nx-text)] transition hover:bg-[var(--nx-surface-raised)] disabled:opacity-50"
+            className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
           >
             {coupon.status === "ACTIVE" ? "Disable" : "Activate"}
           </button>

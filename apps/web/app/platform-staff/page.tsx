@@ -239,7 +239,7 @@ export default function PlatformStaffPage() {
                   value={maxSeats}
                   onChange={(event) => setMaxSeats(event.target.value)}
                   disabled={!canManage || busy === "policy"}
-                  className="mt-1 block w-28 rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 disabled:bg-slate-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:disabled:bg-slate-800"
+                  className="mt-1 block w-28 rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 disabled:bg-slate-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:disabled:bg-slate-800"
                 />
               </label>
               {canManage && (
@@ -247,7 +247,7 @@ export default function PlatformStaffPage() {
                   type="button"
                   onClick={() => void updateSeatPolicy()}
                   disabled={busy === "policy" || Number(maxSeats) === roster.seatPolicy.maxSeats}
-                  className="rounded-lg border border-indigo-200 px-3 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-50 disabled:opacity-50 dark:border-indigo-500/30 dark:text-indigo-300 dark:hover:bg-indigo-500/10"
+                  className="text-indigo-700 nx-workspace-button min-h-10 rounded-xl px-4"
                 >
                   {busy === "policy" ? "Saving…" : "Save limit"}
                 </button>
@@ -257,12 +257,12 @@ export default function PlatformStaffPage() {
         )}
 
         {error && (
-          <div className="rounded-lg bg-rose-50 px-4 py-2 text-sm text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">
+          <div className="rounded-xl bg-rose-50 px-4 py-2 text-sm text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">
             {error}
           </div>
         )}
         {notice && (
-          <div className="rounded-lg bg-emerald-50 px-4 py-2 text-sm text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+          <div className="rounded-xl bg-emerald-50 px-4 py-2 text-sm text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
             {notice}
           </div>
         )}
@@ -277,7 +277,7 @@ export default function PlatformStaffPage() {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Jane Operator"
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
             />
           </label>
           <label className="text-sm">
@@ -285,7 +285,7 @@ export default function PlatformStaffPage() {
             <select
               value={inviteRole}
               onChange={(event) => setInviteRole(event.target.value as PlatformRole)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
             >
               {PLATFORM_ROLES.map((role) => (
                 <option key={role.value} value={role.value}>{role.label}</option>
@@ -299,13 +299,13 @@ export default function PlatformStaffPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="jane@yourcompany.com"
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
             />
           </label>
           <button
             type="submit"
             disabled={busy === "invite" || !email.trim() || !name.trim()}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
           >
             {busy === "invite" ? "Inviting…" : "Invite admin"}
           </button>
@@ -317,7 +317,7 @@ export default function PlatformStaffPage() {
 
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
           {PLATFORM_ROLES.map((role) => (
-            <div key={role.value} className="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+            <div key={role.value} className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
               <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">{role.label}</p>
               <p className="mt-1 text-[11px] leading-4 text-slate-500 dark:text-slate-400">{role.description}</p>
             </div>
@@ -325,10 +325,10 @@ export default function PlatformStaffPage() {
         </div>
 
         <section aria-label="Platform staff filters" className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_auto_auto_auto]">
-          <label className="grid gap-1 text-[var(--nx-text)]">Search staff<input type="search" className="nx-workspace-field min-h-11" value={staffSearch} onChange={event => setStaffSearch(event.target.value)} placeholder="Name or email" /></label>
-          <label className="grid gap-1 text-[var(--nx-text)]">Status<select aria-label="Filter staff status" className="nx-workspace-field nx-workspace-select min-h-11" value={staffStatus} onChange={event => setStaffStatus(event.target.value)}><option value="ALL">All statuses</option><option value="ACTIVE">Active</option><option value="SUSPENDED">Suspended</option><option value="PENDING_EMAIL_VERIFICATION">Invitation pending</option></select></label>
-          <label className="grid gap-1 text-[var(--nx-text)]">Role<select aria-label="Filter staff role" className="nx-workspace-field nx-workspace-select min-h-11" value={staffRole} onChange={event => setStaffRole(event.target.value)}><option value="ALL">All roles</option>{PLATFORM_ROLES.map(role => <option key={role.value} value={role.value}>{role.label}</option>)}</select></label>
-          <button type="button" className="nx-workspace-button min-h-11 self-end px-3" disabled={!staffSearch && staffStatus === "ALL" && staffRole === "ALL"} onClick={() => { setStaffSearch(""); setStaffStatus("ALL"); setStaffRole("ALL"); }}>Clear staff filters</button>
+          <label className="grid gap-1 text-[var(--nx-text)]">Search staff<input type="search" className="nx-workspace-field min-h-10" value={staffSearch} onChange={event => setStaffSearch(event.target.value)} placeholder="Name or email" /></label>
+          <label className="grid gap-1 text-[var(--nx-text)]">Status<select aria-label="Filter staff status" className="nx-workspace-field nx-workspace-select min-h-10" value={staffStatus} onChange={event => setStaffStatus(event.target.value)}><option value="ALL">All statuses</option><option value="ACTIVE">Active</option><option value="SUSPENDED">Suspended</option><option value="PENDING_EMAIL_VERIFICATION">Invitation pending</option></select></label>
+          <label className="grid gap-1 text-[var(--nx-text)]">Role<select aria-label="Filter staff role" className="nx-workspace-field nx-workspace-select min-h-10" value={staffRole} onChange={event => setStaffRole(event.target.value)}><option value="ALL">All roles</option>{PLATFORM_ROLES.map(role => <option key={role.value} value={role.value}>{role.label}</option>)}</select></label>
+          <button type="button" className="nx-workspace-button min-h-10 self-end px-3" disabled={!staffSearch && staffStatus === "ALL" && staffRole === "ALL"} onClick={() => { setStaffSearch(""); setStaffStatus("ALL"); setStaffRole("ALL"); }}>Clear staff filters</button>
           <p role="status" className="text-xs text-[var(--nx-muted)] sm:col-span-2 lg:col-span-4">{filteredStaff.length} of {roster?.staff.length ?? 0} staff shown</p>
         </section>
         <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
@@ -396,7 +396,7 @@ export default function PlatformStaffPage() {
                           <button
                             onClick={() => void resend(s)}
                             disabled={busy === s.id}
-                            className="rounded-md border border-slate-300 px-2.5 py-1 text-xs hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                            className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                           >
                             Resend invite
                           </button>

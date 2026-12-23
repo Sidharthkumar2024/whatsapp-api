@@ -1,3 +1,4 @@
+import { paymentAmountMinor } from "./paymentLinkNode";
 import { z } from "zod";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { MAX_CHATBOT_JUMPS, MAX_NODES_PER_RUN } from "./engine";
@@ -175,6 +176,13 @@ export function validateFlowDefinition(def: z.infer<typeof flowDefinitionSchema>
       }
       if (readyToRun && node.type === "LOCATION" && !readFlowLocation(node.config)) {
         throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Enter a valid latitude and longitude on "${node.id}".`);
+      }
+    }
+    if (readyToRun && node.type === "PAYMENT_LINK") {
+      const { amount, description } = node.config;
+      const variable = typeof amount === "string" && amount.includes("{{");
+      if ((!variable && paymentAmountMinor(amount, {}) === null) || typeof description !== "string" || !description.trim()) {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Enter an amount and what the payment is for on "${node.id}".`);
       }
     }
     if (waitsForButtonReply(node)) {

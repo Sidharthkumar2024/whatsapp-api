@@ -95,7 +95,7 @@ export function CustomerWhatsAppConnectionDialog({ name, endpoint, onClose }: {
           <h2 id={titleId} className="text-xl font-semibold">Primary WhatsApp connection</h2>
           <p id={summaryId} className="mt-1 break-words text-sm text-[var(--nx-muted)]">{name}</p>
         </div>
-        <button type="button" aria-label="Close WhatsApp connection" disabled={busy} onClick={onClose} className="nx-workspace-button min-h-11 min-w-11">
+        <button type="button" aria-label="Close WhatsApp connection" disabled={busy} onClick={onClose} className="nx-workspace-button min-h-10 min-w-11">
           <X aria-hidden="true" className="h-4 w-4" />
         </button>
       </header>
@@ -127,7 +127,7 @@ export function CustomerWhatsAppConnectionDialog({ name, endpoint, onClose }: {
       {error && (
         <div className="mt-4 space-y-2">
           <p role="alert" className="text-sm">{error}</p>
-          <button type="button" onClick={reload} className="nx-workspace-button min-h-11">Reload connection</button>
+          <button type="button" onClick={reload} className="nx-workspace-button min-h-10">Reload connection</button>
         </div>
       )}
     </dialog>

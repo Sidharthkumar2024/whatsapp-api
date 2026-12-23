@@ -101,7 +101,7 @@ const TRIGGERS = ["COMMENT"];
 const REPLY_VIA = ["DM", "COMMENT"];
 const MATCH_TYPES = ["CONTAINS", "EXACT", "ANY"];
 const MAX_PUBLIC_REPLY_VARIANTS = 4;
-const button = "nx-workspace-button inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm disabled:opacity-60";
+const button = "nx-workspace-button inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border px-3 py-2 text-sm disabled:opacity-60";
 const primaryButton = `${button} nx-workspace-button-primary`;
 const field = "nx-workspace-field min-h-10 min-w-0 rounded-lg border px-3 py-2 text-sm";
 

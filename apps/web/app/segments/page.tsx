@@ -139,7 +139,7 @@ export default function SegmentsPage() {
         {!creating && (
           <button
             onClick={() => setCreating(true)}
-            className="shrink-0 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+            className="shrink-0 nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
           >
             New segment
           </button>
@@ -147,11 +147,11 @@ export default function SegmentsPage() {
       </header>
 
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>
+        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>
       )}
 
       {breakdown.length > 0 && (
-        <div className="mb-6 rounded-lg border border-slate-200 bg-white p-4">
+        <div className="mb-6 rounded-xl border border-slate-200 bg-white p-4">
           <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-400">
             Contacts by lead source
           </p>
@@ -170,7 +170,7 @@ export default function SegmentsPage() {
       )}
 
       {attribution.length > 0 && (
-        <div className="mb-6 overflow-hidden rounded-lg border border-slate-200 bg-white">
+        <div className="mb-6 overflow-hidden rounded-xl border border-slate-200 bg-white">
           <p className="border-b border-slate-100 px-4 py-3 text-xs font-medium uppercase tracking-wide text-slate-400">
             Conversion by lead source
           </p>
@@ -204,20 +204,20 @@ export default function SegmentsPage() {
       )}
 
       {creating && (
-        <div className="mb-6 rounded-lg border border-slate-200 bg-white p-5">
+        <div className="mb-6 rounded-xl border border-slate-200 bg-white p-5">
           <h2 className="mb-3 font-medium text-slate-900">New segment</h2>
           <div className="space-y-3">
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Segment name (e.g. Meta Ads leads)"
-              className="block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              className="block w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
             <input
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Description (optional)"
-              className="block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              className="block w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
             <div>
               <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-400">
@@ -244,7 +244,7 @@ export default function SegmentsPage() {
             <button
               onClick={save}
               disabled={busy}
-              className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+              className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
             >
               Create segment
             </button>

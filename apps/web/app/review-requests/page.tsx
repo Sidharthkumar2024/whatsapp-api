@@ -57,7 +57,7 @@ const maxRecipients = 25_000;
 const panel = "nx-surface min-w-0 rounded-xl border border-[var(--nx-border)] p-4 sm:p-5";
 const label = "grid min-w-0 gap-1 text-sm font-medium text-[var(--nx-text)]";
 const field = "nx-workspace-field min-h-11 w-full font-normal";
-const button = "nx-workspace-button min-h-11";
+const button = "nx-workspace-button min-h-10";
 const primary = button + " nx-workspace-button-primary";
 const metrics = [
   ["recipients", "Recipients"], ["sent", "Sent"], ["delivered", "Delivered"], ["read", "Read"], ["failed", "Failed"],

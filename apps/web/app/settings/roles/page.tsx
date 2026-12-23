@@ -120,17 +120,17 @@ export default function CustomRolesPage() {
         </div>
         {!draft && (
           <button type="button" onClick={() => startFrom({ name: "", baseRole: "AGENT", permissions: "all", chatScope: "assigned", maskPhone: false, allowExport: true })}
-            className="rounded-md bg-slate-900 px-3 py-2 text-sm font-semibold text-white">New role</button>
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">New role</button>
         )}
       </header>
-      {err && <p role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</p>}
-      {notice && <p role="status" className="mb-3 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+      {err && <p role="alert" className="mb-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</p>}
+      {notice && <p role="status" className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
 
       {draft ? (
-        <form onSubmit={save} className="max-w-3xl space-y-4 rounded-lg border border-slate-200 bg-white p-4">
+        <form onSubmit={save} className="max-w-3xl space-y-4 rounded-xl border border-slate-200 bg-white p-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block text-xs font-semibold text-slate-600">Role name
-              <input required maxLength={60} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
+              <input required maxLength={60} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} className="mt-1 w-full rounded-xl border border-slate-300 px-2 py-1.5 text-sm" />
             </label>
             <label className="block text-xs font-semibold text-slate-600">Starts from
               <select value={draft.baseRole} disabled={!!draft.id}
@@ -138,7 +138,7 @@ export default function CustomRolesPage() {
                   const b = e.target.value as Base;
                   setDraft({ ...draft, baseRole: b, permissions: bases.find((x) => x.role === b)?.permissions.map((p) => p.key) ?? [], chatScope: b === "AGENT" ? "assigned" : draft.chatScope });
                 }}
-                className="nx-workspace-field nx-workspace-select mt-1.5 min-h-12 w-full text-base disabled:opacity-60">
+                className="nx-workspace-field nx-workspace-select mt-1.5 min-h-10 w-full text-base disabled:opacity-60">
                 <option value="AGENT">Agent</option><option value="TEAM_LEAD">Team lead</option>
               </select>
               {draft.id && <span className="mt-1 block font-normal text-slate-500">Fixed after creation. Make a new role to start from the other one.</span>}
@@ -149,7 +149,7 @@ export default function CustomRolesPage() {
             <legend className="text-sm font-semibold text-slate-900">What this role can do</legend>
             <div className="mt-2 grid gap-3 sm:grid-cols-2">
               {groups.map(([group, perms]) => (
-                <div key={group} className="rounded-md border border-slate-200 p-3">
+                <div key={group} className="rounded-xl border border-slate-200 p-3">
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{group}</p>
                   {perms.map((p) => (
                     <label key={p.key} className="mt-1.5 flex items-center gap-2 text-sm text-slate-800">
@@ -165,7 +165,7 @@ export default function CustomRolesPage() {
             <legend className="text-sm font-semibold text-slate-900">Privacy</legend>
             <label className="block text-sm text-slate-800">Chats they can see
               <select value={draft.chatScope} disabled={draft.baseRole === "AGENT"} onChange={(e) => setDraft({ ...draft, chatScope: e.target.value as ChatScope })}
-                className="nx-workspace-field nx-workspace-select mt-1.5 block min-h-12 w-full max-w-md text-base disabled:opacity-60">
+                className="nx-workspace-field nx-workspace-select mt-1.5 block min-h-10 w-full max-w-md text-base disabled:opacity-60">
                 <option value="all">All chats</option>
                 <option value="team">Their own and their team&apos;s chats</option>
                 <option value="assigned">Only chats assigned to them</option>
@@ -209,23 +209,23 @@ export default function CustomRolesPage() {
               Sign them out after
               <input type="number" min={1} max={720} step={1} disabled={draft.sessionHours === null} value={draft.sessionHours ?? 8} aria-label="Hours before signing out"
                 onChange={(e) => setDraft({ ...draft, sessionHours: Math.min(720, Math.max(1, Math.round(Number(e.target.value) || 1))) })}
-                className="w-20 rounded-md border border-slate-300 px-2 py-1 text-sm disabled:bg-slate-50" />
+                className="w-20 rounded-xl border border-slate-300 px-2 py-1 text-sm disabled:bg-slate-50" />
               hours, then they sign in again
             </label>
           </fieldset>
 
           <div className="flex gap-2">
-            <button type="submit" disabled={busy} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? "Saving…" : draft.id ? "Save role" : "Create role"}</button>
-            <button type="button" onClick={() => setDraft(null)} className="rounded-md border border-slate-300 px-4 py-2 text-sm">Cancel</button>
+            <button type="submit" disabled={busy} className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">{busy ? "Saving…" : draft.id ? "Save role" : "Create role"}</button>
+            <button type="button" onClick={() => setDraft(null)} className="nx-workspace-button min-h-10 rounded-xl px-4">Cancel</button>
           </div>
         </form>
       ) : (
         <>
           {!roles ? <p className="text-sm text-slate-500">Loading…</p> : roles.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-slate-300 p-5 text-sm text-slate-600">
+            <div className="rounded-xl border border-dashed border-slate-300 p-5 text-sm text-slate-600">
               <p>No custom roles yet. Start from one of these:</p>
               <div className="mt-3 flex flex-wrap gap-2">
-                {STARTERS.map((s) => <button key={s.label} type="button" onClick={() => startFrom(s.draft)} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm">{s.label}</button>)}
+                {STARTERS.map((s) => <button key={s.label} type="button" onClick={() => startFrom(s.draft)} className="nx-workspace-button min-h-10 rounded-xl px-4">{s.label}</button>)}
               </div>
             </div>
           ) : (
@@ -234,7 +234,7 @@ export default function CustomRolesPage() {
                 const all = bases.find((b) => b.role === r.baseRole)?.permissions ?? [];
                 const removed = all.filter((p) => !r.permissions.includes(p.key));
                 return (
-                  <li key={r.id} className="rounded-lg border border-slate-200 bg-white p-4">
+                  <li key={r.id} className="rounded-xl border border-slate-200 bg-white p-4">
                     <p className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-slate-900">{r.name}</span>
                       <span className="text-xs text-slate-500">{r.memberCount} member{r.memberCount === 1 ? "" : "s"}</span>
@@ -251,8 +251,8 @@ export default function CustomRolesPage() {
                     </ul>
                     <div className="mt-3 flex gap-2">
                       <button type="button" onClick={() => { setDraft({ id: r.id, name: r.name, baseRole: r.baseRole, permissions: r.permissions, chatScope: r.chatScope, maskPhone: r.maskPhone, allowExport: r.allowExport, numberIds: r.numberIds ?? [], signReplies: r.signReplies ?? false, sessionHours: r.sessionHours ?? null }); setErr(null); setNotice(null); }}
-                        className="rounded-md border border-slate-300 px-3 py-1.5 text-sm">Edit</button>
-                      <button type="button" onClick={() => startFrom({ ...r, name: `${r.name} (copy)` })} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm">Copy</button>
+                        className="nx-workspace-button min-h-10 rounded-xl px-4">Edit</button>
+                      <button type="button" onClick={() => startFrom({ ...r, name: `${r.name} (copy)` })} className="nx-workspace-button min-h-10 rounded-xl px-4">Copy</button>
                       <button type="button" disabled={busy || r.memberCount > 0} title={r.memberCount > 0 ? "Give its members another role first" : undefined} onClick={() => void remove(r)}
                         className="rounded-md border border-red-200 px-3 py-1.5 text-sm text-red-700 disabled:opacity-40">Delete</button>
                     </div>

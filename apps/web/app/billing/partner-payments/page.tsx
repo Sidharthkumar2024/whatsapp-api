@@ -187,14 +187,14 @@ export default function PartnerPaymentsPage() {
             <h1 className="text-2xl font-semibold tracking-tight">Provider payment options</h1>
             <p className="mt-1 max-w-xl text-sm leading-6 text-[var(--nx-muted)]">Pay your service provider for your subscription. Meta bills for WhatsApp messaging separately.</p>
           </div>
-          <Link href="/dashboard/billing" className="nx-workspace-button min-h-12">
+          <Link href="/dashboard/billing" className="nx-workspace-button min-h-10">
             <ArrowLeft aria-hidden="true" size={16} /> Back to Billing
           </Link>
         </header>
 
         {error && <div className="nx-surface flex flex-wrap items-center justify-between gap-3 p-4">
           <p role="alert" className="text-sm">{error}</p>
-          {!catalog && <button type="button" className="nx-workspace-button min-h-12" onClick={() => { setError(null); setRetry(attempt => attempt + 1); }}>Reload payment options</button>}
+          {!catalog && <button type="button" className="nx-workspace-button min-h-10" onClick={() => { setError(null); setRetry(attempt => attempt + 1); }}>Reload payment options</button>}
         </div>}
         {notice && <p role="status" className="nx-surface p-4 text-sm">{notice}</p>}
         {!catalog && !error && <p role="status" className="text-sm text-[var(--nx-muted)]">Loading payment options…</p>}
@@ -222,7 +222,7 @@ export default function PartnerPaymentsPage() {
                   {gateway && <p className="mt-2 text-sm">Total {money(totalFor(plan, gateway))}, including applicable tax</p>}
                   {!plan.checkoutAvailable && <p className="mt-2 text-sm text-[var(--nx-muted)]">Contact your provider for a plan change. Annual plans can renew during their final 30 days.</p>}
                   <button type="button" onClick={() => void buy(plan)} disabled={busy || !catalog.enabled || !gateway || !plan.checkoutAvailable || unresolved}
-                    className="nx-workspace-button nx-workspace-button-primary mt-4 min-h-12 w-full">
+                    className="nx-workspace-button nx-workspace-button-primary mt-4 min-h-10 w-full">
                     <CreditCard aria-hidden="true" size={16} /> Buy now
                   </button>
                 </article>
@@ -233,7 +233,7 @@ export default function PartnerPaymentsPage() {
           <section className="nx-surface p-4 sm:p-5" aria-labelledby="provider-history">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 id="provider-history" className="text-lg font-semibold">Payment history</h2>
-              <Link href="/dashboard/wallet" className="nx-workspace-button min-h-12">View invoices</Link>
+              <Link href="/dashboard/wallet" className="nx-workspace-button min-h-10">View invoices</Link>
             </div>
             {!catalog.checkouts.length && <p className="mt-3 text-sm text-[var(--nx-muted)]">No provider payments yet.</p>}
             {catalog.checkouts.map(row => {
@@ -244,8 +244,8 @@ export default function PartnerPaymentsPage() {
                   <p className="text-sm text-[var(--nx-muted)]">{statusLabels[row.status] ?? row.status} · {new Date(row.createdAt).toLocaleDateString("en-IN")}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {url && <a href={url} className="nx-workspace-button min-h-12">Continue payment <ExternalLink aria-hidden="true" size={15} /></a>}
-                  {row.status !== "PAID" && <button type="button" disabled={busy} className="nx-workspace-button min-h-12" onClick={() => void check(row)}>
+                  {url && <a href={url} className="nx-workspace-button min-h-10">Continue payment <ExternalLink aria-hidden="true" size={15} /></a>}
+                  {row.status !== "PAID" && <button type="button" disabled={busy} className="nx-workspace-button min-h-10" onClick={() => void check(row)}>
                     <RefreshCw aria-hidden="true" size={15} /> Check status
                   </button>}
                 </div>

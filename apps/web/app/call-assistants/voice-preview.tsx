@@ -212,7 +212,7 @@ export function VoicePreview({ assistantId, name, preferredModel, session, onClo
           </h2>
           <p className="mt-1 break-words text-sm text-[var(--nx-muted)]">Try one reply from {name} in your browser.</p>
         </div>
-        <button type="button" onClick={() => { discard(); onClose(); }} aria-label="Close voice preview" className="nx-workspace-button min-h-11 min-w-11">
+        <button type="button" onClick={() => { discard(); onClose(); }} aria-label="Close voice preview" className="nx-workspace-button min-h-10 min-w-11">
           <X aria-hidden="true" className="size-4" />
         </button>
       </div>
@@ -221,7 +221,7 @@ export function VoicePreview({ assistantId, name, preferredModel, session, onClo
         <p className="min-w-0 flex-1 basis-64 text-sm text-[var(--nx-muted)]">
           This test uses the assistant’s saved role and instructions with Sarvam’s standard voice.
         </p>
-        <Link href="/learn/guide/ai-voice-preview" className="nx-workspace-button min-h-11 px-3">Voice preview guide</Link>
+        <Link href="/learn/guide/ai-voice-preview" className="nx-workspace-button min-h-10 px-3">Voice preview guide</Link>
       </div>
 
       {!ready && (
@@ -258,16 +258,16 @@ export function VoicePreview({ assistantId, name, preferredModel, session, onClo
 
           <div className="flex flex-wrap items-center gap-2">
             {phase === "recording" ? (
-              <button type="button" onClick={stopRecording} className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4">Stop recording</button>
+              <button type="button" onClick={stopRecording} className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4">Stop recording</button>
             ) : phase === "idle" && (clip ? (
-              <button type="button" onClick={() => void send()} className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4">Send for preview</button>
+              <button type="button" onClick={() => void send()} className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4">Send for preview</button>
             ) : (
-              <button type="button" onClick={() => void record()} className="nx-workspace-button nx-workspace-button-primary min-h-11 gap-2 px-4">
+              <button type="button" onClick={() => void record()} className="nx-workspace-button nx-workspace-button-primary min-h-10 gap-2 px-4">
                 <Mic aria-hidden="true" className="size-4" /> Record voice
               </button>
             ))}
             {phase !== "sending" && (phase !== "idle" || clip) && (
-              <button type="button" onClick={discard} className="nx-workspace-button min-h-11 px-4">Discard clip</button>
+              <button type="button" onClick={discard} className="nx-workspace-button min-h-10 px-4">Discard clip</button>
             )}
             <span role="status" className="text-sm text-[var(--nx-muted)]">{progress[phase] || (clip ? "Clip ready to send." : "")}</span>
           </div>

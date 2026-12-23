@@ -8,7 +8,7 @@ import {
 const route = "/api/v1/admin/payments/settings/swiftupi";
 const dashboardUrl = "https://app.swiftupi.com/dashboard";
 const field = "nx-workspace-field mt-1 min-h-12 w-full";
-const action = "nx-workspace-button min-h-12";
+const action = "nx-workspace-button min-h-10";
 
 export interface SwiftUpiSettings {
   enabled: boolean;

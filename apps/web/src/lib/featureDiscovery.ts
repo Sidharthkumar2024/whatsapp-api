@@ -45,11 +45,6 @@ export const FEATURE_DISCOVERY: readonly FeatureDiscoveryItem[] = [
     summary: "Planned connected social publishing access, with provider-specific availability.",
     details: ["Meta social connections remain unavailable while their permissions and customer access are pending.", "Independent channels and saved history keep their existing access rules. This preview does not connect or publish anything."],
   },
-  {
-    slug: "ai-apps", title: "AI apps & MCP", status: "coming-soon",
-    summary: "A planned way to connect compatible AI apps to selected workspace tools.",
-    details: ["OAuth connections, scoped tools, action previews and usage controls require a separate implementation and review.", "This preview does not connect ChatGPT or Claude, share customer data or authorize an AI app to send messages."],
-  },
 ];
 
 export function featureDiscovery(slug: string): FeatureDiscoveryItem | undefined {

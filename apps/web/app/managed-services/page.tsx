@@ -158,29 +158,29 @@ export default function ManagedServicesPage() {
         </p>
       </div>
 
-      {err && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>}
-      {notice && <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
+      {err && <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>}
+      {notice && <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
 
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Packages */}
         <div>
           <h2 className="mb-2 text-base font-semibold text-slate-950">Service packages</h2>
-          <form onSubmit={createPackage} className="mb-3 rounded-md border border-slate-200 bg-white p-4 shadow-sm">
+          <form onSubmit={createPackage} className="mb-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="grid grid-cols-2 gap-3">
-              <input value={key} onChange={(e) => setKey(e.target.value)} required placeholder="key (whatsapp-management)" className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
-              <input value={name} onChange={(e) => setName(e.target.value)} required placeholder="Name" className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
-              <input type="number" step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Price" className="rounded-md border border-slate-300 px-3 py-2 text-sm" />
-              <select value={interval} onChange={(e) => setInterval(e.target.value)} className="rounded-md border border-slate-300 px-2 py-2 text-sm">
+              <input value={key} onChange={(e) => setKey(e.target.value)} required placeholder="key (whatsapp-management)" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+              <input value={name} onChange={(e) => setName(e.target.value)} required placeholder="Name" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+              <input type="number" step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Price" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+              <select value={interval} onChange={(e) => setInterval(e.target.value)} className="rounded-xl border border-slate-300 px-2 py-2 text-sm">
                 {INTERVALS.map((i) => <option key={i} value={i}>{i}</option>)}
               </select>
             </div>
-            <input value={deliverables} onChange={(e) => setDeliverables(e.target.value)} placeholder="Deliverables, comma-separated" className="mt-3 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
-            <button type="submit" className="mt-3 rounded-md bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700">Create package</button>
+            <input value={deliverables} onChange={(e) => setDeliverables(e.target.value)} placeholder="Deliverables, comma-separated" className="mt-3 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            <button type="submit" className="mt-3 nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">Create package</button>
           </form>
           <div className="space-y-2">
             {packages.length === 0 && <p className="text-sm text-slate-500">No packages.</p>}
             {packages.map((p) => (
-              <div key={p.id} className="rounded-md border border-slate-200 bg-white p-3 shadow-sm">
+              <div key={p.id} className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-medium text-slate-800">{p.name}</span>
                   <button onClick={() => void togglePackage(p)} className={`rounded-full border px-2 py-0.5 text-xs font-medium ${p.isActive ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-slate-100 text-slate-500"}`}>
@@ -198,15 +198,15 @@ export default function ManagedServicesPage() {
         {/* Engagements */}
         <div>
           <h2 className="mb-2 text-base font-semibold text-slate-950">Engagements</h2>
-          <form onSubmit={createEngagement} className="mb-3 rounded-md border border-slate-200 bg-white p-4 shadow-sm">
-            <input value={engTenantId} onChange={(e) => setEngTenantId(e.target.value)} required placeholder="Customer (tenant) ID" className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
-            <input value={engPackageId} onChange={(e) => setEngPackageId(e.target.value)} required placeholder="Package ID" className="mt-3 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
-            <button type="submit" className="mt-3 rounded-md bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700">Create engagement</button>
+          <form onSubmit={createEngagement} className="mb-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <input value={engTenantId} onChange={(e) => setEngTenantId(e.target.value)} required placeholder="Customer (tenant) ID" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            <input value={engPackageId} onChange={(e) => setEngPackageId(e.target.value)} required placeholder="Package ID" className="mt-3 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            <button type="submit" className="mt-3 nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">Create engagement</button>
           </form>
           <div className="space-y-2">
             {engagements.length === 0 && <p className="text-sm text-slate-500">No engagements.</p>}
             {engagements.map((en) => (
-              <div key={en.id} className="rounded-md border border-slate-200 bg-white p-3 shadow-sm">
+              <div key={en.id} className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-slate-500">tenant {en.tenantId.slice(0, 10)}… · {money(en.priceCentsSnapshot, en.currency)}</span>
                   <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${STATUS_STYLES[en.status]}`}>{en.status}</span>
@@ -214,7 +214,7 @@ export default function ManagedServicesPage() {
                 {NEXT[en.status]?.length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-2">
                     {NEXT[en.status].map((s) => (
-                      <button key={s} onClick={() => void moveEngagement(en.id, s)} className="rounded-md border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">→ {s}</button>
+                      <button key={s} onClick={() => void moveEngagement(en.id, s)} className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs">→ {s}</button>
                     ))}
                   </div>
                 )}

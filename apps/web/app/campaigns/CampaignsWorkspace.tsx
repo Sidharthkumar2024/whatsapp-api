@@ -411,13 +411,13 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
       </dl>
 
       {err && (
-        <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
           {err}
           <button type="button" className="font-semibold underline" onClick={() => void refresh()}>Refresh campaigns</button>
         </div>
       )}
       {notice && (
-        <div role="status" className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
+        <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
           {notice}
         </div>
       )}
@@ -429,7 +429,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
               <Search aria-hidden="true" className="size-4 shrink-0 text-[var(--nx-muted)]" />
               <input ref={searchInput} type="search" aria-label="Search campaigns" className="min-w-0 flex-1 bg-transparent text-sm text-[var(--nx-text)] outline-none focus-visible:[outline:none] placeholder:text-[var(--nx-muted)] [&::-webkit-search-cancel-button]:hidden" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search campaigns" />
               {search && (
-                <button type="button" aria-label="Clear campaign search" onClick={() => { setSearch(""); searchInput.current?.focus(); }} className="grid size-7 shrink-0 place-items-center rounded-lg text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)] hover:text-[var(--nx-text)] focus-visible:outline-[var(--ag-green-strong)]">
+                <button type="button" aria-label="Clear campaign search" onClick={() => { setSearch(""); searchInput.current?.focus(); }} className="grid size-7 shrink-0 place-items-center rounded-xl text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)] hover:text-[var(--nx-text)] focus-visible:outline-[var(--ag-green-strong)]">
                   <X aria-hidden="true" className="size-4" />
                 </button>
               )}
@@ -451,7 +451,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
           </div>
           <div role="group" aria-label="Campaign status" className="flex min-w-0 flex-wrap gap-1 rounded-xl bg-[var(--nx-surface-raised)] p-1 sm:w-fit">
             {STATUS_TABS.map(({ value, label }) => (
-              <button key={label} type="button" aria-pressed={status === value} onClick={() => setStatus(value)} className="min-h-8 shrink-0 rounded-lg px-2.5 text-xs font-medium text-[var(--nx-muted)] transition-colors hover:bg-[var(--nx-surface)] hover:text-[var(--nx-text)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] aria-pressed:bg-[var(--nx-control-selected)] aria-pressed:text-[var(--ag-green-strong)] sm:px-3 sm:text-sm">
+              <button key={label} type="button" aria-pressed={status === value} onClick={() => setStatus(value)} className="min-h-8 shrink-0 rounded-xl px-2.5 text-xs font-medium text-[var(--nx-muted)] transition-colors hover:bg-[var(--nx-surface)] hover:text-[var(--nx-text)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] aria-pressed:bg-[var(--nx-control-selected)] aria-pressed:text-[var(--ag-green-strong)] sm:px-3 sm:text-sm">
                 {label}
               </button>
             ))}

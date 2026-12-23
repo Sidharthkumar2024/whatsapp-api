@@ -64,7 +64,7 @@ export default function ReferPage() {
                 } catch {
                   setCopyError(true);
                 }
-              }} className="nx-workspace-button nx-workspace-button-primary min-h-11">
+              }} className="nx-workspace-button nx-workspace-button-primary min-h-10">
                 {copied ? "Copied" : "Copy link"}
               </button>
             </div>

@@ -14,7 +14,7 @@ export interface CatalogProduct {
   availability: string;
 }
 
-const button = "nx-workspace-button min-h-11 px-3";
+const button = "nx-workspace-button min-h-10 px-3";
 const availabilityLabels: Record<string, string> = { IN_STOCK: "In stock", OUT_OF_STOCK: "Out of stock", PREORDER: "Preorder" };
 const money = (product: CatalogProduct) => `${(product.price / 100).toFixed(2)} ${product.currency}`;
 

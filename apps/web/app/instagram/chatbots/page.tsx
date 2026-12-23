@@ -19,7 +19,7 @@ type Connection = { channel: string; accountId: string; label: string; available
 type Flow = { id: string; name: string; description?: string | null; isActive: boolean; isPublished: boolean; whatsappEnabled: boolean; nativeBindings?: Array<{ channel: string }>; trigger: string; triggerKeywords: string[]; updatedAt: string };
 type Agent = { id: string; name: string; description: string | null; status: "DRAFT" | "ACTIVE" | "DISABLED" | "ARCHIVED" };
 type Capabilities = { channel: string; textLimit: number; replyButtonLimit: number; media: string[]; sessionHours: number | null };
-const action = "nx-workspace-button min-h-11 px-3";
+const action = "nx-workspace-button min-h-10 px-3";
 const field = "nx-workspace-field min-h-11 w-full";
 const errorMessage = (cause: unknown, fallback: string) => cause instanceof ApiClientError ? cause.message : fallback;
 const channelName = (channel: string) => ({ INSTAGRAM: "Instagram", FACEBOOK: "Messenger", WEBCHAT: "Website chat", TELEGRAM: "Telegram" } as Record<string, string>)[channel] ?? channel;

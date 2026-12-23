@@ -39,7 +39,7 @@ const REFERENCE_RESOURCES = [
   { href: "/docs#meta-connections", label: "Meta connection setup", icon: BookOpen },
   { href: "/docs#youtube-authorization", label: "YouTube authorization", icon: BookOpen },
 ];
-const SECTION_LINK = "nx-workspace-button min-h-11 min-w-0 px-3 py-2 text-center";
+const SECTION_LINK = "nx-workspace-button min-h-10 min-w-0 px-3 py-2 text-center";
 
 type Param = { name: string; type: string; required?: boolean; note: string };
 

@@ -47,6 +47,6 @@ export function InstagramDmDraft({ created, close }: { created: (id: string) => 
     </fieldset>
     {error && <p role="alert" className="nx-status-danger rounded-lg border p-3 text-sm">{error}</p>}
     <p className="text-xs leading-5 text-[var(--nx-muted)]">Creating this draft does not publish it, assign any account or send a message. WhatsApp starts off for this new draft.</p>
-    <div className="flex flex-wrap gap-2"><button type="submit" disabled={busy} className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4">{busy ? "Creating draft…" : "Create draft"}</button><button type="button" disabled={busy} className="nx-workspace-button min-h-11 px-4" onClick={() => { if ((!name && !message && !keyword) || window.confirm("Discard this unsaved Instagram chatbot draft?")) close(); }}>Cancel draft</button></div>
+    <div className="flex flex-wrap gap-2"><button type="submit" disabled={busy} className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4">{busy ? "Creating draft…" : "Create draft"}</button><button type="button" disabled={busy} className="nx-workspace-button min-h-10 px-4" onClick={() => { if ((!name && !message && !keyword) || window.confirm("Discard this unsaved Instagram chatbot draft?")) close(); }}>Cancel draft</button></div>
   </form>;
 }

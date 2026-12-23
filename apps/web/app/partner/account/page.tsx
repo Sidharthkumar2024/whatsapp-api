@@ -198,7 +198,7 @@ export default function AccountPage() {
                 <button
                   onClick={handleSaveAccount}
                   disabled={savingAccount}
-                  className="min-h-12 rounded-md bg-[#0b8560] px-4 py-2 text-sm font-medium text-white hover:bg-[#0b7454] disabled:opacity-50"
+                  className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
                 >
                   {savingAccount ? "Saving..." : "Save Changes"}
                 </button>
@@ -259,7 +259,7 @@ export default function AccountPage() {
                 <button
                   onClick={handleChangePassword}
                   disabled={savingPassword}
-                  className="min-h-12 rounded-md bg-[#0b8560] px-4 py-2 text-sm font-medium text-white hover:bg-[#0b7454] disabled:opacity-50"
+                  className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
                 >
                   {savingPassword ? "Changing..." : "Change Password"}
                 </button>

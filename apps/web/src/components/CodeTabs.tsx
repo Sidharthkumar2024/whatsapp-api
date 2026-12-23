@@ -63,7 +63,7 @@ export function CodeTabs({ curl }: { curl: string }) {
           ))}
         </div>
         <button type="button" onClick={() => void copy()}
-          className="min-h-11 rounded-md border border-slate-600 px-3 text-xs font-semibold text-slate-100 hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-white">
+          className="nx-workspace-button min-h-11 md:min-h-8 rounded-lg px-3 text-xs">
           {copyState === "copied" ? "Copied" : "Copy"}
         </button>
       </div>

@@ -194,7 +194,7 @@ export default function AutopilotPage() {
           <button
             type="submit"
             disabled={busy || !goal.trim()}
-            className="rounded-md bg-emerald-600 px-6 py-2.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
           >
             {busy ? "Planning…" : "✦ Plan campaign"}
           </button>
@@ -293,14 +293,14 @@ export default function AutopilotPage() {
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button
                       onClick={() => navigator.clipboard.writeText(v.text)}
-                      className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] hover:bg-slate-100"
+                      className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                     >
                       Copy
                     </button>
                     <button
                       onClick={() => launch(i)}
                       disabled={launching !== null || launched !== null}
-                      className="rounded-md bg-emerald-600 px-3 py-1 text-[11px] font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+                      className="nx-workspace-button nx-workspace-button-primary min-h-8 rounded-lg px-3 text-xs"
                     >
                       {launching === i
                         ? "Launching…"
@@ -326,13 +326,13 @@ export default function AutopilotPage() {
               <div className="mt-3 flex gap-2">
                 <button
                   onClick={() => router.push("/campaigns")}
-                  className="rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-800"
+                  className="nx-workspace-button nx-workspace-button-primary min-h-8 rounded-lg px-3 text-xs"
                 >
                   Open Campaigns →
                 </button>
                 <button
                   onClick={() => setLaunched(null)}
-                  className="rounded-md border border-emerald-300 bg-white px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100"
+                  className="text-emerald-800 nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                 >
                   Plan another
                 </button>

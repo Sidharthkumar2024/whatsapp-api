@@ -165,7 +165,7 @@ export default function AiStudioPage() {
           <button
             type="submit"
             disabled={busy || !connection.available}
-            className="rounded-md bg-emerald-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
           >
             {busy ? t("aiStudio.generating") : t("aiStudio.generate")}
           </button>

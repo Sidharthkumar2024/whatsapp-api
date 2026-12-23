@@ -52,7 +52,7 @@ const NOT_SENT: Record<string, string> = {
   send_failed: "sending failed",
 };
 const field = "nx-workspace-field min-h-11 w-full";
-const button = "nx-workspace-button min-h-11 px-4";
+const button = "nx-workspace-button min-h-10 px-4";
 const label = "grid min-w-0 gap-1.5 text-sm font-medium text-[var(--nx-text)]";
 
 export default function OrdersPage() {
@@ -411,7 +411,7 @@ function OrdersWorkspace({ canReadContacts }: { canReadContacts: boolean }) {
                 <td className="whitespace-nowrap px-4 py-4 font-semibold tabular-nums text-[var(--nx-text)]">{money(order.total, order.currency)}</td>
                 <td className="min-w-44 px-4 py-4"><select aria-label={`Status for order ${ref(order.id)}`} value={order.status} disabled={busy || listState !== "ready"} onChange={event => void setStatus(order.id, event.target.value)} className={`${field} nx-workspace-select font-medium`}>{[order.status, ...(NEXT[order.status] ?? [])].map(status => <option key={status} value={status}>{STATUS_LABEL[status] ?? status}</option>)}</select></td>
                 <td className="min-w-36 px-4 py-4 text-xs leading-5 text-[var(--nx-muted)]"><time dateTime={order.createdAt}>{new Date(order.createdAt).toLocaleDateString()}<span className="block">{new Date(order.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span></time></td>
-                <td className="px-4 py-4"><div className="flex gap-2"><button type="button" aria-label={`View order ${ref(order.id)}`} onClick={() => setDetailsId(order.id)} disabled={busy || listState !== "ready"} className={button}><Eye size={16} aria-hidden="true" />View</button><button type="button" onClick={() => void remove(order.id)} disabled={busy || listState !== "ready"} className="nx-workspace-button nx-action-danger min-h-11 px-3"><Trash2 size={16} aria-hidden="true" />Delete</button></div></td>
+                <td className="px-4 py-4"><div className="flex gap-2"><button type="button" aria-label={`View order ${ref(order.id)}`} onClick={() => setDetailsId(order.id)} disabled={busy || listState !== "ready"} className={button}><Eye size={16} aria-hidden="true" />View</button><button type="button" onClick={() => void remove(order.id)} disabled={busy || listState !== "ready"} className="nx-workspace-button nx-action-danger min-h-10 px-3"><Trash2 size={16} aria-hidden="true" />Delete</button></div></td>
               </tr>)}
               {!visibleOrders.length && <tr><td colSpan={8} className="px-4 py-10 text-center text-sm text-[var(--nx-muted)]">{listState === "loading" ? "Loading saved orders…" : listState === "error" ? "Order list unavailable. Retry the request above." : !orders.length ? "No orders yet." : query || source !== "ALL" ? "No orders match these filters." : "No orders match this status."}</td></tr>}
             </tbody>

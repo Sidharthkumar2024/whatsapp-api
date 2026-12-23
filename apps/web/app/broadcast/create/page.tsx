@@ -2,6 +2,8 @@
 
 import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { languageName } from "@/lib/templateLanguages";
+import { TemplateLanguage } from "./TemplateLanguage";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Calendar, Check, ChevronDown, Download, FileSpreadsheet, LayoutTemplate, ListFilter, MapPin, MessageSquare, Phone, RefreshCw, Search, Send, Target, Upload, Users, X } from "lucide-react";
 import { Permissions, RolePermissions, validateMediaUpload, WA_MEDIA } from "@nexaflow/shared";
@@ -389,6 +391,9 @@ export default function CreateBroadcastPage() {
   const [fileError, setFileError] = useState<string | null>(null);
   const [fileLoading, setFileLoading] = useState(false);
   const [templates, setTemplates] = useState<TemplateLite[]>([]);
+  // Every version in any status, to show which languages of a template exist.
+  const [templateVersions, setTemplateVersions] = useState<TemplateLite[]>([]);
+  const [templateLanguage, setTemplateLanguage] = useState("");
   const [templateId, setTemplateId] = useState("");
   const [templateSearch, setTemplateSearch] = useState("");
   const [templatePicker, setTemplatePicker] = useState<TemplateVariant | null>(null);
@@ -456,6 +461,8 @@ export default function CreateBroadcastPage() {
   }, [sendMode, offerEnds]);
   const userId = user?.id;
   const permissions = user ? RolePermissions[user.role] : [];
+  const canAddLanguage = permissions.includes(Permissions.TEMPLATE_SUBMIT) &&
+    (!access || access.permissions.includes(Permissions.TEMPLATE_SUBMIT));
   const canConfigureWhatsApp = permissions.includes(Permissions.WABA_CONFIGURE) &&
     (!access || access.permissions.includes(Permissions.WABA_CONFIGURE));
   const missingTemplateConnection = templateConnection?.userId === userId && templateConnection?.configured === false;
@@ -480,6 +487,7 @@ export default function CreateBroadcastPage() {
       const rows = await api.get<TemplateLite[]>("/api/v1/templates", { signal });
       if (!signal?.aborted) {
         setTemplates(rows.filter((template) => template.status === "APPROVED"));
+        setTemplateVersions(rows);
         setTemplateCounts({
           draft: rows.filter((template) => template.status === "DRAFT").length,
           inReview: rows.filter((template) => template.status === "SUBMITTED" || template.status === "PENDING").length,
@@ -622,8 +630,11 @@ export default function CreateBroadcastPage() {
   const templateSearchWords = templateQuery.split(/\s+/).filter(Boolean);
   const templateMatches = templatePicker === null ? [] : templates.filter(({ id, name, category, language, bodyText }) =>
     (templatePicker !== "B" || id !== templateId) &&
-    templateSearchWords.every((word) => `${name} ${category} ${language} ${bodyText}`.toLowerCase().includes(word)),
+    (!templateLanguage || language === templateLanguage) &&
+    templateSearchWords.every((word) => `${name} ${category} ${language} ${languageName(language)} ${bodyText}`.toLowerCase().includes(word)),
   );
+  const approvedLanguages = [...new Set(templates.map(({ language }) => language))]
+    .sort((a, b) => languageName(a).localeCompare(languageName(b)));
   const previewTemplate =
     previewVariant === "B" && abEnabled ? selectedTemplateB : selectedTemplate;
   const headerKind = headerMediaKind(selectedTemplate?.headerType);
@@ -766,9 +777,20 @@ export default function CreateBroadcastPage() {
 
   function openTemplatePicker(variant: TemplateVariant) {
     setTemplateSearch("");
+    setTemplateLanguage("");
     setTemplatePicker(variant);
     templateDialog.current?.showModal();
     templateSearchInput.current?.focus();
+  }
+
+  /** Another language of the same template keeps the values already filled in. */
+  function switchLanguage(id: string, variant: TemplateVariant) {
+    if (variant === "B") setTemplateBId(id);
+    else {
+      setTemplateId(id);
+      if (id === templateBId) { setTemplateBId(""); setValuesB([]); setLocationB(EMPTY_LOCATION); }
+    }
+    setPreviewVariant(variant);
   }
 
   function selectTemplate(id: string) {
@@ -1187,7 +1209,7 @@ export default function CreateBroadcastPage() {
                         </div>
                       ) : <p className="text-sm text-[var(--nx-muted)]">You have no contact groups yet.</p>}
                     {selectedGroup && <p className="mt-2 text-xs text-slate-600">This count includes all group members. Eligibility is checked before sending.</p>}
-                    <Link href="/contact-groups" className={`nx-workspace-button mt-3 min-h-11 ${groupState === "ready" && !groups.length ? "nx-workspace-button-primary" : ""}`}>Manage contact groups</Link>
+                    <Link href="/contact-groups" className={`nx-workspace-button mt-3 min-h-10 ${groupState === "ready" && !groups.length ? "nx-workspace-button-primary" : ""}`}>Manage contact groups</Link>
                   </div>
                 ) : (
                   <>
@@ -1211,7 +1233,7 @@ export default function CreateBroadcastPage() {
                       <>
                         <section aria-labelledby="broadcast-csv-title" className="rounded-xl border border-dashed border-[var(--nx-border-strong)] bg-[var(--nx-surface-raised)] p-4">
                           <div className="flex items-start gap-3">
-                            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]">
+                            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]">
                               <FileSpreadsheet size={18} aria-hidden="true" />
                             </span>
                             <div className="min-w-0">
@@ -1272,11 +1294,13 @@ export default function CreateBroadcastPage() {
                       <div>
                         <p id="broadcast-primary-template-label" className="mb-1.5 text-sm font-semibold text-[var(--nx-text)]">Template</p>
                         <button type="button" disabled={headerMediaUploading} aria-haspopup="dialog" aria-controls="broadcast-template-picker" aria-labelledby="broadcast-primary-template-label broadcast-primary-template-value" onClick={() => openTemplatePicker("A")}
-                          className="nx-input flex min-h-11 w-full min-w-0 items-center justify-between gap-3 text-left hover:border-[var(--nx-border-strong)]">
+                          className="nx-input flex min-h-10 w-full min-w-0 items-center justify-between gap-3 text-left hover:border-[var(--nx-border-strong)]">
                           <span id="broadcast-primary-template-value" className="min-w-0 truncate">{selectedTemplate?.name ?? "Pick an approved template"}</span>
                           <ChevronDown size={16} aria-hidden="true" className="shrink-0 text-[var(--nx-muted)]" />
                         </button>
                       </div>
+                      {selectedTemplate && <TemplateLanguage key={selectedTemplate.name} template={selectedTemplate} versions={templateVersions} canAdd={canAddLanguage}
+                        onSelect={(id) => switchLanguage(id, "A")} onAdded={(version) => setTemplateVersions((current) => [version, ...current])} />}
                       {headerKind && (
                         <div className="space-y-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
                           <div>
@@ -1315,14 +1339,14 @@ export default function CreateBroadcastPage() {
                           {offerNeedsEnd && (
                             <label className="block text-xs font-semibold text-slate-600">
                               Offer ends
-                              <input type="datetime-local" value={offerEnds} onChange={(e) => setOfferEnds(e.target.value)} className="nx-input mt-1 min-h-11" />
+                              <input type="datetime-local" value={offerEnds} onChange={(e) => setOfferEnds(e.target.value)} className="nx-input mt-1 min-h-10" />
                               <span className="mt-1 block font-normal text-slate-600">Customers see a countdown to this time. Sending stops once it passes.</span>
                             </label>
                           )}
                           {offerHasCoupon && (
                             <label className="block text-xs font-semibold text-slate-600">
                               Coupon code
-                              <input value={offerCoupon} maxLength={15} onChange={(e) => setOfferCoupon(e.target.value)} placeholder="e.g. SAVE10" className="nx-input mt-1 min-h-11" />
+                              <input value={offerCoupon} maxLength={15} onChange={(e) => setOfferCoupon(e.target.value)} placeholder="e.g. SAVE10" className="nx-input mt-1 min-h-10" />
                             </label>
                           )}
                           {(abEnabled || isRecurring) && <p className="text-xs font-semibold text-red-700">Offers can only be sent as a one-time broadcast without an A/B test.</p>}
@@ -1361,11 +1385,13 @@ export default function CreateBroadcastPage() {
                       <div>
                         <p id="broadcast-variant-template-label" className="mb-1.5 text-sm font-semibold text-[var(--nx-text)]">Variant B template</p>
                         <button type="button" aria-haspopup="dialog" aria-controls="broadcast-template-picker" aria-labelledby="broadcast-variant-template-label broadcast-variant-template-value" onClick={() => openTemplatePicker("B")}
-                          className="nx-input flex min-h-11 w-full min-w-0 items-center justify-between gap-3 text-left hover:border-[var(--nx-border-strong)]">
+                          className="nx-input flex min-h-10 w-full min-w-0 items-center justify-between gap-3 text-left hover:border-[var(--nx-border-strong)]">
                           <span id="broadcast-variant-template-value" className="min-w-0 truncate">{selectedTemplateB?.name ?? "Pick a different approved template"}</span>
                           <ChevronDown size={16} aria-hidden="true" className="shrink-0 text-[var(--nx-muted)]" />
                         </button>
                       </div>
+                      {selectedTemplateB && <TemplateLanguage key={selectedTemplateB.name} label="Variant B language" template={selectedTemplateB}
+                        versions={templateVersions.filter(({ id }) => id !== templateId)} canAdd={false} onSelect={(id) => switchLanguage(id, "B")} onAdded={() => undefined} />}
                       {hasLocationB && <CampaignLocationFields value={locationB} onChange={setLocationB} variant="B" />}
                       {variantBKind === "gif" && (!nativeGifEnabled || !variantBHeaderUrl) && <p role="status" className="text-sm text-[var(--nx-muted)]">{nativeGifEnabled ? "Variant B needs a saved public HTTPS GIF header file." : "Variant B requires an eligible WhatsApp number connected to Meta Marketing Messages."}</p>}
                       <TemplateVariableFields variables={variablesB} values={valuesB} onChange={setValuesB} />
@@ -1388,7 +1414,7 @@ export default function CreateBroadcastPage() {
                         </span>
                       </label>
                       {audienceSize < 2 ? (
-                        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700">
+                        <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-700">
                           Add at least two recipients to run an experiment.
                         </p>
                       ) : null}
@@ -1414,12 +1440,12 @@ export default function CreateBroadcastPage() {
                       </div>
                       {(templateCounts.draft > 0 || templateCounts.inReview > 0) && (
                         <div className="mt-3 flex flex-wrap gap-2 text-xs font-medium text-[var(--nx-text)]">
-                          {templateCounts.draft > 0 && <span className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 py-1.5">{templateCounts.draft} {templateCounts.draft === 1 ? "draft" : "drafts"}</span>}
-                          {templateCounts.inReview > 0 && <span className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 py-1.5">{templateCounts.inReview} in review</span>}
+                          {templateCounts.draft > 0 && <span className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 py-1.5">{templateCounts.draft} {templateCounts.draft === 1 ? "draft" : "drafts"}</span>}
+                          {templateCounts.inReview > 0 && <span className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 py-1.5">{templateCounts.inReview} in review</span>}
                           <Link href="/templates" target="_blank" rel="noreferrer" className="nx-workspace-button min-h-8">View saved templates</Link>
                         </div>
                       )}
-                      {templateSyncError && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{templateSyncError}</p>}
+                      {templateSyncError && <p role="alert" className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{templateSyncError}</p>}
                       <div className="mt-4 flex flex-wrap gap-2">
                         <Link href="/templates?view=library" target="_blank" rel="noreferrer" className="nx-workspace-button nx-workspace-button-primary min-h-10">Open template library</Link>
                         {canCreateTemplate && <Link href="/templates/create" target="_blank" rel="noreferrer" className="nx-workspace-button min-h-10">Create a template</Link>}
@@ -1439,7 +1465,7 @@ export default function CreateBroadcastPage() {
                 <dl className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm sm:grid-cols-2">
                   <div><dt className="text-xs font-semibold text-slate-600">Campaign</dt><dd className="mt-1 break-words text-slate-900">{name.trim()}</dd></div>
                   <div><dt className="text-xs font-semibold text-slate-600">Audience</dt><dd className="mt-1 break-words text-slate-900">{audienceMode === "group" ? selectedGroup?.name : isDirectAudience ? `${audienceSize.toLocaleString()} unique numbers` : `${AUDIENCE_SOURCES.find(({ value }) => value === audienceMode)?.label} · ${audienceSize.toLocaleString()} eligible`}</dd></div>
-                  <div><dt className="text-xs font-semibold text-slate-600">Template{abEnabled ? " A" : ""}</dt><dd className="mt-1 break-words text-slate-900">{selectedTemplate?.name}</dd></div>
+                  <div><dt className="text-xs font-semibold text-slate-600">Template{abEnabled ? " A" : ""}</dt><dd className="mt-1 break-words text-slate-900">{selectedTemplate?.name}{selectedTemplate && ` · ${languageName(selectedTemplate.language)}`}</dd></div>
                   {headerKind && <div><dt className="text-xs font-semibold text-slate-600">Header {headerKind}</dt><dd className="mt-1 break-words text-slate-900">{headerMediaName || (mayOverrideHeader && enteredHeaderUrl ? "Public HTTPS link" : "Saved template header")}</dd></div>}
                   {headerLocationA && <div><dt className="text-xs font-semibold text-slate-600">Location{abEnabled ? " A" : ""}</dt><dd className="mt-1 break-words text-slate-900">{[headerLocationA.name, headerLocationA.address, `${headerLocationA.latitude}, ${headerLocationA.longitude}`].filter(Boolean).join(" · ")}</dd></div>}
                   <div>
@@ -1450,7 +1476,7 @@ export default function CreateBroadcastPage() {
                     </dd>
                   </div>
                   {isRecurring && <div><dt className="text-xs font-semibold text-slate-600">Repeat</dt><dd className="mt-1 text-slate-900">{interval > 1 ? `Every ${interval} ${cadenceUnit}s` : REPEAT_FREQUENCIES[frequency]} at the same local time · {repeatEnd === "forever" ? "until you stop it" : `${totalRuns} total runs${repeatEnd === "date" ? ` until ${repeatUntil}` : ""}`}</dd></div>}
-                  {abEnabled && <div><dt className="text-xs font-semibold text-slate-600">Template B and split</dt><dd className="mt-1 break-words text-slate-900">{selectedTemplateB?.name} · {allocationA}% A / {100 - allocationA}% B</dd></div>}
+                  {abEnabled && <div><dt className="text-xs font-semibold text-slate-600">Template B and split</dt><dd className="mt-1 break-words text-slate-900">{selectedTemplateB?.name}{selectedTemplateB && ` (${languageName(selectedTemplateB.language)})`} · {allocationA}% A / {100 - allocationA}% B</dd></div>}
                   {abEnabled && headerLocationB && <div><dt className="text-xs font-semibold text-slate-600">Location B</dt><dd className="mt-1 break-words text-slate-900">{[headerLocationB.name, headerLocationB.address, `${headerLocationB.latitude}, ${headerLocationB.longitude}`].filter(Boolean).join(" · ")}</dd></div>}
                   <div><dt className="text-xs font-semibold text-slate-600">Inbox</dt><dd className="mt-1 text-slate-900">{showInInbox ? "Show campaign messages" : "Hide campaign messages"}</dd></div>
                 </dl>
@@ -1481,7 +1507,7 @@ export default function CreateBroadcastPage() {
                     <p className="text-sm text-slate-600">{nextAudienceCheck} Stop future runs from Campaigns.</p>
                   </>
                 )}
-                <label className="flex items-start gap-2 rounded-lg border border-slate-200 p-3 text-sm text-slate-700">
+                <label className="flex items-start gap-2 rounded-xl border border-slate-200 p-3 text-sm text-slate-700">
                   <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} className="mt-0.5 size-5 shrink-0 accent-[#0b8560]" />
                   I reviewed the audience, message, and timing and confirm that these recipients agreed to receive WhatsApp messages.
                 </label>
@@ -1511,7 +1537,7 @@ export default function CreateBroadcastPage() {
             <div className="mb-3 flex min-h-6 flex-wrap items-center justify-between gap-2">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--nx-muted)]">Preview</h3>
               {abEnabled ? (
-                <span className="inline-flex rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-1">
+                <span className="inline-flex rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-1">
                   {(["A", "B"] as const).map((variant) => (
                     <button
                       key={variant}
@@ -1574,7 +1600,7 @@ export default function CreateBroadcastPage() {
                         {previewTemplate.buttons.map((b, i) => (
                           <div
                             key={i}
-                            className="rounded-lg bg-white py-1.5 text-center text-[12px] font-medium text-emerald-700 shadow-sm"
+                            className="rounded-xl bg-white py-1.5 text-center text-[12px] font-medium text-emerald-700 shadow-sm"
                           >
                             {BTN_ICON[b.type] ?? ""}
                             {b.text || "Button"}
@@ -1624,8 +1650,17 @@ export default function CreateBroadcastPage() {
             <span className="sr-only">Search templates</span>
             <Search size={17} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--nx-muted)]" />
             <input ref={templateSearchInput} type="search" value={templateSearch} onChange={(event) => setTemplateSearch(event.target.value)} placeholder="Search by name, language, or category"
-              className="nx-input min-h-11 !pl-9" />
+              className="nx-input min-h-10 !pl-9" />
           </label>
+          {approvedLanguages.length > 1 && (
+            <label className="mx-4 mb-3 flex shrink-0 items-center gap-2 text-sm text-[var(--nx-muted)] sm:mx-5">
+              Language
+              <select value={templateLanguage} onChange={(event) => setTemplateLanguage(event.target.value)} className="nx-workspace-field nx-workspace-select min-h-10 flex-1 rounded-xl">
+                <option value="">All languages</option>
+                {approvedLanguages.map((code) => <option key={code} value={code}>{languageName(code)}</option>)}
+              </select>
+            </label>
+          )}
           <div aria-label="Approved template results" className="min-h-0 max-h-[55dvh] overflow-y-auto overscroll-contain border-t border-[var(--nx-border)] px-4 py-3 sm:px-5">
             {templateMatches.length > 0 ? (
               <ul className="grid gap-2 sm:grid-cols-2">
@@ -1641,13 +1676,13 @@ export default function CreateBroadcastPage() {
                       <span className="line-clamp-2 break-words text-xs leading-relaxed text-[var(--nx-muted)]">{template.bodyText}</span>
                       <span className="mt-auto flex flex-wrap items-center gap-2 text-xs text-[var(--nx-muted)]">
                         <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium capitalize ${TEMPLATE_CATEGORY_TONES[template.category] ?? "bg-[var(--nx-surface-raised)]"}`}>{template.category.toLowerCase()}</span>
-                        {template.language}
+                        {languageName(template.language)}
                       </span>
                     </button>
                   </li>;
                 })}
               </ul>
-            ) : <p role="status" className="px-2 py-7 text-center text-sm text-[var(--nx-muted)]">{templateQuery ? "No approved templates match your search." : "No other approved templates are available."}</p>}
+            ) : <p role="status" className="px-2 py-7 text-center text-sm text-[var(--nx-muted)]">{templateQuery || templateLanguage ? "No approved templates match your search." : "No other approved templates are available."}</p>}
           </div>
         </div>
       </dialog>

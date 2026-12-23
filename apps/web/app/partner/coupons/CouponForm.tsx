@@ -185,14 +185,14 @@ export function CouponForm({
         <button
           type="submit"
           disabled={busy}
-          className="min-h-12 rounded-lg bg-[#0b8560] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0b7454] disabled:opacity-50"
+          className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
         >
           {busy ? "Creating…" : "Create coupon"}
         </button>
         <button
           type="button"
           onClick={onCancel}
-          className="rounded-lg border border-[var(--nx-border)] px-4 py-2.5 text-sm font-semibold text-[var(--nx-text)] transition hover:bg-[var(--nx-surface-raised)]"
+          className="nx-workspace-button min-h-10 rounded-xl px-4"
         >
           Cancel
         </button>

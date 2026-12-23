@@ -2314,6 +2314,7 @@ const PARTNER_MENU_KEYS = [
   "Channels",
   "AI",
   "Team",
+  "PartnerPlan",
 ] as const;
 
 const menuItemSchema = z.object({

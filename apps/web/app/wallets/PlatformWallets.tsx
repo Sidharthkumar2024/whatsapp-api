@@ -100,7 +100,7 @@ export function PlatformWallets({ user, features, signOut }: WalletPageProps) {
         </div>
         {!canManage && <span className="rounded-full border border-[var(--nx-border)] px-3 py-1.5 text-sm text-[var(--nx-muted)]">Read-only access</span>}
       </header>
-      {notice && <p role="status" className="mb-5 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+      {notice && <p role="status" className="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
 
       <div className="grid min-w-0 items-start gap-6 xl:grid-cols-[17rem_minmax(0,1fr)] 2xl:grid-cols-[19rem_minmax(0,1fr)]">
         <aside className="nx-surface min-w-0" aria-label="Wallet workspaces">

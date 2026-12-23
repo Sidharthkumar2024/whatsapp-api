@@ -60,8 +60,8 @@ test("Partner dashboard uses real fixture totals and readable theme controls", a
   await expect(assistant).toBeVisible();
   await expect(assistant).toHaveCSS("color", "rgb(10, 10, 11)");
   await expectReadable(assistant);
-  await expect(page.getByRole("button", { name: "Refresh assistant" })).toHaveCSS("min-height", "48px");
-  await expect(page.getByRole("link", { name: "+ Onboard Client" })).toHaveCSS("min-height", "48px");
+  await expect(page.getByRole("button", { name: "Refresh assistant" })).toHaveCSS("min-height", "40px");
+  await expect(page.getByRole("link", { name: "+ Onboard Client" })).toHaveCSS("min-height", "40px");
   await expect(page.getByRole("heading", { name: "Customer Health Radar" })).toBeVisible();
   await expect(page.getByText("Studio Bloom", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Refresh assistant" }).click();

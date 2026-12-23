@@ -34,8 +34,8 @@ test("All Campaigns keeps its toolbar aligned and scrolls the table inside a nar
   const campaignType = list.getByRole("combobox", { name: "Campaign type" });
   const moreStatuses = list.getByRole("combobox", { name: "More campaign statuses" });
   await expect(campaign).toBeVisible();
-  await expect(list.getByRole("button", { name: "Refresh" })).toHaveCSS("height", "40px");
-  await expect(campaignType).toHaveCSS("height", "40px");
+  await expect(list.getByRole("button", { name: "Refresh" })).toHaveCSS("height", "44px");
+  await expect(campaignType).toHaveCSS("height", "44px");
   expect((await campaignType.boundingBox())?.y).toBe((await moreStatuses.boundingBox())?.y);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   expect(await results.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);

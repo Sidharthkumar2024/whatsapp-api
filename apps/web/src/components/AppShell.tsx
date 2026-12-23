@@ -578,6 +578,13 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         product: "developer_hub",
       },
       {
+        href: "/ai-apps",
+        label: "AI apps",
+        icon: Bot,
+        roles: ["BUSINESS_ADMIN"],
+        product: "developer_hub",
+      },
+      {
         href: "/developer",
         label: "Meta Direct APIs",
         icon: Settings,
@@ -1412,7 +1419,7 @@ export function Sidebar({
             onClick={onToggleCollapsed}
             aria-label="Collapse sidebar"
             title="Collapse sidebar"
-            className={workspace ? WORKSPACE_SIDEBAR_ACTION : "inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#8090a2] hover:bg-[#f3f6fa] hover:text-[#1769e0]"}
+            className={workspace ? WORKSPACE_SIDEBAR_ACTION : "inline-flex h-8 w-8 items-center justify-center rounded-xl text-[#8090a2] hover:bg-[#f3f6fa] hover:text-[#1769e0]"}
           >
             <ChevronLeft aria-hidden="true" strokeWidth={2.25} className="size-4 rtl:rotate-180" />
           </button>
@@ -1425,7 +1432,7 @@ export function Sidebar({
           onClick={onToggleCollapsed}
           aria-label="Expand sidebar"
           title="Expand sidebar"
-          className={cn("mx-auto mt-3", workspace ? WORKSPACE_SIDEBAR_ACTION : "inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#8090a2] hover:bg-[#f3f6fa] hover:text-[#1769e0]")}
+          className={cn("mx-auto mt-3", workspace ? WORKSPACE_SIDEBAR_ACTION : "inline-flex h-8 w-8 items-center justify-center rounded-xl text-[#8090a2] hover:bg-[#f3f6fa] hover:text-[#1769e0]")}
         >
           <ChevronRight aria-hidden="true" strokeWidth={2.25} className="size-4 rtl:rotate-180" />
         </button>
@@ -1468,7 +1475,7 @@ export function Sidebar({
         <div className="px-3 pb-2">
           <Link
             href={platformAppHref("/dashboard/billing")}
-            className="block overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br from-[#29263f] to-[#1c1b29] p-4 text-white shadow-medium transition hover:border-[#6f66df]/50"
+            className="block overflow-hidden border-white/10 from-[#29263f] to-[#1c1b29] nx-workspace-button min-h-10 rounded-xl px-4"
           >
             <div className="flex items-center gap-2 text-xs font-semibold text-[#a7a1ff]">
               <Sparkles className="h-3.5 w-3.5" />
@@ -1477,7 +1484,7 @@ export function Sidebar({
             <p className="mt-1.5 text-sm font-bold leading-snug">
               Unlock AI Receptionist &amp; grid tracking
             </p>
-            <span className="mt-3 inline-flex rounded-lg bg-[#6d62e4] px-3 py-1.5 text-xs font-bold text-white">
+            <span className="mt-3 inline-flex rounded-xl bg-[#6d62e4] px-3 py-1.5 text-xs font-bold text-white">
               See plans
             </span>
           </Link>
@@ -1842,7 +1849,7 @@ export function Topbar({
           <>
             <Link
               href={platformAppHref("/dashboard/wallet")}
-              className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#dedcff] bg-[#f2f1ff] px-3 text-xs font-bold text-[#5147c3] hover:border-[#c9c5fb]"
+              className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
             >
               <Coins className="h-4 w-4" />
               {typeof walletCredits === "number"
@@ -1851,7 +1858,7 @@ export function Topbar({
             </Link>
             <Link
               href={platformAppHref("/dashboard/billing")}
-              className="hidden h-10 items-center gap-2 rounded-xl bg-[#17171f] px-4 text-sm font-semibold text-white shadow-sm hover:bg-[#292934] xl:inline-flex"
+              className="hidden xl:inline-flex nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
             >
               <Zap className="h-4 w-4" />
               Buy credits
@@ -1890,7 +1897,7 @@ export function Topbar({
       >
         <div>
             <div className="flex items-center gap-2 border-b border-[var(--nx-border,#e4e4eb)] p-3">
-              <label className="nx-command-search flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-xl border border-[var(--nx-border,#e4e4eb)] bg-[var(--nx-surface-raised,#f7f8fa)] px-3">
+              <label className="nx-command-search flex min-h-10 min-w-0 flex-1 items-center gap-2.5 rounded-xl border border-[var(--nx-border,#e4e4eb)] bg-[var(--nx-surface-raised,#f7f8fa)] px-3">
                 <Search aria-hidden="true" className="size-4 shrink-0 text-[var(--ag-green-strong,#0b8560)]" />
                 <input
                   autoFocus
@@ -1921,7 +1928,7 @@ export function Topbar({
                     onClick={closeSearch}
                     className="nx-popover-item group flex items-center gap-3 rounded-xl px-2.5 py-2 hover:bg-[var(--nx-control-selected,#edf6f1)] focus-visible:outline-offset-[-2px]"
                   >
-                    <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-[var(--nx-live-soft,#e9f5ef)] text-[var(--ag-green-strong,#0b8560)]">
+                    <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-xl bg-[var(--nx-live-soft,#e9f5ef)] text-[var(--ag-green-strong,#0b8560)]">
                       <Icon aria-hidden="true" className="size-4" />
                     </span>
                     <span className="min-w-0 flex-1">
@@ -1974,7 +1981,7 @@ export function BottomNav({
               href={platformAppHref(item.href)}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "flex flex-col items-center justify-center gap-1 rounded-lg text-[11px] font-semibold",
+                "flex flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-semibold",
                 active
                   ? "text-slate-950"
                   : "text-slate-500 hover:text-slate-900",

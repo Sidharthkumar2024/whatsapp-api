@@ -151,7 +151,7 @@ export default function ChatWidgetsPage() {
       <GrowthToolsNav active="/chat-widgets" />
 
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>
+        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>
       )}
 
       {form && (
@@ -199,7 +199,7 @@ export default function ChatWidgetsPage() {
                 <select
                   value={form.position}
                   onChange={(e) => patch({ position: e.target.value })}
-                  className="nx-workspace-field nx-workspace-select min-h-12"
+                  className="nx-workspace-field nx-workspace-select min-h-10"
                 >
                   <option value="right">Bottom right</option>
                   <option value="left">Bottom left</option>
@@ -216,7 +216,7 @@ export default function ChatWidgetsPage() {
                 Enabled
               </label>
             </div>
-            <div className="rounded-md border border-[var(--nx-border)] p-3">
+            <div className="rounded-xl border border-[var(--nx-border)] p-3">
               <label className="flex items-center gap-2 text-sm font-medium text-[var(--nx-text)]">
                 <input type="checkbox" checked={form.askConsent} onChange={(e) => patch({ askConsent: e.target.checked })} className="peer sr-only" role="switch" />
                 <span aria-hidden="true" className="relative h-6 w-11 shrink-0 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface-raised)] after:absolute after:start-0.5 after:top-0.5 after:size-[18px] after:rounded-full after:bg-[var(--nx-muted)] peer-checked:bg-emerald-700 peer-checked:after:start-5 peer-checked:after:bg-white peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2" />
@@ -228,18 +228,18 @@ export default function ChatWidgetsPage() {
               {form.askConsent && (
                 <input value={form.consentText ?? ""} maxLength={120} placeholder="Send me updates on WhatsApp"
                   onChange={(e) => patch({ consentText: e.target.value })}
-                  aria-label="Consent text" className="mt-2 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                  aria-label="Consent text" className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
               )}
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="grid gap-2 text-sm">Greeting pop-up
-                <select className="nx-workspace-field nx-workspace-select min-h-12" value={form.greetingDelay ?? 0} onChange={(event) => patch({ greetingDelay: Number(event.target.value) })}>
+                <select className="nx-workspace-field nx-workspace-select min-h-10" value={form.greetingDelay ?? 0} onChange={(event) => patch({ greetingDelay: Number(event.target.value) })}>
                   <option value={0}>Off</option>
                   {[5, 15, 30].map(seconds => <option key={seconds} value={seconds}>After {seconds} seconds</option>)}
                 </select>
               </label>
               <label className="grid gap-2 text-sm">Button style
-                <select className="nx-workspace-field nx-workspace-select min-h-12" value={form.buttonShape ?? "pill"} onChange={(event) => patch({ buttonShape: event.target.value === "circle" ? "circle" : "pill" })}>
+                <select className="nx-workspace-field nx-workspace-select min-h-10" value={form.buttonShape ?? "pill"} onChange={(event) => patch({ buttonShape: event.target.value === "circle" ? "circle" : "pill" })}>
                   <option value="pill">WhatsApp icon and text</option>
                   <option value="circle">Round WhatsApp icon</option>
                 </select>
@@ -265,7 +265,7 @@ export default function ChatWidgetsPage() {
             Preview
             <label className="flex items-center gap-2 font-normal"><input type="checkbox" checked={previewOpen} onChange={(event) => setPreviewOpen(event.target.checked)} className="peer sr-only" role="switch" /> <span aria-hidden="true" className="relative h-6 w-11 shrink-0 rounded-full border border-[var(--nx-border-strong)] bg-[var(--nx-surface-raised)] after:absolute after:start-0.5 after:top-0.5 after:size-[18px] after:rounded-full after:bg-[var(--nx-muted)] peer-checked:bg-emerald-700 peer-checked:after:start-5 peer-checked:after:bg-white peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2" /> Open</label>
           </div>
-          <div className="relative min-h-[320px] rounded-md border border-dashed border-[var(--nx-border)] bg-[var(--nx-surface-raised)]">
+          <div className="relative min-h-[320px] rounded-xl border border-dashed border-[var(--nx-border)] bg-[var(--nx-surface-raised)]">
             <div aria-hidden="true" className="space-y-2 p-4">
               <div className="h-2 w-2/3 rounded bg-[var(--nx-border)]" />
               <div className="h-2 w-4/5 rounded bg-[var(--nx-border)]" />
@@ -342,7 +342,7 @@ export default function ChatWidgetsPage() {
                 </code>
                 <button
                   onClick={() => copy(w.id)}
-                  className="shrink-0 rounded-md border border-slate-300 px-3 py-2 text-xs font-medium text-[var(--nx-text)] hover:bg-slate-50"
+                  className="shrink-0 nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                 >
                   {copied === w.id ? "Copied!" : "Copy"}
                 </button>

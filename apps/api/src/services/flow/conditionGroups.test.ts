@@ -13,7 +13,14 @@ vi.mock("../businessHours.service", async (original) => ({ ...await original<typ
 describe("chatbot keyword modes", () => {
   it("preserves legacy keyword matching and supports explicit exact, contains, and starts-with modes", () => {
     expect(matchesTriggerKeyword("show catalogue please", "catalogue")).toBe(true);
-    expect(matchesTriggerKeyword("show catalogue", "catalogue")).toBe(false);
+    expect(matchesTriggerKeyword("show catalogue", "catalogue")).toBe(true);
+    expect(matchesTriggerKeyword("What is the Price?", "price")).toBe(true);
+    expect(matchesTriggerKeyword("price, please", "price")).toBe(true);
+    expect(matchesTriggerKeyword("इसकी कीमत?", "कीमत")).toBe(true);
+    expect(matchesTriggerKeyword("priceless", "price")).toBe(false);
+    expect(matchesTriggerKeyword("reprice it", "price")).toBe(false);
+    expect(matchesTriggerKeyword("this", "hi")).toBe(false);
+    expect(matchesTriggerKeyword("कीमतें", "कीमत")).toBe(false);
     expect(matchesTriggerKeyword("  Catalogue  ", "catalogue", "exact")).toBe(true);
     expect(matchesTriggerKeyword("show catalogue", "catalogue", "contains")).toBe(true);
     expect(matchesTriggerKeyword("Catalogues", "catalogue", "startsWith")).toBe(true);

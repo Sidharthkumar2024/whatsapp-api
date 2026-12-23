@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiClientError, AUTH_TOKEN_CHANGED_EVENT, browserSessionIsCurrent, captureBrowserSession } from "../../src/lib/api";
 import { SUPPORTED_CHANNELS, type ChannelAvailability, type SupportedChannel } from "../../src/lib/channelAvailability";
 
-const button = "nx-workspace-button min-h-11 px-4";
+const button = "nx-workspace-button min-h-10 px-4";
 export function ChannelAvailabilitySettings({ canEdit }: { canEdit: boolean }) {
   const [saved, setSaved] = useState<ChannelAvailability | null>(null);
   const [draft, setDraft] = useState<ChannelAvailability["channels"] | null>(null);

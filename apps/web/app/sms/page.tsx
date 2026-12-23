@@ -243,7 +243,7 @@ function SmsWorkspace({ user, features, products, permissions, canQueue, signOut
           {ok}
         </div>
       )}
-      {configError && <div role="alert" className="nx-status-danger mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-sm"><p>{configError} Settings cannot be saved until they load.</p><button type="button" className="nx-workspace-button min-h-11 px-3" disabled={configLoading || busy} onClick={() => void refresh()}>Retry SMS settings</button></div>}
+      {configError && <div role="alert" className="nx-status-danger mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-sm"><p>{configError} Settings cannot be saved until they load.</p><button type="button" className="nx-workspace-button min-h-10 px-3" disabled={configLoading || busy} onClick={() => void refresh()}>Retry SMS settings</button></div>}
       {!canQueue && <p role="status" className="mb-5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4 text-sm text-[var(--nx-muted)]">Sending and scheduling are unavailable for your current role or workspace. Templates, saved settings and message history remain available.</p>}
 
       <div className="space-y-5">
@@ -316,7 +316,7 @@ function SmsWorkspace({ user, features, products, permissions, canQueue, signOut
             <button
               onClick={saveConfig}
               disabled={busy || !config || configLoading || Boolean(configError) || native && enabled && !nativeReady}
-              className="nx-workspace-button nx-workspace-button-primary min-h-11 justify-self-start px-4 py-2 text-sm"
+              className="nx-workspace-button nx-workspace-button-primary min-h-10 justify-self-start px-4 py-2 text-sm"
             >
               Save settings
             </button>
@@ -356,7 +356,7 @@ function SmsWorkspace({ user, features, products, permissions, canQueue, signOut
             <button
               onClick={send}
               disabled={!canQueue || busy || !savedGatewayEnabled || !nativeRecipientReady}
-              className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4 py-2 text-sm"
+              className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4 py-2 text-sm"
             >
               Send SMS
             </button>
@@ -364,9 +364,9 @@ function SmsWorkspace({ user, features, products, permissions, canQueue, signOut
               <p className="text-xs text-[var(--nx-muted)]">Enable the saved gateway in Provider settings before sending.</p>
             )}
             {config?.provider === "TWILIO_NATIVE" && <p className="text-xs text-[var(--nx-muted)]">Enter the recipient with + and its country code. Twilio trial accounts require a verified recipient. A gateway acceptance is not a delivery receipt.</p>}
-            {messages[0] && ["FAILED", "UNKNOWN", "SENDING"].includes(messages[0].status) && requestId && <button type="button" className="nx-workspace-button min-h-11 text-sm" disabled={busy} onClick={() => { if (window.confirm("Review the gateway first. Start a separate SMS attempt? It may send another copy if the earlier request was accepted.")) { setRequestId(null); setOk("A new attempt is ready. Review the message and press Send SMS."); } }}>Review gateway and start new attempt</button>}
-            {messages[0] && <p className="flex flex-wrap items-center gap-2 border-t border-[var(--nx-border)] pt-3 text-xs text-[var(--nx-muted)]"><Clock size={14} aria-hidden="true" />Latest record: <span className="break-all">{messages[0].to}</span><span className="font-semibold">{messages[0].status}</span><button type="button" className="nx-workspace-button min-h-11 px-3" onClick={() => setSection("history")}>View history</button></p>}
-          </div><aside aria-label="SMS draft preview" className="min-w-0 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4"><h3 className="text-sm font-semibold text-[var(--nx-text)]">Your message preview</h3><p className="mt-1 break-all text-xs text-[var(--nx-muted)]">{to || "Add a recipient to the composer"}</p><p className="mt-4 whitespace-pre-wrap break-words rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 text-sm text-[var(--nx-text)]">{body || "Your current test message will appear here."}</p><p className="mt-3 text-xs text-[var(--nx-muted)]">Preview only. No SMS is sent until you choose Send SMS.</p><button type="button" className="nx-workspace-button mt-4 min-h-11 w-full px-3" onClick={() => setSection("settings")}>Review provider settings</button></aside></div>
+            {messages[0] && ["FAILED", "UNKNOWN", "SENDING"].includes(messages[0].status) && requestId && <button type="button" className="nx-workspace-button min-h-10 text-sm" disabled={busy} onClick={() => { if (window.confirm("Review the gateway first. Start a separate SMS attempt? It may send another copy if the earlier request was accepted.")) { setRequestId(null); setOk("A new attempt is ready. Review the message and press Send SMS."); } }}>Review gateway and start new attempt</button>}
+            {messages[0] && <p className="flex flex-wrap items-center gap-2 border-t border-[var(--nx-border)] pt-3 text-xs text-[var(--nx-muted)]"><Clock size={14} aria-hidden="true" />Latest record: <span className="break-all">{messages[0].to}</span><span className="font-semibold">{messages[0].status}</span><button type="button" className="nx-workspace-button min-h-10 px-3" onClick={() => setSection("history")}>View history</button></p>}
+          </div><aside aria-label="SMS draft preview" className="min-w-0 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4"><h3 className="text-sm font-semibold text-[var(--nx-text)]">Your message preview</h3><p className="mt-1 break-all text-xs text-[var(--nx-muted)]">{to || "Add a recipient to the composer"}</p><p className="mt-4 whitespace-pre-wrap break-words rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 text-sm text-[var(--nx-text)]">{body || "Your current test message will appear here."}</p><p className="mt-3 text-xs text-[var(--nx-muted)]">Preview only. No SMS is sent until you choose Send SMS.</p><button type="button" className="nx-workspace-button mt-4 min-h-10 w-full px-3" onClick={() => setSection("settings")}>Review provider settings</button></aside></div>
         </section>
       </div>
 
@@ -374,7 +374,7 @@ function SmsWorkspace({ user, features, products, permissions, canQueue, signOut
       <section aria-labelledby="sms-broadcast-heading" hidden={section !== "compose"} className="nx-surface mt-5 rounded-xl border border-[var(--nx-border)] p-4 sm:p-5">
         <h2 id="sms-broadcast-heading" className="mb-1 text-lg font-semibold text-[var(--nx-text)]">Broadcast to a segment</h2>
         <p className="mb-3 text-sm text-[var(--nx-muted)]">Send to eligible contacts in a saved audience segment. Its total is not a guaranteed recipient count; opted-out or invalid recipients are excluded.</p>
-        {audienceError && <p role="alert" className="nx-status-danger mb-3 rounded-lg border p-3 text-sm">{audienceError} <button type="button" className="nx-workspace-button min-h-11 px-3" disabled={busy} onClick={() => void refreshAudiences()}>Retry SMS audiences</button></p>}
+        {audienceError && <p role="alert" className="nx-status-danger mb-3 rounded-lg border p-3 text-sm">{audienceError} <button type="button" className="nx-workspace-button min-h-10 px-3" disabled={busy} onClick={() => void refreshAudiences()}>Retry SMS audiences</button></p>}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
           <select
             aria-label="Audience segment"
@@ -405,13 +405,13 @@ function SmsWorkspace({ user, features, products, permissions, canQueue, signOut
           <button
             onClick={broadcast}
             disabled={!canQueue || busy || !savedGatewayEnabled || broadcastNeedsReview || !audienceLoaded || Boolean(audienceError)}
-            className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4 py-2 text-sm"
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4 py-2 text-sm"
           >
             Send broadcast
           </button>
           {broadcastResult && <span className="text-sm text-[var(--nx-muted)]">{broadcastResult}</span>}
         </div>
-        {broadcastNeedsReview && !busy && <div className="mt-3 space-y-2 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-sm text-[var(--nx-text)]"><p>Review the gateway and recipients before another broadcast. Some recipients may already have received this message.</p><button type="button" className="nx-workspace-button min-h-11 px-3" onClick={() => { if (window.confirm("A previous broadcast may already have reached some recipients. Another broadcast can send duplicates to them. Have you reviewed the gateway and recipients and want to prepare a separate broadcast?")) setBroadcastNeedsReview(false); }}>Review recipients and prepare another broadcast</button></div>}
+        {broadcastNeedsReview && !busy && <div className="mt-3 space-y-2 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-sm text-[var(--nx-text)]"><p>Review the gateway and recipients before another broadcast. Some recipients may already have received this message.</p><button type="button" className="nx-workspace-button min-h-10 px-3" onClick={() => { if (window.confirm("A previous broadcast may already have reached some recipients. Another broadcast can send duplicates to them. Have you reviewed the gateway and recipients and want to prepare a separate broadcast?")) setBroadcastNeedsReview(false); }}>Review recipients and prepare another broadcast</button></div>}
       </section>
 
       <div id="sms-tools-panel" hidden={section !== "tools"}><SmsMarketingTools segments={segmentList} canSchedule={canQueue && savedGatewayEnabled} campaignBusy={busy} onChanged={() => void refreshMessages()} onUse={(kind, text) => {
@@ -427,7 +427,7 @@ function SmsWorkspace({ user, features, products, permissions, canQueue, signOut
       <section id="sms-history-panel" aria-labelledby="sms-history-heading" hidden={section !== "history"} className="nx-surface mt-5 min-w-0 rounded-xl border border-[var(--nx-border)]">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--nx-border)] p-4">
           <div><h2 id="sms-history-heading" className="text-lg font-semibold text-[var(--nx-text)]">Recent messages</h2><p className="mt-1 text-xs text-[var(--nx-muted)]">Up to 50 recent records. SENT means accepted by the gateway; phone delivery is not confirmed.</p></div>
-          <button type="button" className="nx-workspace-button min-h-11 px-3 text-sm" disabled={busy} onClick={() => void refreshMessages()}>Refresh message history</button>
+          <button type="button" className="nx-workspace-button min-h-10 px-3 text-sm" disabled={busy} onClick={() => void refreshMessages()}>Refresh message history</button>
         </div>
         <div className="flex flex-wrap gap-3 p-4">
           <label className="grid min-w-0 flex-1 gap-1 text-xs text-[var(--nx-muted)]">Search recipient or message<input value={historySearch} onChange={event => setHistorySearch(event.target.value)} className="nx-workspace-field min-h-11 w-full text-sm" placeholder="Search recorded messages…" /></label>

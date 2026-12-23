@@ -172,11 +172,11 @@ export default function BusinessHoursPage() {
                 value={d.end}
                 disabled={!d.open}
                 onChange={(e) => setDay(i, { end: e.target.value })}
-                className="nx-workspace-field nx-date-time min-h-10 rounded-lg disabled:opacity-60"
+                className="nx-workspace-field nx-date-time min-h-10 rounded-xl disabled:opacity-60"
               />
               {d.open && !d.split && (
                 <button type="button" onClick={() => setDay(i, { split: { start: "17:00", end: "20:00" } })}
-                  className="nx-workspace-button nx-action-positive rounded-lg" aria-label={`Add a second shift on ${DAY_LABELS[i]}`}>
+                  className="nx-workspace-button nx-action-positive rounded-xl" aria-label={`Add a second shift on ${DAY_LABELS[i]}`}>
                   Split
                 </button>
               )}
@@ -189,9 +189,9 @@ export default function BusinessHoursPage() {
                   <span className="text-[var(--nx-muted)]">–</span>
                   <input type="time" aria-label={`${DAY_LABELS[i]} second shift end`} value={d.split.end}
                     onChange={(e) => setDay(i, { split: { ...d.split!, end: e.target.value } })}
-                    className="nx-workspace-field min-h-10 rounded-lg" />
+                    className="nx-workspace-field min-h-10 rounded-xl" />
                   <button type="button" onClick={() => setDay(i, { split: undefined })}
-                    className="nx-workspace-button nx-action-danger rounded-lg" aria-label={`Remove the second shift on ${DAY_LABELS[i]}`}>
+                    className="nx-workspace-button nx-action-danger rounded-xl" aria-label={`Remove the second shift on ${DAY_LABELS[i]}`}>
                     Remove
                   </button>
                 </span>

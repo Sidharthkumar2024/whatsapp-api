@@ -242,14 +242,14 @@ export default function PartnerMenuPage() {
             <button
               type="button"
               onClick={handleReset}
-              className="rounded-md border border-[var(--nx-border)] px-3 py-1.5 text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)]"
+              className="nx-workspace-button min-h-10 rounded-xl px-4"
             >
               Reset to defaults
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="min-h-12 rounded-md bg-emerald-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+              className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
             >
               {saving ? "Saving…" : "Save menu config"}
             </button>

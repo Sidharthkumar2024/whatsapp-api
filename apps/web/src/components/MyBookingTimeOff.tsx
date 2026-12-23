@@ -129,7 +129,7 @@ export function MyBookingTimeOff({ className = "" }: { className?: string }) {
           <input value={reason} maxLength={120} onChange={(e) => setReason(e.target.value)} placeholder="Leave, training…" className={field} />
         </label>
         <div className="flex justify-end">
-          <button type="submit" disabled={busy} className="nx-workspace-button nx-workspace-button-primary min-h-10 gap-1.5 rounded-lg">
+          <button type="submit" disabled={busy} className="nx-workspace-button nx-workspace-button-primary min-h-10 gap-1.5 rounded-xl">
             <Plus aria-hidden="true" className="size-4" />{busy ? "Saving…" : "Add time off"}
           </button>
         </div>

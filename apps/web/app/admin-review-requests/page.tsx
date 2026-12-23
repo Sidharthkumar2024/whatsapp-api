@@ -46,7 +46,7 @@ export default function AdminReviewRequestsPage() {
           <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]"><Star aria-hidden="true" className="size-5" /></span>
           <div className="min-w-0"><h1 className="text-2xl font-semibold text-[var(--nx-text)]">Ask for Reviews</h1><p className="mt-1 text-sm text-[var(--nx-muted)]">Read-only delivery reporting across customer accounts.</p></div>
         </div>
-        <button type="button" aria-label="Refresh review delivery" onClick={() => setRevision(value => value + 1)} disabled={busy} className="nx-workspace-button min-h-11 gap-2 disabled:opacity-60"><RefreshCw aria-hidden="true" className={`size-4 ${busy ? "motion-safe:animate-spin" : ""}`} />{busy ? "Refreshing…" : "Refresh"}</button>
+        <button type="button" aria-label="Refresh review delivery" onClick={() => setRevision(value => value + 1)} disabled={busy} className="nx-workspace-button min-h-10 gap-2 disabled:opacity-60"><RefreshCw aria-hidden="true" className={`size-4 ${busy ? "motion-safe:animate-spin" : ""}`} />{busy ? "Refreshing…" : "Refresh"}</button>
       </header>
       <section aria-labelledby="customer-review-setup" className="nx-card min-w-0 p-4 sm:p-5">
         <h2 id="customer-review-setup" className="flex items-center gap-2 font-semibold text-[var(--nx-text)]"><ShieldCheck aria-hidden="true" className="size-5 shrink-0 text-[var(--ag-green-strong)]" />Customer-owned Meta setup</h2>

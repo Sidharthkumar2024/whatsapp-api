@@ -355,7 +355,7 @@ function TicketWorkspace({ businessSupport, canManage }: { businessSupport: bool
           type="button"
           onClick={() => startCompose()}
           disabled={contactDisabled}
-          className="nx-workspace-button nx-workspace-button-primary min-h-11 shrink-0"
+          className="nx-workspace-button nx-workspace-button-primary min-h-10 shrink-0"
         >
           <MessageCircle aria-hidden="true" className="h-4 w-4" /> New ticket
         </button>}
@@ -370,7 +370,7 @@ function TicketWorkspace({ businessSupport, canManage }: { businessSupport: bool
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 id="support-tickets-heading" className="text-base font-semibold text-[var(--nx-text)]">Your tickets</h2>
               <button type="button" onClick={() => void loadTickets()} disabled={listLoading || contactDisabled}
-                className="nx-workspace-button min-h-11">
+                className="nx-workspace-button min-h-10">
                 <RefreshCw aria-hidden="true" className={`size-4 ${listLoading ? "motion-safe:animate-spin" : ""}`} />
                 {listLoading ? "Refreshing…" : "Refresh tickets"}
               </button>
@@ -391,7 +391,7 @@ function TicketWorkspace({ businessSupport, canManage }: { businessSupport: bool
             <div role="group" aria-label="Ticket status" className="flex flex-wrap gap-2">
               {QUEUES.map(item => (
                 <button type="button" key={item.key} aria-pressed={queue === item.key} onClick={() => setQueue(item.key)}
-                  className={`nx-workspace-button min-h-11 px-3 text-xs ${queue === item.key ? "nx-workspace-button-primary" : ""}`}>
+                  className={`nx-workspace-button min-h-10 px-3 text-xs ${queue === item.key ? "nx-workspace-button-primary" : ""}`}>
                   {item.label}{(!listLoading || tickets.length > 0) && !listErr && <span className="tabular-nums"> {matchingTickets.filter(ticket => inQueue(ticket.status, item.statuses)).length}</span>}
                 </button>
               ))}
@@ -400,7 +400,7 @@ function TicketWorkspace({ businessSupport, canManage }: { businessSupport: bool
           {listErr && <div role="alert" className={`m-3 flex flex-wrap items-center justify-between gap-2 ${alertStyle}`}>
             <span>{listErr}</span>
             <button type="button" onClick={() => void loadTickets()} disabled={listLoading || contactDisabled}
-              className="nx-workspace-button min-h-11">Retry loading tickets</button>
+              className="nx-workspace-button min-h-10">Retry loading tickets</button>
           </div>}
           {listLoading && tickets.length === 0 ? (
             <p role="status" className="px-4 py-6 text-sm text-[var(--nx-muted)]">Loading tickets…</p>
@@ -408,14 +408,14 @@ function TicketWorkspace({ businessSupport, canManage }: { businessSupport: bool
             <div className="px-4 py-10 text-center">
               <LifeBuoy aria-hidden="true" className="mx-auto h-8 w-8 text-[var(--nx-muted)]" />
               <p className="mt-3 text-sm text-[var(--nx-muted)]">No tickets yet.</p>
-              {canManage && <button type="button" onClick={() => startCompose()} disabled={contactDisabled} className="nx-workspace-button mt-3 min-h-11">
+              {canManage && <button type="button" onClick={() => startCompose()} disabled={contactDisabled} className="nx-workspace-button mt-3 min-h-10">
                 Open your first ticket
               </button>}
             </div>
           ) : visibleTickets.length === 0 ? (
             <div className="space-y-2 p-4 text-sm text-[var(--nx-muted)]">
               <p role="status">No tickets match these filters.</p>
-              {filtered && <button type="button" className="nx-workspace-button min-h-11" onClick={clearFilters}>Clear filters</button>}
+              {filtered && <button type="button" className="nx-workspace-button min-h-10" onClick={clearFilters}>Clear filters</button>}
             </div>
           ) : (
             <ul className="divide-y divide-[var(--nx-border)] lg:max-h-[64vh] lg:overflow-y-auto">
@@ -449,13 +449,13 @@ function TicketWorkspace({ businessSupport, canManage }: { businessSupport: bool
         <section aria-label="Ticket workspace" tabIndex={-1} ref={threadSection}
           className={`nx-surface min-w-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)] ${mobileDetail ? "" : "hidden lg:block"}`}>
           {mobileDetail && <div className="border-b border-[var(--nx-border)] p-3 lg:hidden">
-            <button type="button" className="nx-workspace-button min-h-11" onClick={showTicketList} disabled={contactDisabled}>
+            <button type="button" className="nx-workspace-button min-h-10" onClick={showTicketList} disabled={contactDisabled}>
               <ArrowLeft aria-hidden="true" className="size-4" /> Back to tickets
             </button>
           </div>}
           {((err && (selectedId || composing)) || loadError) && <div role="alert" className={`m-4 flex flex-wrap items-center justify-between gap-2 ${alertStyle}`}>
             <span>{err || loadError}</span>
-            {loadError && <button type="button" onClick={() => setDetailRevision((value) => value + 1)} className="nx-workspace-button min-h-11">Retry conversation</button>}
+            {loadError && <button type="button" onClick={() => setDetailRevision((value) => value + 1)} className="nx-workspace-button min-h-10">Retry conversation</button>}
           </div>}
           {notice && <p role="status" className="border-b border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-5 py-3 text-sm text-[var(--nx-text)]">{notice}</p>}
 
@@ -472,7 +472,7 @@ function TicketWorkspace({ businessSupport, canManage }: { businessSupport: bool
                   required
                   maxLength={160}
                   placeholder="Brief summary of your issue"
-                  className="nx-workspace-field mt-2 min-h-11 w-full py-2.5"
+                  className="nx-workspace-field mt-2 min-h-10 w-full py-2.5"
                 />
               </label>
               <label className="mt-4 block text-sm font-medium text-[var(--nx-text)]">
@@ -480,7 +480,7 @@ function TicketWorkspace({ businessSupport, canManage }: { businessSupport: bool
                 <select
                   value={priority}
                   onChange={(e) => setPriority(e.target.value as Priority)}
-                  className="nx-workspace-field nx-workspace-select mt-2 min-h-11 w-full"
+                  className="nx-workspace-field nx-workspace-select mt-2 min-h-10 w-full"
                 >
                   <option value="LOW">Low</option>
                   <option value="MEDIUM">Medium</option>
@@ -497,18 +497,18 @@ function TicketWorkspace({ businessSupport, canManage }: { businessSupport: bool
                   rows={6}
                   maxLength={5000}
                   placeholder="Describe what you need help with…"
-                  className="nx-workspace-field mt-2 min-h-11 w-full py-2.5"
+                  className="nx-workspace-field mt-2 min-h-10 w-full py-2.5"
                 />
               </label>
               <div className="mt-4 flex flex-wrap gap-2">
                 <button
                   type="submit"
                   disabled={creating}
-                  className="nx-workspace-button nx-workspace-button-primary min-h-11"
+                  className="nx-workspace-button nx-workspace-button-primary min-h-10"
                 >
                   {creating ? "Submitting…" : "Submit ticket"}
                 </button>
-                <button type="button" disabled={creating} onClick={() => { setComposing(false); showTicketList(); }} className="nx-workspace-button min-h-11">
+                <button type="button" disabled={creating} onClick={() => { setComposing(false); showTicketList(); }} className="nx-workspace-button min-h-10">
                   Cancel
                 </button>
               </div>
@@ -569,7 +569,7 @@ function TicketWorkspace({ businessSupport, canManage }: { businessSupport: bool
                   <button
                     type="submit"
                     disabled={sending || !reply.trim()}
-                    className="nx-workspace-button nx-workspace-button-primary min-h-11 shrink-0"
+                    className="nx-workspace-button nx-workspace-button-primary min-h-10 shrink-0"
                   >
                     <Send aria-hidden="true" className="h-4 w-4" /> {sending ? "Sending…" : "Send"}
                   </button>

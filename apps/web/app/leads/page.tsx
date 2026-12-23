@@ -488,7 +488,7 @@ function LeadCard({
           <button
             onClick={onRecommend}
             disabled={busy}
-            className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
+            className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
           >
             {hasRecommendation ? t("leads.regenerate") : t("leads.aiFollowUp")}
           </button>
@@ -497,21 +497,21 @@ function LeadCard({
               <button
                 onClick={onSchedule}
                 disabled={busy}
-                className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-60"
+                className="text-emerald-700 nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
               >
                 {t("leads.schedule")}
               </button>
               <button
                 onClick={onSendNow}
                 disabled={busy || lead.contact.optedOut}
-                className="rounded-md border border-slate-900 bg-slate-900 px-2 py-1 text-[11px] font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+                className="nx-workspace-button nx-workspace-button-primary min-h-8 rounded-lg px-3 text-xs"
               >
                 {t("leads.sendNow")}
               </button>
               <button
                 onClick={onDismiss}
                 disabled={busy}
-                className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
+                className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
               >
                 {t("leads.dismiss")}
               </button>

@@ -305,7 +305,7 @@ export default function PartnerCommissionsConsolePage() {
                 <button
                   onClick={() => void saveRate(r.partnerTenantId)}
                   disabled={!canFinance || busy === r.partnerTenantId}
-                  className="ml-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                  className="ml-1 nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                 >
                   Save
                 </button>
@@ -328,7 +328,7 @@ export default function PartnerCommissionsConsolePage() {
                       className="w-16 rounded border border-slate-200 px-1.5 py-1 text-right text-xs"
                     />
                     <span className="text-[10px] text-slate-400">%</span>
-                    <button type="button" onClick={() => void verifyTaxProfile(r.partnerTenantId)} disabled={busy === `tax:${r.partnerTenantId}`} className="rounded border border-slate-200 px-2 py-1 text-[10px] font-medium hover:bg-slate-50 disabled:opacity-50">
+                    <button type="button" onClick={() => void verifyTaxProfile(r.partnerTenantId)} disabled={busy === `tax:${r.partnerTenantId}`} className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs">
                       Verify
                     </button>
                   </div>
@@ -346,7 +346,7 @@ export default function PartnerCommissionsConsolePage() {
                 <button
                   onClick={() => void generateSettlement(r)}
                   disabled={!canFinance || busy === `generate:${r.partnerTenantId}` || r.accruedAmount === 0 || r.taxProfileStatus !== "VERIFIED"}
-                  className="rounded-lg bg-slate-900 px-3 py-1 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40"
+                  className="nx-workspace-button nx-workspace-button-primary min-h-8 rounded-lg px-3 text-xs"
                 >
                   {busy === `generate:${r.partnerTenantId}` ? "Generating…" : "Generate batch"}
                 </button>
@@ -382,21 +382,21 @@ export default function PartnerCommissionsConsolePage() {
               </div>
               <div className="space-y-2">
                 <div className="flex flex-wrap justify-end gap-2">
-                  <button type="button" onClick={() => void downloadTaxDocument(settlement)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium hover:bg-slate-50">Tax document</button>
-                  {canFinance && settlement.status === "DRAFT" && <button type="button" onClick={() => void settlementAction(settlement, "approve")} disabled={busy === settlement.id} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">Approve</button>}
-                  {canFinance && settlement.status === "APPROVED" && <button type="button" onClick={() => void settlementAction(settlement, "dispatch")} disabled={busy === settlement.id} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">Dispatch</button>}
+                  <button type="button" onClick={() => void downloadTaxDocument(settlement)} className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs">Tax document</button>
+                  {canFinance && settlement.status === "DRAFT" && <button type="button" onClick={() => void settlementAction(settlement, "approve")} disabled={busy === settlement.id} className="nx-workspace-button nx-workspace-button-primary min-h-8 rounded-lg px-3 text-xs">Approve</button>}
+                  {canFinance && settlement.status === "APPROVED" && <button type="button" onClick={() => void settlementAction(settlement, "dispatch")} disabled={busy === settlement.id} className="nx-workspace-button nx-workspace-button-primary min-h-8 rounded-lg px-3 text-xs">Dispatch</button>}
                 </div>
                 {canFinance && settlement.status === "PROCESSING" && (
                   <div className="flex flex-wrap justify-end gap-2">
                     <input value={payoutRef[settlement.id] ?? ""} onChange={(event) => setPayoutRef((current) => ({ ...current, [settlement.id]: event.target.value }))} placeholder="UTR / payout ref" className="w-36 rounded-lg border border-slate-200 px-2 py-1.5 text-xs" />
                     <input type="number" min={0} step="0.01" value={paidAmount[settlement.id] ?? (settlement.netAmount / 100).toFixed(2)} onChange={(event) => setPaidAmount((current) => ({ ...current, [settlement.id]: event.target.value }))} className="w-28 rounded-lg border border-slate-200 px-2 py-1.5 text-right text-xs" />
-                    <button type="button" onClick={() => void settlementAction(settlement, "paid")} disabled={busy === settlement.id} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">Record paid</button>
+                    <button type="button" onClick={() => void settlementAction(settlement, "paid")} disabled={busy === settlement.id} className="nx-workspace-button nx-workspace-button-primary min-h-8 rounded-lg px-3 text-xs">Record paid</button>
                   </div>
                 )}
                 {canFinance && ["DRAFT", "APPROVED", "PROCESSING", "PAID"].includes(settlement.status) && (
                   <div className="flex justify-end gap-2">
                     <input value={settlementNote[settlement.id] ?? ""} onChange={(event) => setSettlementNote((current) => ({ ...current, [settlement.id]: event.target.value }))} placeholder={settlement.status === "PAID" ? "Reconciliation note" : "Cancellation reason"} className="min-w-48 flex-1 rounded-lg border border-slate-200 px-2 py-1.5 text-xs" />
-                    {settlement.status === "PAID" ? <button type="button" onClick={() => void settlementAction(settlement, "reconcile")} disabled={busy === settlement.id} className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">Reconcile</button> : <button type="button" onClick={() => void settlementAction(settlement, "cancel")} disabled={busy === settlement.id} className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-medium text-rose-700 disabled:opacity-50">Cancel</button>}
+                    {settlement.status === "PAID" ? <button type="button" onClick={() => void settlementAction(settlement, "reconcile")} disabled={busy === settlement.id} className="nx-workspace-button nx-workspace-button-primary min-h-8 rounded-lg px-3 text-xs">Reconcile</button> : <button type="button" onClick={() => void settlementAction(settlement, "cancel")} disabled={busy === settlement.id} className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-medium text-rose-700 disabled:opacity-50">Cancel</button>}
                   </div>
                 )}
               </div>

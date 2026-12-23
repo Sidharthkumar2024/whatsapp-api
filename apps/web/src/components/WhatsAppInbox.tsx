@@ -260,11 +260,11 @@ type InboxCounts = Record<Assignment | "unread", number>;
 const INBOX_COUNT_FIELDS = ["mine", "unassigned", "all", "assigned", "unread"] as const;
 
 const INBOX_TOOL_BUTTON = "nx-workspace-button h-8 w-8 !px-0 dark:border-[#445761] dark:bg-[#202c33] dark:text-[#e9edef] dark:hover:bg-[#2a3942]";
-const INBOX_HEADER_TOOL_BUTTON = "nx-workspace-button !size-11 !min-h-11 !min-w-11 shrink-0 !px-0";
+const INBOX_HEADER_TOOL_BUTTON = "nx-workspace-button !size-11 !min-h-10 !min-w-11 shrink-0 !px-0";
 const INBOX_TABS = "grid grid-cols-4 gap-1";
-const INBOX_FILTER = "min-h-9 min-w-0 rounded-[10px] px-1.5 py-1 text-center text-xs font-semibold leading-tight transition-colors focus-visible:outline-2 focus-visible:outline-current";
+const INBOX_FILTER = "min-h-9 min-w-0 rounded-xl px-1.5 py-1 text-center text-xs font-semibold leading-tight transition-colors focus-visible:outline-2 focus-visible:outline-current";
 const INBOX_TAB = `${INBOX_FILTER} !min-h-11 border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)] aria-pressed:text-[var(--ag-green-strong)]`;
-const INBOX_SCOPE_FIELD = "nx-workspace-field !min-h-11 w-full truncate text-sm";
+const INBOX_SCOPE_FIELD = "nx-workspace-field !min-h-11 md:!min-h-10 w-full truncate text-sm";
 
 function InboxAssigneeFilter({ selected, onChange }: { selected: string; onChange: (id: string) => void }) {
   const [members, setMembers] = useState<{ id: string; name: string }[]>([]);
@@ -294,7 +294,7 @@ function InboxAssigneeFilter({ selected, onChange }: { selected: string; onChang
       </label>
       {state === "error" && <div className="flex items-center justify-between gap-2 text-xs text-[var(--nx-muted)]">
         <span role="status">Could not load team members.</span>
-        <button type="button" className="nx-workspace-button min-h-11" onClick={() => { setState("loading"); setAttempt(current => current + 1); }}>Retry team members</button>
+        <button type="button" className="nx-workspace-button min-h-10" onClick={() => { setState("loading"); setAttempt(current => current + 1); }}>Retry team members</button>
       </div>}
       {state === "ready" && members.length === 0 && <p className="text-xs text-[var(--nx-muted)]">No active team members to filter by.</p>}
     </div>
@@ -306,7 +306,7 @@ function InboxError({ message, onDismiss }: { message: string; onDismiss: () => 
     <div className="flex shrink-0 items-center gap-2 border-b border-rose-200 bg-rose-50 px-3 py-1.5 text-xs text-rose-800 dark:border-rose-400/30 dark:bg-rose-950 dark:text-rose-200">
       <AlertCircle aria-hidden="true" className="size-4 shrink-0" />
       <p role="alert" className="min-w-0 flex-1 break-words">{message}</p>
-      <button type="button" aria-label="Dismiss error" onClick={onDismiss} className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-current dark:hover:bg-rose-900">
+      <button type="button" aria-label="Dismiss error" onClick={onDismiss} className="grid size-11 shrink-0 place-items-center rounded-xl hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-current dark:hover:bg-rose-900">
         <X aria-hidden="true" className="size-4" />
       </button>
     </div>
@@ -1470,7 +1470,7 @@ export function WhatsAppInbox({
   if (inboxSessionChanged) return <section role="alert" className="nx-surface m-4 space-y-3 p-5 text-sm">
     <h2 className="font-semibold">The browser account changed</h2>
     <p>Reopen Inbox to load this account’s conversations. Previous chats and drafts are hidden.</p>
-    <button type="button" className="nx-workspace-button min-h-11" onClick={() => window.location.reload()}>Reload Inbox</button>
+    <button type="button" className="nx-workspace-button min-h-10" onClick={() => window.location.reload()}>Reload Inbox</button>
   </section>;
 
   return (
@@ -1519,7 +1519,7 @@ export function WhatsAppInbox({
             </button>
             <button ref={listFiltersButton} type="button" aria-expanded={showListFilters} aria-controls={listFiltersId}
               onClick={() => { setShowListFilters(open => !open); setShowBrowserNotifications(false); }}
-              className="nx-workspace-button !min-h-11 gap-1.5 !px-2 text-xs aria-expanded:border-[var(--nx-control-selected-border)] aria-expanded:bg-[var(--nx-control-selected)]">
+              className="nx-workspace-button !min-h-10 gap-1.5 !px-2 text-xs aria-expanded:border-[var(--nx-control-selected-border)] aria-expanded:bg-[var(--nx-control-selected)]">
               <SlidersHorizontal aria-hidden="true" className="size-4 shrink-0" />
               <span>Filters</span>
               {secondaryFilterLabels.length > 0 && <span className="rounded-full bg-black/5 px-1 tabular-nums dark:bg-white/10">{secondaryFilterLabels.length}</span>}
@@ -1548,7 +1548,7 @@ export function WhatsAppInbox({
             aria-describedby={inboxCounts ? `${countDescriptionId}-unread` : undefined}
             title={inboxCounts ? `${inboxCounts.unread.toLocaleString()} unread WhatsApp chats across statuses` : undefined}
             onClick={() => setUnreadOnly((current) => !current)}
-            className="nx-workspace-button min-h-11 shrink-0 text-xs aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)] aria-pressed:text-[var(--ag-green-strong)]"
+            className="nx-workspace-button min-h-10 shrink-0 text-xs aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)] aria-pressed:text-[var(--ag-green-strong)]"
           >
             Unread
             {inboxCounts && <InboxCount count={inboxCounts.unread} />}
@@ -1592,9 +1592,9 @@ export function WhatsAppInbox({
 
         {(secondaryFilterLabels.length > 0 || autoAssign === true) && (
           <div role="group" aria-label="Active inbox filters" className="flex flex-wrap items-center gap-1.5 px-3 pb-2 text-xs">
-            {secondaryFilterLabels.map(label => <span key={label} className="max-w-full break-words rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-2 py-1 text-[var(--nx-text)]">{label}</span>)}
-            {autoAssign === true && <span className="rounded-md bg-[var(--nx-control-selected)] px-2 py-1 text-[var(--ag-green-strong)]">Auto-assign on</span>}
-            <button type="button" className="nx-workspace-button !min-h-11 !px-2 text-xs" onClick={() => { setShowListFilters(true); listFiltersButton.current?.focus(); }}>Edit filters</button>
+            {secondaryFilterLabels.map(label => <span key={label} className="max-w-full break-words rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-2 py-1 text-[var(--nx-text)]">{label}</span>)}
+            {autoAssign === true && <span className="rounded-xl bg-[var(--nx-control-selected)] px-2 py-1 text-[var(--ag-green-strong)]">Auto-assign on</span>}
+            <button type="button" className="nx-workspace-button !min-h-10 !px-2 text-xs" onClick={() => { setShowListFilters(true); listFiltersButton.current?.focus(); }}>Edit filters</button>
           </div>
         )}
           <section id={listFiltersId} hidden={!showListFilters} aria-label="Filters and tools" className="border-t border-[var(--nx-border)] pt-2" onKeyDown={event => {
@@ -1652,19 +1652,19 @@ export function WhatsAppInbox({
           </div>
         )}
         {whatsAppScope && numberId && (
-          <div className="mx-3 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--nx-surface-raised)] px-2.5 py-2 text-xs text-[var(--nx-muted)]">
+          <div className="mx-3 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--nx-surface-raised)] px-2.5 py-2 text-xs text-[var(--nx-muted)]">
             <span>Chats for this WhatsApp number</span>
             <Link href={platformAppHref("/inbox?channel=ALL")} aria-disabled={scopeChangeBlocked} onClick={event => { if (!mayChangeScope()) event.preventDefault(); }}
-              className="inline-flex min-h-11 items-center font-semibold text-[var(--ag-green-strong)] underline underline-offset-2 aria-disabled:opacity-60">All chats</Link>
+              className="inline-flex min-h-10 items-center font-semibold text-[var(--ag-green-strong)] underline underline-offset-2 aria-disabled:opacity-60">All chats</Link>
           </div>
         )}
 
         <div role="group" aria-label="Activity filters" className="flex shrink-0 flex-wrap items-end gap-1.5 px-3 pb-2">
           {whatsAppScope && callHistoryFilters && <>
-            <button type="button" aria-pressed={callsOnly} title="Chats with saved incoming WhatsApp call history" onClick={() => setCallsOnly(value => !value)} className="nx-workspace-button min-h-11 text-xs aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)]">Calls</button>
-            <button type="button" aria-pressed={missedCallsOnly} title="Chats with an actual missed WhatsApp call" onClick={() => setMissedCallsOnly(value => !value)} className="nx-workspace-button min-h-11 text-xs aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)]">Missed calls</button>
+            <button type="button" aria-pressed={callsOnly} title="Chats with saved incoming WhatsApp call history" onClick={() => setCallsOnly(value => !value)} className="nx-workspace-button min-h-10 text-xs aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)]">Calls</button>
+            <button type="button" aria-pressed={missedCallsOnly} title="Chats with an actual missed WhatsApp call" onClick={() => setMissedCallsOnly(value => !value)} className="nx-workspace-button min-h-10 text-xs aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)]">Missed calls</button>
           </>}
-          {whatsAppScope && <button type="button" aria-pressed={fromAdsOnly} title="Chats with saved Meta ad or post referral information" onClick={() => setFromAdsOnly(value => !value)} className="nx-workspace-button min-h-11 text-xs aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)]">From ads</button>}
+          {whatsAppScope && <button type="button" aria-pressed={fromAdsOnly} title="Chats with saved Meta ad or post referral information" onClick={() => setFromAdsOnly(value => !value)} className="nx-workspace-button min-h-10 text-xs aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)]">From ads</button>}
           <label className="grid min-w-0 flex-1 basis-[12rem] gap-1 text-xs font-semibold text-[var(--nx-muted)]">
             Bot status
             <select value={botStatus} aria-describedby="inbox-bot-active-help" className={`${INBOX_SCOPE_FIELD} !text-xs`} onChange={event => {
@@ -1674,7 +1674,7 @@ export function WhatsAppInbox({
               {BOT_STATUS_FILTERS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
             </select>
           </label>
-          {(search || unreadOnly || callsOnly || missedCallsOnly || fromAdsOnly || botStatus !== "all") && <button type="button" className="nx-workspace-button min-h-11 text-xs" onClick={() => { setSearch(""); setSearchQuery(""); setUnreadOnly(false); setCallsOnly(false); setMissedCallsOnly(false); setFromAdsOnly(false); setBotStatus("all"); listFiltersButton.current?.focus(); }}>Clear search and activity</button>}
+          {(search || unreadOnly || callsOnly || missedCallsOnly || fromAdsOnly || botStatus !== "all") && <button type="button" className="nx-workspace-button min-h-10 text-xs" onClick={() => { setSearch(""); setSearchQuery(""); setUnreadOnly(false); setCallsOnly(false); setMissedCallsOnly(false); setFromAdsOnly(false); setBotStatus("all"); listFiltersButton.current?.focus(); }}>Clear search and activity</button>}
         </div>
         <p id="inbox-bot-active-help" className={botStatus !== "all" ? "shrink-0 px-3 pb-2 text-xs text-[var(--nx-muted)]" : "sr-only"}>{BOT_STATUS_FILTERS.find(item => item.value === botStatus)?.description}</p>
 
@@ -1724,7 +1724,7 @@ export function WhatsAppInbox({
                 <span>Auto-assign {autoAssign ? "on" : "off"}</span>
               </button>
             )}
-            <Link href={platformAppHref(`/canned-replies?${quickRepliesQuery}`)} className="nx-workspace-button min-h-11 w-full text-xs">
+            <Link href={platformAppHref(`/canned-replies?${quickRepliesQuery}`)} className="nx-workspace-button min-h-10 w-full text-xs">
               <ClipboardList aria-hidden="true" className="size-4" />
               Quick replies
             </Link>
@@ -2207,7 +2207,7 @@ export function WhatsAppInbox({
                 </div>
               </div>
               {activeQuickReplyReview && (
-                <section aria-label="Review quick reply" className="mt-2 rounded-lg border border-[#d8dedc] p-3 text-sm dark:border-[#2a3942]">
+                <section aria-label="Review quick reply" className="mt-2 rounded-xl border border-[#d8dedc] p-3 text-sm dark:border-[#2a3942]">
                   <h3 className="font-semibold">Review {activeQuickReplyReview.reply.title}</h3>
                   <ol className="mt-2 max-h-[min(10rem,22dvh)] list-decimal space-y-1 overflow-auto pl-5 text-xs">
                     {activeQuickReplyReview.reply.steps?.map((step, index) => (
@@ -2227,7 +2227,7 @@ export function WhatsAppInbox({
                 </section>
               )}
               {showQuickReplies && (
-                <div id="inbox-quick-replies" className="mt-1 max-h-[min(12rem,30dvh)] overflow-auto rounded-lg border border-[#d8dedc] bg-white p-2 dark:border-[#2a3942] dark:bg-[#233138]">
+                <div id="inbox-quick-replies" className="mt-1 max-h-[min(12rem,30dvh)] overflow-auto rounded-xl border border-[#d8dedc] bg-white p-2 dark:border-[#2a3942] dark:bg-[#233138]">
                   {!shortcutQuery && quickReplies && quickReplies.length > 0 && (
                     <input
                       type="search"
@@ -2264,7 +2264,7 @@ export function WhatsAppInbox({
                                 neighbor?.querySelector("button")?.focus();
                               }
                             }}
-                            className="block w-full rounded-md px-2 py-1 text-left text-xs hover:bg-[#f0f2f5] dark:hover:bg-[#202c33]"
+                            className="block w-full rounded-xl px-2 py-1 text-left text-xs hover:bg-[#f0f2f5] dark:hover:bg-[#202c33]"
                           >
                             <span className="font-medium">{reply.title}</span>
                             <span className="ml-2 text-[#54656f] dark:text-[#b9c3c9]">{reply.shortcut}</span>
@@ -2547,7 +2547,7 @@ export function WhatsAppInbox({
         <>
           <div aria-hidden="true" onClick={closeDetails} className="absolute inset-0 z-20 bg-slate-950/25 xl:hidden" />
           <aside id="inbox-contact-details" aria-label="Contact details" className="absolute inset-y-0 right-0 z-30 flex w-full max-w-[320px] shrink-0 flex-col overflow-y-auto border-l border-[#e3eae6] bg-white shadow-lg dark:border-[#2a3942] dark:bg-[#111b21] xl:static xl:z-auto xl:shadow-none">
-          <div className="flex min-h-12 shrink-0 items-center justify-between border-b border-[#e3eae6] bg-white px-3 py-1.5 dark:border-[#2a3942] dark:bg-[#202c33]">
+          <div className="flex min-h-10 shrink-0 items-center justify-between border-b border-[#e3eae6] bg-white px-3 py-1.5 dark:border-[#2a3942] dark:bg-[#202c33]">
             <span className="text-sm font-semibold">Contact details</span>
             <button
               ref={closeDetailsButtonRef}
@@ -2589,7 +2589,7 @@ export function WhatsAppInbox({
               <button
                 type="button"
                 onClick={() => setShowFollowUp(true)}
-                className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]"
+                className="w-full nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
               >
                 <CalendarClock className="h-3.5 w-3.5" />
                 Schedule follow-up
@@ -2604,7 +2604,7 @@ export function WhatsAppInbox({
                     setFormPickerId(showFormPicker ? null : selectedId);
                   }}
                   disabled={!selectedThread || windowExpired}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] disabled:opacity-50 dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]"
+                  className="w-full nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                 >
                   <ClipboardList className="h-3.5 w-3.5" />
                   Send form
@@ -2640,7 +2640,7 @@ export function WhatsAppInbox({
                 <button type="button" disabled={chatbotUpdateId === thread.id || channelReadOnly}
                   title={thread.pendingSince ? "Back to Open" : "Waiting on the customer. Moves back to Open when they reply."}
                   onClick={() => void togglePending(thread.id, !thread.pendingSince)}
-                  className="rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] disabled:opacity-50 dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]">
+                  className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs">
                   {thread.pendingSince ? "Pending · mark open" : "Mark pending"}
                 </button>
               )}
@@ -2648,7 +2648,7 @@ export function WhatsAppInbox({
                 <button type="button" disabled={chatbotUpdateId === thread.id || channelReadOnly}
                   title="Add this customer to your sales pipeline"
                   onClick={() => void createDealFromChat(thread.id, thread.contact)}
-                  className="rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] disabled:opacity-50 dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]">
+                  className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs">
                   Create deal
                 </button>
               )}
@@ -2737,7 +2737,7 @@ export function WhatsAppInbox({
                   key={key}
                   onClick={() => void runTool(key, path, apply)}
                   disabled={toolBusy !== null}
-                  className="rounded-lg border border-[#e9edef] px-2 py-1.5 text-xs font-medium text-[#111b21] transition hover:bg-[#f0f2f5] disabled:opacity-50 dark:border-[#2a3942] dark:text-[#e9edef] dark:hover:bg-[#202c33]"
+                  className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                 >
                   {toolBusy === key ? (
                     "…"

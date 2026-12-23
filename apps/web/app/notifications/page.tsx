@@ -128,7 +128,7 @@ export default function NotificationsPage() {
             type="button"
             onClick={() => void markAllRead()}
             disabled={busy || unread === 0}
-            className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+            className="nx-workspace-button min-h-10 rounded-xl px-4"
           >
             Mark all read
           </button>

@@ -9,7 +9,7 @@ import { api, ApiClientError } from "../../src/lib/api";
 import { canEditPlatformOperations } from "../../src/lib/platformNavigation";
 
 const route = "/api/v1/admin/chatbot-starters";
-const button = "nx-workspace-button min-h-12 justify-center";
+const button = "nx-workspace-button min-h-10 justify-center";
 const primary = `${button} nx-workspace-button-primary`;
 const field = "nx-workspace-field mt-1 min-h-11 w-full";
 

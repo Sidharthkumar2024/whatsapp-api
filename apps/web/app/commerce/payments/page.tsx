@@ -78,7 +78,7 @@ function PaymentSetup() {
           {numbers && numbers.length > 0 && (
             <label className="min-w-0 text-sm font-semibold">
               WhatsApp number
-              <select value={numberId} className="nx-workspace-field nx-workspace-select min-h-12 mt-1 block w-full max-w-full sm:min-w-60" onChange={(event) => {
+              <select value={numberId} className="nx-workspace-field nx-workspace-select min-h-10 mt-1 block w-full max-w-full sm:min-w-60" onChange={(event) => {
                 setRequest(null);
                 setResult(null);
                 setNumberId(event.target.value);
@@ -88,7 +88,7 @@ function PaymentSetup() {
             </label>
           )}
           {numberId && (
-            <button type="button" disabled={checking} className="nx-workspace-button nx-workspace-button-primary min-h-12" onClick={() => {
+            <button type="button" disabled={checking} className="nx-workspace-button nx-workspace-button-primary min-h-10" onClick={() => {
               setResult(null);
               setRequest({ numberId });
             }}>
@@ -96,7 +96,7 @@ function PaymentSetup() {
               {checking ? "Checking…" : "Check configurations"}
             </button>
           )}
-          <a href="https://business.facebook.com/wa/manage/" target="_blank" rel="noreferrer" className="nx-workspace-button min-h-12">
+          <a href="https://business.facebook.com/wa/manage/" target="_blank" rel="noreferrer" className="nx-workspace-button min-h-10">
             Open WhatsApp Manager
             <ArrowUpRight aria-hidden="true" className="size-4" />
           </a>
@@ -142,9 +142,9 @@ function PaymentSetup() {
                 ))}
               </ul>}
               <div className="mt-auto flex flex-wrap gap-2 pt-5">
-                <a href={dashboard} target="_blank" rel="noreferrer" className="nx-workspace-button min-h-11">Open {label} <ArrowUpRight aria-hidden="true" className="size-4" /></a>
-                <a href={guide} target="_blank" rel="noreferrer" className="nx-workspace-button min-h-11">Setup guide <ArrowUpRight aria-hidden="true" className="size-4" /></a>
-                {id === "razorpay" && <Link href="/razorpay-payment-links" className="nx-workspace-button nx-workspace-button-primary min-h-11">Manage link webhook</Link>}
+                <a href={dashboard} target="_blank" rel="noreferrer" className="nx-workspace-button min-h-10">Open {label} <ArrowUpRight aria-hidden="true" className="size-4" /></a>
+                <a href={guide} target="_blank" rel="noreferrer" className="nx-workspace-button min-h-10">Setup guide <ArrowUpRight aria-hidden="true" className="size-4" /></a>
+                {id === "razorpay" && <Link href="/razorpay-payment-links" className="nx-workspace-button nx-workspace-button-primary min-h-10">Manage link webhook</Link>}
               </div>
             </section>
           );

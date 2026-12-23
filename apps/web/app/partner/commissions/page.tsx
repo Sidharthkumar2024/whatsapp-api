@@ -195,23 +195,23 @@ export default function PartnerCommissionsPage() {
             {(taxProfile?.status ?? "NOT SUBMITTED").toLowerCase()}
           </span>
         </div>
-        {taxProfile?.rejectionReason && <div className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{taxProfile.rejectionReason}</div>}
+        {taxProfile?.rejectionReason && <div className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700">{taxProfile.rejectionReason}</div>}
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <label className="text-xs text-[var(--nx-muted)]">Legal name<input value={taxDraft.legalName} onChange={(event) => setTaxDraft((current) => ({ ...current, legalName: event.target.value }))} className="min-h-12 mt-1 w-full rounded-lg border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]" /></label>
-          <label className="text-xs text-[var(--nx-muted)]">Country<input value={taxDraft.country} maxLength={2} onChange={(event) => setTaxDraft((current) => ({ ...current, country: event.target.value.toUpperCase() }))} className="min-h-12 mt-1 w-full rounded-lg border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]" /></label>
-          <label className="text-xs text-[var(--nx-muted)]">Tax ID<input value={taxDraft.taxId} onChange={(event) => setTaxDraft((current) => ({ ...current, taxId: event.target.value }))} className="min-h-12 mt-1 w-full rounded-lg border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]" /></label>
-          <label className="text-xs text-[var(--nx-muted)]">GSTIN<input value={taxDraft.gstin} onChange={(event) => setTaxDraft((current) => ({ ...current, gstin: event.target.value.toUpperCase() }))} className="min-h-12 mt-1 w-full rounded-lg border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]" /></label>
-          <label className="text-xs text-[var(--nx-muted)]">PAN<input value={taxDraft.pan} onChange={(event) => setTaxDraft((current) => ({ ...current, pan: event.target.value.toUpperCase() }))} className="min-h-12 mt-1 w-full rounded-lg border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]" /></label>
+          <label className="text-xs text-[var(--nx-muted)]">Legal name<input value={taxDraft.legalName} onChange={(event) => setTaxDraft((current) => ({ ...current, legalName: event.target.value }))} className="min-h-10 mt-1 w-full rounded-xl border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]" /></label>
+          <label className="text-xs text-[var(--nx-muted)]">Country<input value={taxDraft.country} maxLength={2} onChange={(event) => setTaxDraft((current) => ({ ...current, country: event.target.value.toUpperCase() }))} className="min-h-10 mt-1 w-full rounded-xl border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]" /></label>
+          <label className="text-xs text-[var(--nx-muted)]">Tax ID<input value={taxDraft.taxId} onChange={(event) => setTaxDraft((current) => ({ ...current, taxId: event.target.value }))} className="min-h-10 mt-1 w-full rounded-xl border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]" /></label>
+          <label className="text-xs text-[var(--nx-muted)]">GSTIN<input value={taxDraft.gstin} onChange={(event) => setTaxDraft((current) => ({ ...current, gstin: event.target.value.toUpperCase() }))} className="min-h-10 mt-1 w-full rounded-xl border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]" /></label>
+          <label className="text-xs text-[var(--nx-muted)]">PAN<input value={taxDraft.pan} onChange={(event) => setTaxDraft((current) => ({ ...current, pan: event.target.value.toUpperCase() }))} className="min-h-10 mt-1 w-full rounded-xl border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)]" /></label>
         </div>
         <div className="mt-3 flex items-center justify-between gap-3">
           <p className="text-xs text-[var(--nx-muted)]">Current withholding: {taxProfile?.withholdingRate ?? 0}%</p>
-          <button type="button" onClick={() => void saveTaxProfile()} disabled={busy} className="min-h-12 rounded-lg bg-[#0b8560] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0b7454] disabled:opacity-50">{busy ? "Saving…" : "Submit for verification"}</button>
+          <button type="button" onClick={() => void saveTaxProfile()} disabled={busy} className="nx-workspace-button nx-workspace-button-primary min-h-8 rounded-xl px-3 text-xs">{busy ? "Saving…" : "Submit for verification"}</button>
         </div>
       </section>
 
       {data && (
         <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm">
+          <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm">
             <p className="text-xs font-medium uppercase tracking-wide text-[var(--nx-muted)]">
               Awaiting payout
             </p>
@@ -220,12 +220,12 @@ export default function PartnerCommissionsPage() {
             </p>
             <p className="text-xs text-[var(--nx-muted)]">{data.summary.accruedCount} accrual(s)</p>
           </div>
-          <div className="rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm">
+          <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm">
             <p className="text-xs font-medium uppercase tracking-wide text-[var(--nx-muted)]">Reserved in settlement</p>
             <p className="mt-1 text-2xl font-semibold text-indigo-600">{money(data.summary.reservedAmount, data.summary.currency)}</p>
             <p className="text-xs text-[var(--nx-muted)]">{data.summary.reservedCount} reserved accrual(s)</p>
           </div>
-          <div className="rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm">
+          <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm">
             <p className="text-xs font-medium uppercase tracking-wide text-[var(--nx-muted)]">
               Paid out
             </p>
@@ -234,7 +234,7 @@ export default function PartnerCommissionsPage() {
             </p>
             <p className="text-xs text-[var(--nx-muted)]">{data.summary.paidCount} accrual(s)</p>
           </div>
-          <div className="rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm">
+          <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm">
             <p className="text-xs font-medium uppercase tracking-wide text-[var(--nx-muted)]">
               Commission rate
             </p>
@@ -334,7 +334,7 @@ export default function PartnerCommissionsPage() {
                 <p className="mt-1 text-xs text-[var(--nx-muted)]">Gross {money(settlement.grossAmount, settlement.currency)} · Tax {money(settlement.taxWithheldAmount, settlement.currency)} · {settlement.commissionCount} commission rows · {new Date(settlement.periodStart).toLocaleDateString()}–{new Date(settlement.periodEnd).toLocaleDateString()}</p>
                 {settlement.payoutRef && <p className="mt-1 text-xs text-[var(--nx-muted)]">Payout reference {settlement.payoutRef}{settlement.discrepancyAmount ? ` · Difference ${money(settlement.discrepancyAmount, settlement.currency)}` : ""}</p>}
               </div>
-              <button type="button" onClick={() => void downloadTaxDocument(settlement)} className="rounded-lg border border-[var(--nx-border)] px-3 py-2 text-xs font-medium hover:bg-[var(--nx-surface-raised)]">Download tax document</button>
+              <button type="button" onClick={() => void downloadTaxDocument(settlement)} className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs">Download tax document</button>
             </article>
           ))}
         </div>

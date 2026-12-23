@@ -118,7 +118,7 @@ export function FlowChannelBindings({ flowId, published, active, embedded = fals
             <label className="text-xs text-[var(--nx-muted)]">Priority for {labels[row.channel]}
               <input aria-label={`Priority for ${labels[row.channel]} — ${row.label}`} type="number" min={0} max={1000} step={1} disabled={!checked} value={binding && !Number.isFinite(binding.priority) ? "" : binding?.priority ?? 100}
                 onChange={event => { const priority = event.target.value === "" ? Number.NaN : Number(event.target.value); setNotice(null); setBindings(previous => previous.map(item => rowKey(item) === rowKey(row) ? { ...item, priority } : item)); }}
-                className="mt-1 block w-24 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] p-2 text-sm text-[var(--nx-text)]" />
+                className="mt-1 block w-24 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] p-2 text-sm text-[var(--nx-text)]" />
             </label>
           </div>;
         })}
@@ -127,10 +127,10 @@ export function FlowChannelBindings({ flowId, published, active, embedded = fals
         {invalidPriority && <p role="alert" className="nx-status-danger text-sm">Use a whole-number priority from 0 to 1000.</p>}
       </fieldset>}
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        <button type="button" onClick={() => void save()} disabled={loading || saving || !dirty || invalidPriority} className="nx-workspace-button nx-workspace-button-primary min-h-11">{saving ? "Saving…" : "Save reply channels"}</button>
-        <button type="button" disabled={loading || saving || dirty} onClick={() => void load()} className="nx-workspace-button min-h-11">Refresh channels</button>
-        {dirty && <button type="button" disabled={saving} onClick={() => { if (saved) apply(saved); setError(null); setNotice(null); }} className="nx-workspace-button min-h-11">Discard channel changes</button>}
-        <Link href="/channels" className="nx-workspace-button min-h-11">Connected channels</Link>
+        <button type="button" onClick={() => void save()} disabled={loading || saving || !dirty || invalidPriority} className="nx-workspace-button nx-workspace-button-primary min-h-10">{saving ? "Saving…" : "Save reply channels"}</button>
+        <button type="button" disabled={loading || saving || dirty} onClick={() => void load()} className="nx-workspace-button min-h-10">Refresh channels</button>
+        {dirty && <button type="button" disabled={saving} onClick={() => { if (saved) apply(saved); setError(null); setNotice(null); }} className="nx-workspace-button min-h-10">Discard channel changes</button>}
+        <Link href="/channels" className="nx-workspace-button min-h-10">Connected channels</Link>
         {dirty && <span className="text-xs text-[var(--nx-muted)]">Unsaved channel changes</span>}
       </div>
       {capabilities.length > 0 && <details className="mt-3 text-xs text-[var(--nx-muted)]"><summary className="cursor-pointer">Supported native content</summary>

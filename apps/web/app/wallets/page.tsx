@@ -1440,7 +1440,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                             disabled={
                               applyingCoupon || recharging || !couponCode.trim()
                             }
-                            className="h-11 rounded-xl border border-[#6d62e4] bg-[#f4f2ff] px-4 text-sm font-bold text-[#5147c2] hover:brightness-95 disabled:opacity-50"
+                            className="nx-workspace-button min-h-10 rounded-xl px-4"
                           >
                             {applyingCoupon ? "Checking…" : "Apply"}
                           </button>
@@ -1735,7 +1735,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                           type="button"
                           onClick={() => void startSavePaymentMethod()}
                           disabled={savingPaymentMethod}
-                          className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                          className="nx-workspace-button min-h-8 rounded-xl px-3 text-xs"
                         >
                           {savingPaymentMethod
                             ? "Starting…"
@@ -1751,7 +1751,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                           type="button"
                           onClick={() => void confirmStripePaymentMethod()}
                           disabled={savingPaymentMethod}
-                          className="mt-3 rounded-md bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+                          className="mt-3 nx-workspace-button nx-workspace-button-primary min-h-8 rounded-xl px-3 text-xs"
                         >
                           {savingPaymentMethod ? "Confirming…" : "Confirm card"}
                         </button>
@@ -1761,7 +1761,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                       <button
                         type="submit"
                         disabled={savingAutoRecharge}
-                        className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+                        className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
                       >
                         {savingAutoRecharge
                           ? "Saving…"
@@ -1776,7 +1776,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                 <section className="grid gap-6 lg:grid-cols-3">
                   {canAdjustBalances && <form
                     onSubmit={adjust}
-                    className="rounded-lg border border-slate-200 bg-white p-5"
+                    className="rounded-xl border border-slate-200 bg-white p-5"
                   >
                     <h2 className="text-sm font-semibold">Manual adjustment</h2>
                     <p className="mt-1 text-xs text-slate-500">
@@ -1787,7 +1787,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                       onChange={(event) =>
                         setDirection(event.target.value as "CREDIT" | "DEBIT")
                       }
-                      className="mt-4 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                      className="mt-4 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                     >
                       <option value="CREDIT">Credit</option>
                       <option value="DEBIT">Debit</option>
@@ -1797,21 +1797,21 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                       onChange={(event) => setAmountCredits(event.target.value)}
                       type="number"
                       min={1}
-                      className="mt-3 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                      className="mt-3 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                     />
                     <textarea
                       value={reason}
                       onChange={(event) => setReason(event.target.value)}
-                      className="mt-3 h-20 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                      className="mt-3 h-20 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                     />
-                    <button className="mt-3 w-full rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white">
+                    <button className="mt-3 w-full nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">
                       Record adjustment
                     </button>
                   </form>}
 
                   <form
                     onSubmit={saveSettings}
-                    className="rounded-lg border border-slate-200 bg-white p-5"
+                    className="rounded-xl border border-slate-200 bg-white p-5"
                   >
                     <h2 className="text-sm font-semibold">Settings</h2>
                     {!canAdjustBalances && <p className="mt-2 text-xs text-[var(--nx-muted)]">Wallet status, billing mode and credit limit are managed by platform Finance. You can update the low-balance alert.</p>}
@@ -1824,7 +1824,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                       onChange={(event) =>
                         setStatus(event.target.value as "ACTIVE" | "SUSPENDED")
                       }
-                      className="mt-4 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                      className="mt-4 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                     >
                       <option value="ACTIVE">Active</option>
                       <option value="SUSPENDED">Suspended</option>
@@ -1837,7 +1837,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                           event.target.value as "PREPAID" | "POSTPAID",
                         )
                       }
-                      className="mt-3 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                      className="mt-3 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                     >
                       <option value="PREPAID">Prepaid</option>
                       <option value="POSTPAID">Postpaid</option>
@@ -1848,7 +1848,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                       onChange={(event) => setCreditLimit(event.target.value)}
                       type="number"
                       min={0}
-                      className="mt-3 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                      className="mt-3 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                       placeholder="Credit limit"
                     />
                     <input
@@ -1858,17 +1858,17 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                       }
                       type="number"
                       min={0}
-                      className="mt-3 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                      className="mt-3 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                       placeholder="Low balance alert"
                     />
-                    <button className="mt-3 w-full rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white">
+                    <button className="mt-3 w-full nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">
                       Save settings
                     </button>
                   </form>
 
                   <form
                     onSubmit={saveAutoRecharge}
-                    className="rounded-lg border border-slate-200 bg-white p-5"
+                    className="rounded-xl border border-slate-200 bg-white p-5"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
@@ -1904,7 +1904,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                         type="number"
                         min={0}
                         disabled={!canManage}
-                        className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                        className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                         placeholder="e.g. 5000"
                       />
                     </label>
@@ -1919,7 +1919,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                           )
                         }
                         disabled={!canManage}
-                        className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                        className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                       >
                         <option value="">— select —</option>
                         <option value="razorpay">Razorpay</option>
@@ -1936,7 +1936,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                         }
                         type="text"
                         disabled={!canManage}
-                        className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm font-mono text-xs"
+                        className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono text-xs"
                         placeholder="e.g. pm_xxx (Stripe) / token_xxx (Razorpay)"
                       />
                     </label>
@@ -1951,7 +1951,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
 
                     <button
                       disabled={!canManage || savingAutoRecharge}
-                      className="mt-3 w-full rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                      className="mt-3 w-full nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
                     >
                       {savingAutoRecharge ? "Saving..." : "Save auto-recharge"}
                     </button>
@@ -1959,7 +1959,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
 
                   <form
                     onSubmit={transfer}
-                    className="rounded-lg border border-slate-200 bg-white p-5"
+                    className="rounded-xl border border-slate-200 bg-white p-5"
                   >
                     <h2 className="text-sm font-semibold">Transfer credits</h2>
                     <p className="mt-1 text-xs text-slate-500">
@@ -1969,7 +1969,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                       value={toTenantId}
                       onChange={(event) => setToTenantId(event.target.value)}
                       required
-                      className="mt-4 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                      className="mt-4 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                     >
                       <option value="">Send to...</option>
                       {rows
@@ -1987,23 +1987,23 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                       }
                       type="number"
                       min={1}
-                      className="mt-3 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                      className="mt-3 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                     />
                     <textarea
                       value={transferReason}
                       onChange={(event) =>
                         setTransferReason(event.target.value)
                       }
-                      className="mt-3 h-20 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                      className="mt-3 h-20 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                     />
-                    <button disabled={!canTransferCredits} className="mt-3 w-full rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white">
+                    <button disabled={!canTransferCredits} className="mt-3 w-full nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">
                       {canTransferCredits ? "Transfer" : "Managed by platform Finance"}
                     </button>
                   </form>
                 </section>
               )}
 
-              <section className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+              <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
                 <div className="border-b border-slate-200 px-4 py-3 text-sm font-semibold">
                   {walletLabel(selectedWalletType)} ledger
                 </div>

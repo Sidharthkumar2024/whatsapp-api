@@ -153,14 +153,14 @@ function AgentLeadsWorkspace({ user, signOut }: { user: NonNullable<ReturnType<t
           <h1 className="mt-1 text-2xl font-semibold text-slate-950">My leads</h1>
           <p className="mt-1 text-sm text-slate-500">Only leads assigned to you are visible here.</p>
         </div>
-        <div className="flex flex-wrap items-end gap-2"><button type="button" disabled={readState === "loading" || busyId !== null} onClick={() => setRevision(value => value + 1)} className="nx-workspace-button min-h-11">{readState === "loading" ? "Refreshing…" : "Refresh leads"}</button><label className="relative block flex-1 sm:w-72">
+        <div className="flex flex-wrap items-end gap-2"><button type="button" disabled={readState === "loading" || busyId !== null} onClick={() => setRevision(value => value + 1)} className="nx-workspace-button min-h-10">{readState === "loading" ? "Refreshing…" : "Refresh leads"}</button><label className="relative block flex-1 sm:w-72">
           <span className="sr-only">Search leads</span>
           <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" aria-hidden="true" />
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Search leads…"
-            className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100"
+            className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100"
           />
         </label></div>
       </header>
@@ -173,7 +173,7 @@ function AgentLeadsWorkspace({ user, signOut }: { user: NonNullable<ReturnType<t
 
       {error && (
         <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-[var(--nx-danger-border)] bg-[var(--nx-danger-surface)] p-4 text-sm text-[var(--nx-danger-text)]">
-          <p>{error}</p>{readState === "error" && <button type="button" onClick={() => setRevision(value => value + 1)} className="nx-workspace-button min-h-11">Retry leads</button>}
+          <p>{error}</p>{readState === "error" && <button type="button" onClick={() => setRevision(value => value + 1)} className="nx-workspace-button min-h-10">Retry leads</button>}
         </div>
       )}
 

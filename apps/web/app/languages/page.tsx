@@ -374,14 +374,14 @@ function LanguagesWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
           <button
             onClick={() => void seedLaunchLanguages()}
             disabled={!canManage || !languagesLoaded || saving}
-            className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+            className="text-emerald-800 nx-workspace-button min-h-10 rounded-xl px-4"
           >
             Seed launch set
           </button>
           <button
             onClick={() => void loadLanguages()}
             disabled={busy}
-            className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
           >
             {busy ? "Refreshing…" : "Refresh"}
           </button>
@@ -470,7 +470,7 @@ function LanguagesWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
                     <td className="px-4 py-3 text-right">
                       <button
                         onClick={() => editLanguage(language)}
-                        className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        className="nx-workspace-button min-h-8 rounded-xl px-3 text-xs"
                       >
                         Edit
                       </button>
@@ -490,7 +490,7 @@ function LanguagesWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
         </section>
 
         <aside className="space-y-6">
-          <section className="rounded-lg border border-slate-200 bg-white p-5">
+          <section className="rounded-xl border border-slate-200 bg-white p-5">
             <h2 className="text-sm font-semibold text-slate-950">Add or edit language</h2>
             <div className="mt-4 grid grid-cols-1 gap-3">
               <Input disabled={saving || !canManage || !languagesLoaded} label="Code" value={languageForm.code} onChange={(value) => setLanguageForm((form) => ({ ...form, code: value.toLowerCase() }))} placeholder="en" maxLength={16} />
@@ -503,7 +503,7 @@ function LanguagesWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
                     value={languageForm.direction}
                     disabled={saving || !canManage || !languagesLoaded}
                     onChange={(event) => setLanguageForm((form) => ({ ...form, direction: event.target.value as Direction }))}
-                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm"
                   >
                     <option value="LTR">LTR</option>
                     <option value="RTL">RTL</option>
@@ -532,14 +532,14 @@ function LanguagesWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
               <button
                 onClick={() => void saveLanguage()}
                 disabled={!canManage || !languagesLoaded || saving}
-                className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+                className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
               >
                 {saving ? "Saving…" : "Save language"}
               </button>
             </div>
           </section>
 
-          <section className="rounded-lg border border-slate-200 bg-white p-5">
+          <section className="rounded-xl border border-slate-200 bg-white p-5">
             <h2 className="text-sm font-semibold text-slate-950">Customer defaults</h2>
             <div className="mt-4 space-y-3">
               <Input disabled={saving || !canManage || !languagesLoaded} label="Customer tenant ID" value={tenantForm.tenantId} onChange={(value) => setTenantForm((form) => ({ ...form, tenantId: value }))} placeholder="tenant cuid" />
@@ -574,7 +574,7 @@ function LanguagesWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
               <button
                 onClick={() => void saveCustomerDefaults()}
                 disabled={!canManage || !languagesLoaded || saving || !tenantForm.tenantId.trim()}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                className="w-full nx-workspace-button min-h-10 rounded-xl px-4"
               >
                 Save customer defaults
               </button>
@@ -584,7 +584,7 @@ function LanguagesWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
       </div>
 
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <section className="rounded-lg border border-slate-200 bg-white p-5">
+        <section className="rounded-xl border border-slate-200 bg-white p-5">
           <h2 className="text-sm font-semibold text-slate-950">Partner language policy</h2>
           <div className="mt-4 space-y-3">
             <Input disabled={saving || !canManage || !languagesLoaded} label="Partner tenant ID" value={partnerForm.partnerTenantId} onChange={(value) => setPartnerForm((form) => ({ ...form, partnerTenantId: value }))} placeholder="white-label tenant cuid" />
@@ -608,14 +608,14 @@ function LanguagesWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
             <button
               onClick={() => void savePartnerDefaults()}
               disabled={!canManage || !languagesLoaded || saving || !partnerForm.partnerTenantId.trim()}
-              className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+              className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
             >
               Save partner policy
             </button>
           </div>
         </section>
 
-        <section className="rounded-lg border border-slate-200 bg-white p-5">
+        <section className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 className="text-sm font-semibold text-slate-950">Translation jobs</h2>
@@ -634,7 +634,7 @@ function LanguagesWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
               <select
                 value={jobForm.sourceType}
                 onChange={(event) => setJobForm((form) => ({ ...form, sourceType: event.target.value as SourceType }))}
-                className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm"
               >
                 {SOURCE_TYPES.map((type) => (
                   <option key={type} value={type}>
@@ -664,12 +664,12 @@ function LanguagesWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
           <button
             onClick={() => void createJob()}
             disabled={!canManage || !languagesLoaded || saving || !jobForm.tenantId.trim() || !jobForm.sourceId.trim()}
-            className="mt-4 rounded-md bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+            className="mt-4 nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
           >
             Queue translation job
           </button>
 
-          <div className="mt-5 overflow-hidden rounded-md border border-slate-200">
+          <div className="mt-5 overflow-hidden rounded-xl border border-slate-200">
             <table className="w-full text-sm">
               <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
                 <tr>
@@ -725,7 +725,7 @@ function MetricCard({
   helper: string;
 }) {
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-4">
+    <div className="rounded-xl border border-slate-200 bg-white p-4">
       <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</p>
       <p className="mt-2 text-2xl font-semibold text-slate-950">{value}</p>
       <p className="mt-1 text-xs text-slate-500">{helper}</p>

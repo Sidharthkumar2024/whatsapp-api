@@ -75,8 +75,8 @@ export function MetaTargetingPicker({
     }
   }
 
-  const field = "nx-workspace-field min-h-11 w-full";
-  const button = "nx-workspace-button min-h-11 px-3";
+  const field = "nx-workspace-field min-h-10 w-full";
+  const button = "nx-workspace-button min-h-10 px-3";
   return <section className="space-y-3 rounded-xl border border-[var(--nx-border)] p-4" aria-label="Meta targeting search">
     <h3 className="font-semibold">Find targeting options on Meta</h3>
     <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] sm:items-end">

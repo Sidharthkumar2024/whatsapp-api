@@ -9,7 +9,7 @@ type Offer = { offerId: string; outcome: "PENDING" | "CONFIRMED" | "REJECTED" | 
 type Readiness = { canManage: boolean; stores: Array<{ id: string; name: string }>; integrationId: string | null; authorized: boolean; shopDomain?: string; shopCurrency?: string; offers: Offer[]; reason: string | null };
 type Input = { requestId: string; integrationId: string; code: string; discountType: Offer["discountType"]; discountValue: number; usageLimit: number; endsAt: string };
 type Preview = Input & { currency: string; domain: string; confirmationToken: string };
-const button = "nx-workspace-button inline-flex min-h-11 items-center justify-center rounded-lg border px-3 py-2 text-sm disabled:opacity-60";
+const button = "nx-workspace-button inline-flex min-h-10 items-center justify-center rounded-xl border px-3 py-2 text-sm disabled:opacity-60";
 const field = "nx-workspace-field mt-1 block min-h-11 min-w-0 w-full rounded-lg px-3 py-2 text-sm";
 const saving = (offer: Pick<Offer, "discountType" | "discountValue" | "currency">) => offer.discountType === "PERCENTAGE" ? `${offer.discountValue}%` : new Intl.NumberFormat("en", { style: "currency", currency: offer.currency }).format(offer.discountValue / 100);
 const details = (offer: Pick<Offer, "discountType" | "discountValue" | "currency" | "code" | "endsAt" | "usageLimit" | "domain">) => `${saving(offer)} off all products with code ${offer.code}.\nShop: https://${offer.domain}/discount/${encodeURIComponent(offer.code)}\nValid until ${new Date(offer.endsAt).toISOString()}. One use per customer; ${offer.usageLimit} uses in total. Store terms apply.`;

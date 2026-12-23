@@ -103,8 +103,8 @@ export default function PartnerRetailPricingPage() {
           <p className="mt-1 max-w-3xl text-sm text-[var(--nx-muted)]">{reseller ? "Offer Nexadly plans at the published customer prices. Your annual wholesale cost comes from your assigned reseller tier." : "Review platform plans, your wholesale costs and your published white-label customer prices. Your partner plan stays separate."}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link href="/partner/plan" className="nx-workspace-button min-h-12 px-4">Partner plan</Link>
-          {canManage && <button type="button" disabled={fetching || saving !== null} onClick={() => void load()} className="nx-workspace-button min-h-12 px-4"><RefreshCw className={`h-4 w-4 ${fetching ? "animate-spin" : ""}`} />Refresh</button>}
+          <Link href="/partner/plan" className="nx-workspace-button min-h-10 px-4">Partner plan</Link>
+          {canManage && <button type="button" disabled={fetching || saving !== null} onClick={() => void load()} className="nx-workspace-button min-h-10 px-4"><RefreshCw className={`h-4 w-4 ${fetching ? "animate-spin" : ""}`} />Refresh</button>}
         </div>
       </div>
 
@@ -126,7 +126,7 @@ export default function PartnerRetailPricingPage() {
             if (reseller) {
               const wholesale = catalog.wholesale?.[plan.wholesaleLevel];
               const annualPrice = cycleLabel(plan.billingCycle) === "month" ? plan.priceInPaisa * 12 : cycleLabel(plan.billingCycle) === "year" ? plan.priceInPaisa : null;
-              return <article key={plan.id} className="nx-surface space-y-4 p-5 sm:p-6"><h2 className="text-lg font-semibold text-[var(--nx-text)]">{plan.displayName}</h2><p className="text-xl font-semibold text-[var(--nx-text)]">{["ENTERPRISE", "CUSTOM"].includes(plan.name) ? "Request a quote" : plan.priceInPaisa === 0 ? "Free" : `${money(plan.priceInPaisa)} / ${cycleLabel(plan.billingCycle)}`}</p><p className="text-sm text-[var(--nx-muted)]">{plan.description}</p><ul className="space-y-2 text-sm text-[var(--nx-muted)]">{plan.features.map(feature => <li key={feature}>{feature}</li>)}</ul>{annualPrice !== null && annualPrice > 0 && wholesale && <p className="text-sm text-[var(--nx-muted)]">Yearly listed price minus wholesale: {money(annualPrice - wholesale.chargedPaise)}. Taxes, provider fees and your operating costs are separate.</p>}<Link href="/partner/customers" className="nx-workspace-button min-h-12 px-4">Manage customer accounts</Link></article>;
+              return <article key={plan.id} className="nx-surface space-y-4 p-5 sm:p-6"><h2 className="text-lg font-semibold text-[var(--nx-text)]">{plan.displayName}</h2><p className="text-xl font-semibold text-[var(--nx-text)]">{["ENTERPRISE", "CUSTOM"].includes(plan.name) ? "Request a quote" : plan.priceInPaisa === 0 ? "Free" : `${money(plan.priceInPaisa)} / ${cycleLabel(plan.billingCycle)}`}</p><p className="text-sm text-[var(--nx-muted)]">{plan.description}</p><ul className="space-y-2 text-sm text-[var(--nx-muted)]">{plan.features.map(feature => <li key={feature}>{feature}</li>)}</ul>{annualPrice !== null && annualPrice > 0 && wholesale && <p className="text-sm text-[var(--nx-muted)]">Yearly listed price minus wholesale: {money(annualPrice - wholesale.chargedPaise)}. Taxes, provider fees and your operating costs are separate.</p>}<Link href="/partner/customers" className="nx-workspace-button min-h-10 px-4">Manage customer accounts</Link></article>;
             }
             if (!whiteLabel) return null;
             return <form key={plan.id} onSubmit={(event) => { event.preventDefault(); void save(plan); }} className="nx-surface min-w-0 space-y-5 p-5 sm:p-6">
@@ -139,12 +139,12 @@ export default function PartnerRetailPricingPage() {
               <label className="block text-sm font-medium text-[var(--nx-text)]">Customer-facing name for {name}<input maxLength={80} autoComplete="off" placeholder={plan.displayName} value={draft.displayName} disabled={saving !== null || fetching} onChange={event => setDrafts(current => ({ ...current, [plan.id]: { ...draft, displayName: event.target.value } }))} className="nx-workspace-field mt-2 min-h-12 w-full" /></label>
               <label className="block text-sm font-medium text-[var(--nx-text)]">
                 Retail price for {name}
-                <div className="mt-2 flex items-center gap-3"><span aria-hidden="true" className="text-lg text-[var(--nx-muted)]">₹</span><input aria-label={`Retail price for ${name}`} inputMode="decimal" autoComplete="off" value={draft.price} disabled={saving !== null || fetching} onChange={(event) => setDrafts((current) => ({ ...current, [plan.id]: { ...draft, price: event.target.value } }))} className="nx-workspace-field min-h-12 w-full" required /></div>
+                <div className="mt-2 flex items-center gap-3"><span aria-hidden="true" className="text-lg text-[var(--nx-muted)]">₹</span><input aria-label={`Retail price for ${name}`} inputMode="decimal" autoComplete="off" value={draft.price} disabled={saving !== null || fetching} onChange={(event) => setDrafts((current) => ({ ...current, [plan.id]: { ...draft, price: event.target.value } }))} className="nx-workspace-field min-h-10 w-full" required /></div>
               </label>
-              <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-[var(--nx-text)]"><input type="checkbox" checked={draft.isActive} disabled={saving !== null || fetching} onChange={(event) => setDrafts((current) => ({ ...current, [plan.id]: { ...draft, isActive: event.target.checked } }))} className="h-5 w-5 accent-[var(--nx-live)]" />Publish {name}</label>
+              <label className="flex min-h-10 cursor-pointer items-center gap-3 text-sm text-[var(--nx-text)]"><input type="checkbox" checked={draft.isActive} disabled={saving !== null || fetching} onChange={(event) => setDrafts((current) => ({ ...current, [plan.id]: { ...draft, isActive: event.target.checked } }))} className="h-5 w-5 accent-[var(--nx-live)]" />Publish {name}</label>
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--nx-border)] pt-4">
                 <p className="text-xs text-[var(--nx-muted)]">{plan.features.slice(0, 2).join(" · ")}</p>
-                <button type="submit" disabled={saving !== null || fetching} className="nx-workspace-button nx-workspace-button-primary min-h-12 px-4"><Save className="h-4 w-4" />{saving === plan.id ? "Saving…" : `Save ${plan.displayName} price`}</button>
+                <button type="submit" disabled={saving !== null || fetching} className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4"><Save className="h-4 w-4" />{saving === plan.id ? "Saving…" : `Save ${plan.displayName} price`}</button>
               </div>
             </form>;
           })}

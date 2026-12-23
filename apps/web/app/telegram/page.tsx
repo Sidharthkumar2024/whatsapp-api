@@ -12,7 +12,7 @@ import { ApiClientError } from "../../src/lib/api";
 import { telegramRequest, telegramError, telegramLocalDay, telegramLocalTime, telegramHistoryQuery, telegramSchedule, telegramStatus,
   type TelegramCapabilities, type TelegramConnections, type TelegramConnection, type TelegramDestination, type TelegramOutbound } from "../../src/lib/telegram";
 
-const button = "nx-workspace-button min-h-11 px-4 py-2 text-sm";
+const button = "nx-workspace-button min-h-10 px-4 py-2 text-sm";
 const primary = `${button} nx-workspace-button-primary`;
 const field = "mt-1 min-h-11 w-full rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] px-3 py-2 text-sm text-[var(--nx-text)] disabled:opacity-60";
 const danger = "nx-status-danger rounded-xl border p-4 text-sm";

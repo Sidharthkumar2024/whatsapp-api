@@ -10,6 +10,13 @@ const mocks = vi.hoisted(() => ({
   maybeRunDefaultAgentReply: vi.fn(),
   maybeSendWelcome: vi.fn(),
   maybeSendAway: vi.fn(),
+  findBotByIntent: vi.fn(),
+  maybeSendChatbotFallback: vi.fn(),
+}));
+
+vi.mock("../chatbotFallback.service", () => ({
+  findBotByIntent: mocks.findBotByIntent,
+  maybeSendChatbotFallback: mocks.maybeSendChatbotFallback,
 }));
 
 vi.mock("@nexaflow/db", () => ({
@@ -45,6 +52,8 @@ beforeEach(() => {
   mocks.pausedChat.mockReset().mockResolvedValue(null);
   mocks.maybeSendWelcome.mockReset().mockResolvedValue(false);
   mocks.maybeSendAway.mockReset().mockResolvedValue(false);
+  mocks.findBotByIntent.mockReset().mockResolvedValue(null);
+  mocks.maybeSendChatbotFallback.mockReset().mockResolvedValue(false);
 });
 
 describe("tagsAdded", () => {
@@ -337,5 +346,30 @@ describe("dispatchInboundMessageFlows", () => {
       conversationId: "conv-1",
       text: "anything",
     });
+  });
+
+  it("starts the bot whose topic fits before any catch-all bot", async () => {
+    mocks.findBotByIntent.mockResolvedValue("intent-flow");
+    const { dispatchInboundMessageFlows } = await import("./flowTrigger.service");
+    await dispatchInboundMessageFlows({ tenantId: "t1", contactId: "c1", conversationId: "conv-1", text: "how much is it" });
+    expect(mocks.startFlowRun).toHaveBeenCalledTimes(1);
+    expect(mocks.startFlowRun).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "t1", flowId: "intent-flow" }));
+    expect(mocks.maybeRunDefaultAgentReply).not.toHaveBeenCalled();
+  });
+
+  it("sends the chatbot fallback only when no bot, agent or away message answered", async () => {
+    mocks.findMany.mockResolvedValue([]);
+    const { dispatchInboundMessageFlows } = await import("./flowTrigger.service");
+    const message = { tenantId: "t1", contactId: "c1", conversationId: "conv-1", text: "hmm" };
+    await dispatchInboundMessageFlows(message);
+    expect(mocks.maybeSendChatbotFallback).toHaveBeenCalledWith({ tenantId: "t1", contactId: "c1", conversationId: "conv-1" });
+
+    mocks.maybeSendChatbotFallback.mockClear();
+    mocks.maybeSendAway.mockResolvedValue(true);
+    await dispatchInboundMessageFlows(message);
+    mocks.maybeSendAway.mockResolvedValue(false);
+    mocks.maybeRunDefaultAgentReply.mockResolvedValue({ fired: false, reason: "skipped_paused" });
+    await dispatchInboundMessageFlows(message);
+    expect(mocks.maybeSendChatbotFallback).not.toHaveBeenCalled();
   });
 });

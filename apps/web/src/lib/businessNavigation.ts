@@ -102,6 +102,7 @@ export const BUSINESS_NAV_GROUPS = [
       { href: "/dashboard/billing", label: "Billing" },
       { href: "/refer", label: "Refer & earn" },
       { href: "/developer", label: "Developer" },
+      { href: "/ai-apps", label: "AI apps" },
       { href: "/webhooks", label: "Webhooks" },
       { href: "/dashboard/settings", label: "Account profile" },
       { href: "/settings/whatsapp-notifications", label: "WhatsApp notifications" },

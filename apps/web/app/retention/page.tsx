@@ -256,7 +256,7 @@ export default function RetentionPage() {
           <select
             value={tier}
             onChange={(e) => setTier(e.target.value as RetentionTier | "ALL")}
-            className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-emerald-500"
+            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-emerald-500"
           >
             <option value="ALL">All tiers</option>
             {TIERS.map((t) => (
@@ -269,7 +269,7 @@ export default function RetentionPage() {
             type="button"
             onClick={() => void load(true)}
             disabled={refreshing}
-            className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
           >
             {refreshing ? "Refreshing..." : "Refresh scores"}
           </button>
@@ -277,7 +277,7 @@ export default function RetentionPage() {
       </div>
 
       {err && (
-        <div className="mb-6 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+        <div className="mb-6 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
           {err}
         </div>
       )}
@@ -293,7 +293,7 @@ export default function RetentionPage() {
         ))}
       </div>
 
-      <section className="mb-6 rounded-lg border border-slate-200 bg-white p-5">
+      <section className="mb-6 rounded-xl border border-slate-200 bg-white p-5">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div>
             <h2 className="text-base font-semibold text-slate-950">
@@ -310,7 +310,7 @@ export default function RetentionPage() {
       </section>
 
       {config && (
-        <section className="mb-6 rounded-lg border border-indigo-200 bg-indigo-50/40 p-5">
+        <section className="mb-6 rounded-xl border border-indigo-200 bg-indigo-50/40 p-5">
           <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
             <div className="max-w-2xl">
               <h2 className="text-base font-semibold text-slate-950">
@@ -331,7 +331,7 @@ export default function RetentionPage() {
                 type="button"
                 onClick={() => void runAutopilot(true)}
                 disabled={running || savingConfig}
-                className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                className="nx-workspace-button min-h-10 rounded-xl px-4"
               >
                 Preview candidates
               </button>
@@ -344,7 +344,7 @@ export default function RetentionPage() {
                   config.mode !== "AUTOPILOT" ||
                   !config.winbackSequenceId
                 }
-                className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
                 title={
                   config.mode !== "AUTOPILOT"
                     ? "Switch to Autopilot mode to enroll"
@@ -365,7 +365,7 @@ export default function RetentionPage() {
                 value={config.mode}
                 onChange={(e) => void saveConfig({ mode: e.target.value as RetentionMode })}
                 disabled={savingConfig}
-                className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-indigo-500"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-indigo-500"
               >
                 <option value="MANUAL">Manual</option>
                 <option value="ASSISTED">Assisted</option>
@@ -382,7 +382,7 @@ export default function RetentionPage() {
                   void saveConfig({ winbackSequenceId: e.target.value || null })
                 }
                 disabled={savingConfig}
-                className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-indigo-500"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-indigo-500"
               >
                 <option value="">— none —</option>
                 {activeSequences.map((s) => (
@@ -417,13 +417,13 @@ export default function RetentionPage() {
                   })
                 }
                 disabled={savingConfig}
-                className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-indigo-500"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-indigo-500"
               />
             </label>
           </div>
 
           {runResult && (
-            <div className="mt-4 rounded-md border border-indigo-200 bg-white px-4 py-3 text-sm text-slate-700">
+            <div className="mt-4 rounded-xl border border-indigo-200 bg-white px-4 py-3 text-sm text-slate-700">
               <span className="font-medium">{runResult.candidates}</span> candidate
               {runResult.candidates === 1 ? "" : "s"}
               {runResult.enrolled > 0 && (
@@ -443,7 +443,7 @@ export default function RetentionPage() {
         </section>
       )}
 
-      <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
         <table className="w-full text-left text-sm">
           <thead className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">
             <tr>
@@ -516,7 +516,7 @@ export default function RetentionPage() {
                           <button
                             type="button"
                             onClick={() => void suggestWinback(row.contactId)}
-                            className="rounded-md border border-indigo-200 bg-white px-2 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
+                            className="text-indigo-700 nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                           >
                             ✦ Suggest win-back copy
                           </button>
@@ -607,14 +607,14 @@ function DraftPanel({
           <button
             type="button"
             onClick={() => onCopy(draft.message)}
-            className="rounded border border-indigo-300 bg-white px-2 py-0.5 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100"
+            className="text-indigo-700 nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
           >
             {isCopied ? "Copied!" : "Copy"}
           </button>
           <button
             type="button"
             onClick={onRegenerate}
-            className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-100"
+            className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
             title="Generate another"
           >
             ↻
@@ -638,7 +638,7 @@ function DraftPanel({
                 <button
                   type="button"
                   onClick={() => onCopy(v)}
-                  className="shrink-0 rounded border border-slate-300 px-2 py-0.5 text-[11px] text-slate-600 hover:bg-slate-100"
+                  className="shrink-0 nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                 >
                   Copy
                 </button>

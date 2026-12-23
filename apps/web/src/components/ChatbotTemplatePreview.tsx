@@ -101,7 +101,7 @@ export function ChatbotTemplatePreview({ definition }: { definition: StarterDefi
       step = target ? byId.get(target) : undefined;
       continue;
     }
-    if (["WAIT_FOR_REPLY", "ASK_QUESTION", "BUTTONS", "LIST", "BOOK_APPOINTMENT", "LOOKUP_ORDER", "CONDITION", "SWITCH", "BUSINESS_HOURS_CHECK"].includes(step.type)) break;
+    if (["WAIT_FOR_REPLY", "ASK_QUESTION", "BUTTONS", "LIST", "BOOK_APPOINTMENT", "PAYMENT_LINK", "LOOKUP_ORDER", "CONDITION", "SWITCH", "BUSINESS_HOURS_CHECK"].includes(step.type)) break;
     const stepId: string = step.id;
     const next: string | undefined = step.next ?? definition.edges?.find(edge => edge.from === stepId)?.to;
     step = next ? byId.get(next) : undefined;

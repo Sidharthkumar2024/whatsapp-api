@@ -67,7 +67,7 @@ test("Team switches views without losing scroll and previews connected number ac
   const role = page.getByLabel("Access role");
   await expect(role).toHaveCSS("min-height", "48px");
   await expect(page.getByRole("combobox", { name: /^Primary team/ })).toHaveCSS("min-height", "48px");
-  await expect(scope.getByRole("listitem").first()).toHaveCSS("min-height", "44px");
+  await expect(scope.getByRole("listitem").first()).toHaveCSS("min-height", "40px");
   await role.selectOption("custom:sales");
   await expect(scope.getByText("Selected connected numbers")).toBeVisible();
   await expect(scope.getByText("Sales · +12025550102")).toBeVisible();

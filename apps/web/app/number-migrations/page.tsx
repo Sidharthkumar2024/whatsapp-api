@@ -287,7 +287,7 @@ function NumberMigrationsWorkspace({ auth }: { auth: ReturnType<typeof useAuth> 
     <DashboardShell user={user} features={features} signOut={signOut}>
       {!canManage && <p role="status" className="mb-4 text-sm text-slate-600">Read-only: your platform role can inspect this page but cannot change operational state.</p>}
       <div className="space-y-5">
-        <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
             <div>
               <h1 className="text-xl font-black text-slate-950">
@@ -298,7 +298,7 @@ function NumberMigrationsWorkspace({ auth }: { auth: ReturnType<typeof useAuth> 
                 webhook update, and template sync for customer WhatsApp numbers.
               </p>
             </div>
-            <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-800">
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-800">
               Manual control surface. Meta API adapters can attach to the same
               workflow later.
             </div>
@@ -315,7 +315,7 @@ function NumberMigrationsWorkspace({ auth }: { auth: ReturnType<typeof useAuth> 
                 value={formTenantId}
                 disabled={!canManage || !tenantsReady || busy}
                 onChange={(event) => setFormTenantId(event.target.value)}
-                className="mt-1 h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-emerald-500"
+                className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-emerald-500"
               >
                 {tenants.map((tenant) => (
                   <option key={tenant.id} value={tenant.id}>
@@ -331,7 +331,7 @@ function NumberMigrationsWorkspace({ auth }: { auth: ReturnType<typeof useAuth> 
                 disabled={!canManage || !tenantsReady || busy}
                 onChange={(event) => setPhoneNumber(event.target.value)}
                 placeholder="+919876543210"
-                className="mt-1 h-11 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-emerald-500"
+                className="mt-1 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-emerald-500"
               />
             </label>
             <label className="text-sm font-semibold text-slate-700">
@@ -341,13 +341,13 @@ function NumberMigrationsWorkspace({ auth }: { auth: ReturnType<typeof useAuth> 
                 disabled={!canManage || !tenantsReady || busy}
                 onChange={(event) => setTargetWabaId(event.target.value)}
                 placeholder="optional"
-                className="mt-1 h-11 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-emerald-500"
+                className="mt-1 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-emerald-500"
               />
             </label>
             <button
               type="submit"
               disabled={!canManage || busy || !tenantsReady || !formTenantId || !phoneNumber}
-              className="mt-6 h-11 rounded-lg bg-slate-950 px-5 text-sm font-bold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-300 md:mt-7"
+              className="mt-6 md:mt-7 nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
             >
               Create
             </button>
@@ -473,7 +473,7 @@ function NumberMigrationsWorkspace({ auth }: { auth: ReturnType<typeof useAuth> 
                           type="button"
                           disabled={!canManage || busy || mutatingId === migration.id}
                           onClick={() => transition(migration, nextStatus)}
-                          className="inline-flex h-9 items-center rounded-lg bg-slate-950 px-3 text-xs font-bold text-white hover:bg-slate-800 disabled:bg-slate-300"
+                          className="nx-workspace-button nx-workspace-button-primary min-h-8 rounded-lg px-3 text-xs"
                         >
                           {meta?.nextActionLabel ?? `Move to ${STATUS_LABEL[nextStatus]}`}
                         </button>
@@ -483,7 +483,7 @@ function NumberMigrationsWorkspace({ auth }: { auth: ReturnType<typeof useAuth> 
                           type="button"
                           disabled={!canManage || busy || mutatingId === migration.id}
                           onClick={() => resendOtp(migration)}
-                          className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                          className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                         >
                           Resend OTP
                         </button>
@@ -495,7 +495,7 @@ function NumberMigrationsWorkspace({ auth }: { auth: ReturnType<typeof useAuth> 
                           onClick={() =>
                             transition(migration, "CANCELLED", "Cancelled by operator")
                           }
-                          className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                          className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                         >
                           Cancel
                         </button>

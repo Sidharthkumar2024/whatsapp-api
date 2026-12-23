@@ -48,7 +48,7 @@ export function DashboardPlaceholder({
           {suggestedHref && suggestedLabel && (
             <Link
               href={suggestedHref}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-slate-200 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              className="nx-workspace-button min-h-10 rounded-xl px-4"
             >
               {suggestedLabel}
               <ArrowRight className="h-4 w-4" />

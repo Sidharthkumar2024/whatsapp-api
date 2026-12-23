@@ -170,7 +170,7 @@ export default function SupportAccessSettingsPage() {
                     <button
                       type="button"
                       onClick={() => void copyPin()}
-                      className="nx-workspace-button nx-workspace-button-primary min-h-11"
+                      className="nx-workspace-button nx-workspace-button-primary min-h-10"
                     >
                       {copied ? (
                         <Check className="h-4 w-4" />
@@ -183,7 +183,7 @@ export default function SupportAccessSettingsPage() {
                       type="button"
                       onClick={() => void revokePin()}
                       disabled={busy !== null}
-                      className="nx-workspace-button nx-action-danger min-h-11"
+                      className="nx-workspace-button nx-action-danger min-h-10"
                     >
                       {busy === "revoke" ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
@@ -209,7 +209,7 @@ export default function SupportAccessSettingsPage() {
                     type="button"
                     onClick={() => void issuePin()}
                     disabled={busy !== null}
-                    className="nx-workspace-button nx-workspace-button-primary mt-5 min-h-11"
+                    className="nx-workspace-button nx-workspace-button-primary mt-5 min-h-10"
                   >
                     {busy === "issue" ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -265,7 +265,7 @@ export default function SupportAccessSettingsPage() {
               type="button"
               onClick={() => void refresh()}
               disabled={busy !== null}
-              className="nx-workspace-button min-h-11 self-start"
+              className="nx-workspace-button min-h-10 self-start"
             >
               {busy === "load" ? (
                 <Loader2 className="h-4 w-4 animate-spin" />

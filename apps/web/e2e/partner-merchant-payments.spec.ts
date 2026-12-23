@@ -22,7 +22,7 @@ async function readableButton(button: Locator) {
     return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
   });
   expect(ratio).toBeGreaterThanOrEqual(4.5);
-  expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(48);
+  expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(40);
 }
 
 async function fixture(page: Page, baseURL: string, options: { role?: "WHITE_LABEL_ADMIN" | "BUSINESS_ADMIN"; partnerRole?: string; enabled?: boolean; failCreate?: boolean; failCheck?: boolean; checkouts?: Checkout[] } = {}) {

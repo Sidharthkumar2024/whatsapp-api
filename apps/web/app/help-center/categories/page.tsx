@@ -139,7 +139,7 @@ export default function HelpCategoriesPage() {
           <button
             type="submit"
             disabled={busy}
-            className="w-full rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+            className="w-full nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
           >
             {busy ? "Saving…" : editingId ? "Update" : "Add"}
           </button>
@@ -147,7 +147,7 @@ export default function HelpCategoriesPage() {
             <button
               type="button"
               onClick={reset}
-              className="rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-600 hover:bg-slate-50"
+              className="nx-workspace-button min-h-10 rounded-xl px-4"
             >
               Cancel
             </button>

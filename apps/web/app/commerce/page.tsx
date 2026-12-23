@@ -23,7 +23,7 @@ interface Catalog {
 }
 
 const field = "nx-workspace-field min-h-11 w-full";
-const button = "nx-workspace-button min-h-11 px-4";
+const button = "nx-workspace-button min-h-10 px-4";
 const label = "grid min-w-0 gap-1.5 text-sm font-medium text-[var(--nx-text)]";
 
 export default function CommercePage() {

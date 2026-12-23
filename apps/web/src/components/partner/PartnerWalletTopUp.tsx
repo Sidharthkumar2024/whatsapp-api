@@ -150,7 +150,7 @@ export function PartnerWalletTopUp({ onSettled }: { onSettled: () => void }) {
       {!topUp && !error && <p role="status" className="mt-3 text-sm text-[var(--nx-muted)]">Checking checkout availability…</p>}
       {error && <p role="alert" className="mt-3 text-sm font-medium text-[var(--nx-text)]">{error}</p>}
       {!topUp && error && (
-        <button type="button" className="nx-workspace-button mt-3 min-h-11 px-3"
+        <button type="button" className="nx-workspace-button mt-3 min-h-10 px-3"
           onClick={() => { setError(null); setReload((value) => value + 1); }}>Refresh checkout</button>
       )}
       {topUp && !topUp.available && !pendingOrder && <p className="mt-3 rounded-lg bg-[var(--nx-warning-soft)] p-3 text-sm text-[var(--nx-text)]">Online wallet checkout is currently unavailable.</p>}
@@ -171,7 +171,7 @@ export function PartnerWalletTopUp({ onSettled }: { onSettled: () => void }) {
                 className="nx-workspace-field mt-2 min-h-11 w-full" />
             </label>
           )}
-          <button type="submit" disabled={Boolean(busy)} className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4 disabled:opacity-60">
+          <button type="submit" disabled={Boolean(busy)} className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4 disabled:opacity-60">
             {busy === "checkout" ? "Opening checkout…" : order?.status === "CREATED" ? "Resume top-up checkout" : "Pay with SwiftUPI"}
           </button>
         </form>
@@ -179,12 +179,12 @@ export function PartnerWalletTopUp({ onSettled }: { onSettled: () => void }) {
       {pendingOrder && orderId && (
         <div className="mt-4 flex flex-wrap gap-2">
           {checkoutUrl && (
-            <a href={checkoutUrl.href} className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4">
+            <a href={checkoutUrl.href} className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4">
               Continue payment <ArrowUpRight aria-hidden="true" className="h-4 w-4" />
             </a>
           )}
           <button type="button" disabled={Boolean(busy)} onClick={() => void verifyOrder(orderId)}
-            className="nx-workspace-button min-h-11 px-4 disabled:opacity-60">
+            className="nx-workspace-button min-h-10 px-4 disabled:opacity-60">
             {busy === "verify" ? "Checking payment…" : "Check top-up status"}
           </button>
         </div>

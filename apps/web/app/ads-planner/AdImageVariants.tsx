@@ -57,7 +57,7 @@ export function AdImageVariants({
     }
   }
 
-  const button = "nx-workspace-button min-h-11 px-3";
+  const button = "nx-workspace-button min-h-10 px-3";
   const field = "nx-workspace-field min-h-11 w-full";
   return <section className="space-y-3 rounded-xl border border-[var(--nx-border)] p-4" aria-label="AI image variations">
     <h3 className="font-semibold">AI image variations</h3>

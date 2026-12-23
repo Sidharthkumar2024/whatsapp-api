@@ -14,7 +14,7 @@ interface CalendarPost {
   targets?: Array<{ platform: string }>;
 }
 
-const button = "nx-workspace-button min-h-11 px-3 text-sm font-semibold";
+const button = "nx-workspace-button min-h-10 px-3 text-sm font-semibold";
 const longDate = (day: string) => localCalendarDate(day)!.toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
 const shortDate = (day: string) => localCalendarDate(day)!.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 const postTime = (timestamp: string) => new Date(timestamp).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZoneName: "short" });
@@ -110,10 +110,10 @@ export function SocialPublishingCalendar({ posts, start, onStartChange, selected
                   aria-current={day === today ? "date" : undefined} aria-pressed={selected}
                   aria-label={`Compose post for ${longDate(day)}${day < today ? " (past date)" : ""}`}
                   disabled={disabled} onClick={() => { setInspectedDay(day); onCompose(day); }}
-                  className={`nx-workspace-button min-h-11 w-full justify-between gap-1 px-2 ${selected ? "nx-workspace-button-primary" : ""}`}>
+                  className={`nx-workspace-button min-h-10 w-full justify-between gap-1 px-2 ${selected ? "nx-workspace-button-primary" : ""}`}>
                   <span className="text-xs">{date.getDate() === 1 || day === start ? date.toLocaleDateString(undefined, { month: "short" }) + " " : ""}{date.getDate()}</span><Plus aria-hidden="true" className="size-3 shrink-0" />
                 </button>
-                {items.length > 0 && <button type="button" className="nx-workspace-button mt-1 min-h-11 w-full min-w-0 flex-col items-start gap-1 px-1.5 text-left text-[10px] leading-4" aria-label={`View ${items.length} ${items.length === 1 ? "post" : "posts"} on ${longDate(day)}`} onClick={() => setInspectedDay(day)}>
+                {items.length > 0 && <button type="button" className="nx-workspace-button mt-1 min-h-10 w-full min-w-0 flex-col items-start gap-1 px-1.5 text-left text-[10px] leading-4" aria-label={`View ${items.length} ${items.length === 1 ? "post" : "posts"} on ${longDate(day)}`} onClick={() => setInspectedDay(day)}>
                   {items.slice(0, 2).map(post => <span key={post.id} className="block w-full min-w-0"><time dateTime={post.scheduledAt!} className="block truncate font-semibold">{postTime(post.scheduledAt!)}</time><span className="block truncate">{post.title || post.captionPreview || "Untitled post"}</span><span className={statusTone(post.status)}>{postStatusLabel(post)}</span></span>)}
                   {items.length > 2 && <span className="font-semibold">+{items.length - 2} more</span>}
                 </button>}

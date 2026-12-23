@@ -76,7 +76,7 @@ export function useWorkspaceMenu(identity:string, groups:Group[], active:string|
   const launcher=enabled && <button type="button" onClick={open} className="my-1 flex min-h-11 w-full items-center gap-2 rounded-xl bg-emerald-100 px-3 text-sm font-semibold text-emerald-950 hover:brightness-95"><SlidersHorizontal size={16}/>Customise menu</button>;
   const welcome=current?.first && <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950">
     <div className="flex-1"><b>Make this workspace yours</b><p>Choose your pages and put everyday tools first.</p></div>
-    <button type="button" onClick={open} className="rounded-lg bg-emerald-900 px-4 py-3 font-semibold text-white">Choose my menu</button>
+    <button type="button" onClick={open} className="inline-flex min-h-10 items-center rounded-xl bg-emerald-900 px-4 text-sm font-semibold text-white">Choose my menu</button>
     <button type="button" onClick={()=>save(defaults)} className="p-2 underline">Keep default</button>
   </div>;
   const editor=current && editing && <MenuEditor groups={groups} initial={prefs} save={save} close={()=>setEditing(false)}/>;
@@ -106,7 +106,7 @@ function MenuEditor({groups,initial,save,close}:{groups:Group[];initial:Preferen
       <div className="min-h-0 overflow-y-auto overscroll-contain px-4 py-2">
         <fieldset className="my-3"><legend className="mb-2 font-semibold">Start with a layout</legend>
           <div className="flex flex-wrap gap-2">{presets.map(([label,order])=><button key={label} type="button"
-            className="rounded-lg border border-slate-200 px-3 py-2 hover:bg-emerald-50 aria-pressed:border-emerald-700 aria-pressed:bg-emerald-100"
+            className="aria-pressed:border-emerald-700 aria-pressed:bg-emerald-100 nx-workspace-button min-h-10 rounded-xl px-4"
             aria-pressed={draft.groups.length===order.length&&order.every((g,i)=>draft.groups[i]===g)}
             onClick={()=>set({...draft,groups:[...order]})}>{label}</button>)}</div>
           <p className="my-1 text-xs text-slate-600">Presets move sections to the top and preserve the pages you selected.</p>

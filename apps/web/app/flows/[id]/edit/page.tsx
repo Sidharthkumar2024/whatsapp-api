@@ -313,7 +313,7 @@ export default function FlowEditPage() {
         )}
         {isPublished && (
           <button type="button" role="switch" aria-label="Flow active" aria-checked={flow.isActive} onClick={() => void toggleActive()} disabled={changingStatus}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2 text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] aria-checked:border-[var(--ag-green-strong)] aria-checked:bg-[var(--nx-live-soft)] aria-checked:text-[var(--ag-green-strong)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-50">
+            className="aria-checked:border-[var(--ag-green-strong)] aria-checked:bg-[var(--nx-live-soft)] aria-checked:text-[var(--ag-green-strong)] nx-workspace-button min-h-8 rounded-lg px-3 text-xs">
             <span aria-hidden="true" className={`h-2 w-2 rounded-full ${flow.isActive ? "bg-[var(--nx-live)]" : "bg-[var(--nx-muted)]"}`} />
             {flow.isActive ? "On" : "Off"}
           </button>
@@ -443,7 +443,7 @@ export default function FlowEditPage() {
                   }
                   update({ ...options, keywordMatch: next === "legacy" ? undefined : next });
                 }}>
-                <option value="legacy">Existing keyword behavior</option>
+                <option value="legacy">Contains the whole word</option>
                 <option value="exact">Exactly</option>
                 <option value="contains">Contains</option>
                 <option value="startsWith">Starts with</option>
@@ -548,7 +548,7 @@ export default function FlowEditPage() {
               />
             </label>
             <label className="min-w-[16rem] flex-1 text-xs font-medium text-[var(--nx-muted)]">
-              Fallback message (sent when no node matches)
+              Fallback message (sent when nothing else answers a WhatsApp message)
               <input
                 value={fallbackMessage}
                 onChange={(e) => setFallbackMessage(e.target.value)}

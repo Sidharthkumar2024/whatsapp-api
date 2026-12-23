@@ -328,19 +328,19 @@ export default function FlowsPage() {
         <button
           onClick={createStarter}
           disabled={busy}
-          className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+          className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
         >
           {busy ? "Creating…" : "+ Starter flow"}
         </button>
       </header>
 
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
           {err}
         </div>
       )}
 
-      <section className="mb-8 rounded-lg border border-emerald-200 bg-emerald-50/60 p-5">
+      <section className="mb-8 rounded-xl border border-emerald-200 bg-emerald-50/60 p-5">
         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
           <div className="max-w-2xl">
             <h2 className="text-sm font-semibold text-slate-900">
@@ -355,7 +355,7 @@ export default function FlowsPage() {
             type="button"
             onClick={() => void generateFromPrompt()}
             disabled={generating || promptDraft.trim().length < 10}
-            className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
           >
             {generating ? "Generating..." : "Generate flow"}
           </button>
@@ -364,13 +364,13 @@ export default function FlowsPage() {
           value={promptDraft}
           onChange={(e) => setPromptDraft(e.target.value)}
           rows={3}
-          className="mt-4 w-full resize-none rounded-md border border-emerald-200 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+          className="mt-4 w-full resize-none rounded-xl border border-emerald-200 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
           placeholder="Example: When someone says BOOK, ask for date and time, tag booking_interest, then create a lead."
         />
       </section>
 
       {templates.length > 0 && (
-        <section className="mb-8 rounded-lg border border-slate-200 bg-white p-5">
+        <section className="mb-8 rounded-xl border border-slate-200 bg-white p-5">
           <h2 className="text-sm font-semibold text-slate-900">Marketplace templates</h2>
           <p className="mt-1 text-xs text-slate-500">
             Install a pre-built flow, then edit and activate it.
@@ -379,7 +379,7 @@ export default function FlowsPage() {
             {templates.map((t) => (
               <div
                 key={t.slug}
-                className="rounded-md border border-slate-100 p-3 text-sm"
+                className="rounded-xl border border-slate-100 p-3 text-sm"
               >
                 <div className="font-medium">{t.name}</div>
                 <div className="text-xs text-slate-500">{t.industry}</div>
@@ -390,7 +390,7 @@ export default function FlowsPage() {
                   type="button"
                   disabled={installing === t.slug}
                   onClick={() => installTemplate(t.slug)}
-                  className="mt-2 text-xs font-medium text-emerald-700 hover:underline disabled:opacity-50"
+                  className="nx-workspace-button mt-2 min-h-8 rounded-lg px-3 text-xs"
                 >
                   {installing === t.slug ? "Installing…" : "Install"}
                 </button>
@@ -403,12 +403,12 @@ export default function FlowsPage() {
       <div className="space-y-4">
         {/* Bots table — reference Bot list layout */}
         {flows.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-slate-200 p-8 text-center text-sm text-slate-500">
+          <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-sm text-slate-500">
             No bots yet. Generate one above, install a template, or tap "+ Starter
             flow" to create a price-inquiry auto-reply you can edit.
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
             <table className="min-w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-100 text-left text-xs uppercase tracking-wide text-slate-500">
@@ -531,7 +531,7 @@ export default function FlowsPage() {
                   <div className="flex gap-2">
                     <Link
                       href={`/flows/${detail.id}/edit`}
-                      className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+                      className="nx-workspace-button nx-workspace-button-primary min-h-8 rounded-lg px-3 text-xs"
                     >
                       ✎ Edit
                     </Link>
@@ -574,7 +574,7 @@ export default function FlowsPage() {
                         onChange={(event) => setSampleMessage(event.target.value)}
                       />
                     </label>
-                    <button disabled={previewing} className="rounded-md border border-slate-300 px-3 py-2 text-xs font-medium hover:bg-slate-100 disabled:opacity-50">
+                    <button disabled={previewing} className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs">
                       {previewing ? "Previewing…" : "Preview flow"}
                     </button>
                   </form>
@@ -663,7 +663,7 @@ export default function FlowsPage() {
                     type="button"
                     onClick={() => void saveTriggerSettings()}
                     disabled={savingTrigger}
-                    className="mt-3 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+                    className="mt-3 nx-workspace-button nx-workspace-button-primary min-h-8 rounded-lg px-3 text-xs"
                   >
                     {savingTrigger ? "Saving…" : "Save trigger"}
                   </button>

@@ -10,7 +10,7 @@ type Order = { id: string; contactId: string | null; status: string; total: numb
 type Chat = { id: string; contact: { name: string }; wabaNumber: { label: string | null; displayPhoneNumber: string | null } | null };
 type Binding = { id: string; orderId: string; providerOrderId: string; awb: string; conversationId: string };
 const field = "nx-workspace-field min-h-11 w-full";
-const button = "nx-workspace-button min-h-11";
+const button = "nx-workspace-button min-h-10";
 const message = (error: unknown) => error instanceof ApiClientError ? error.message : "Unable to update shipment bindings. Try again.";
 const reference = (id: string) => `#${id.slice(-6).toUpperCase()}`;
 

@@ -136,7 +136,7 @@ test("Appointment actions remain usable in dark mode on a narrow screen", async 
   await expect(actions).toBeVisible({ timeout: 30_000 });
   for (const name of ["Availability", "Block time", "New appointment"]) {
     const trigger = actions.getByRole("button", { name, exact: true });
-    await expect(trigger).toHaveCSS("min-height", "40px");
+    await expect(trigger).toHaveCSS("min-height", "44px");
     await trigger.hover();
     await expect(trigger).not.toHaveCSS("background-color", "rgb(255, 255, 255)");
     await trigger.click();
@@ -157,5 +157,5 @@ test("Appointment actions remain usable in dark mode on a narrow screen", async 
   await main.getByRole("button", { name: "All", exact: true }).click();
   const services = main.getByRole("link", { name: "Services", exact: true });
   await expect(services).toHaveAttribute("href", "/services");
-  await expect(services).toHaveCSS("min-height", "40px");
+  await expect(services).toHaveCSS("min-height", "44px");
 });

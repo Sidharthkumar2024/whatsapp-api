@@ -145,7 +145,7 @@ export default function AgentTasksPage() {
           <div className="min-w-0"><h1 className="text-2xl font-semibold text-[var(--nx-text)]">Team tasks</h1>
             <p className="mt-1 text-sm text-[var(--nx-muted)]">{canManage ? "Assign and track work for your support team." : "Track and complete the tasks assigned to you."}</p></div>
         </div>
-        <button type="button" onClick={refresh} disabled={listLoading} className="nx-workspace-button min-h-11 gap-2 disabled:opacity-60"><RefreshCw aria-hidden="true" className={`size-4 ${listLoading ? "motion-safe:animate-spin" : ""}`} />{listLoading ? "Refreshing…" : "Refresh tasks"}</button>
+        <button type="button" onClick={refresh} disabled={listLoading} className="nx-workspace-button min-h-10 gap-2 disabled:opacity-60"><RefreshCw aria-hidden="true" className={`size-4 ${listLoading ? "motion-safe:animate-spin" : ""}`} />{listLoading ? "Refreshing…" : "Refresh tasks"}</button>
       </header>
       {actionError && <p role="alert" className="rounded-xl border border-[var(--nx-danger-border)] bg-[var(--nx-danger-surface)] p-4 text-sm text-[var(--nx-danger-text)]">{actionError}</p>}
       {notice && <p role="status" className="rounded-xl border border-[var(--nx-success-border)] bg-[var(--nx-success-surface)] p-4 text-sm text-[var(--nx-success-text)]">{notice}</p>}
@@ -163,13 +163,13 @@ export default function AgentTasksPage() {
           {membersError && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-[var(--nx-danger-text)] sm:col-span-2"><p>{membersError} You can still create an unassigned task.</p><button type="button" onClick={() => setMembersRevision(value => value + 1)} className="nx-workspace-button min-h-10">Retry team</button></div>}
           {!membersLoading && !membersError && agents.length === 0 && <p className="text-xs text-[var(--nx-muted)] sm:col-span-2">No active agents or team leads are available.</p>}
           <label className="grid min-w-0 gap-1.5 text-sm font-medium">Due date (optional)<input type="date" value={dueAt} onChange={event => setDueAt(event.target.value)} className={field} /></label>
-          <button type="submit" disabled={creating} className="nx-workspace-button nx-workspace-button-primary min-h-11 self-end disabled:opacity-60">{creating ? "Creating…" : "Create task"}</button>
+          <button type="submit" disabled={creating} className="nx-workspace-button nx-workspace-button-primary min-h-10 self-end disabled:opacity-60">{creating ? "Creating…" : "Create task"}</button>
         </fieldset>
       </form>}
       <section aria-label="Task filters" className="flex min-w-0 flex-wrap items-end gap-3">
         <label className="grid min-w-0 flex-1 basis-60 gap-1.5 text-sm font-medium">Search tasks<span className="relative block"><Search aria-hidden="true" className="pointer-events-none absolute left-3 top-3.5 size-4 text-[var(--nx-muted)]" /><input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Title, description or assignee" className={`${field} pl-9`} /></span></label>
         <label className="grid min-w-0 gap-1.5 text-sm font-medium">Status<select value={filter} aria-label="Filter tasks by status" onChange={event => setFilter(event.target.value as "ALL" | Status)} className={`${field} min-w-40`}><option value="ALL">All statuses</option>{STATUSES.map(value => <option key={value} value={value}>{STATUS_LABEL[value]}</option>)}</select></label>
-        {(search || filter !== "ALL") && <button type="button" onClick={() => { setSearch(""); setFilter("ALL"); }} className="nx-workspace-button min-h-11">Clear filters</button>}
+        {(search || filter !== "ALL") && <button type="button" onClick={() => { setSearch(""); setFilter("ALL"); }} className="nx-workspace-button min-h-10">Clear filters</button>}
       </section>
       {listError && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--nx-danger-border)] bg-[var(--nx-danger-surface)] p-4 text-sm text-[var(--nx-danger-text)]"><p>{listError}</p><button type="button" onClick={refresh} className="nx-workspace-button min-h-10">Retry tasks</button></div>}
       <section aria-label="Team task list" aria-busy={listLoading} className="nx-card min-w-0 overflow-hidden">
@@ -184,7 +184,7 @@ export default function AgentTasksPage() {
               </div>
               <div className="flex max-w-full flex-wrap items-end gap-2">
                 <label className="grid min-w-0 gap-1 text-xs font-medium text-[var(--nx-muted)]">Status<select aria-label={`Status for ${task.title}`} value={task.status} disabled={Boolean(pending[task.id])} onChange={event => void changeStatus(task, event.target.value as Status)} className={`${field} w-44 text-sm`}>{STATUSES.map(value => <option key={value} value={value}>{STATUS_LABEL[value]}</option>)}</select></label>
-                {canManage && <button type="button" aria-label={`Delete ${task.title}`} disabled={Boolean(pending[task.id])} onClick={() => void remove(task)} className="nx-workspace-button nx-action-danger min-h-11 disabled:opacity-60">{pending[task.id] === "delete" ? "Deleting…" : "Delete"}</button>}
+                {canManage && <button type="button" aria-label={`Delete ${task.title}`} disabled={Boolean(pending[task.id])} onClick={() => void remove(task)} className="nx-workspace-button nx-action-danger min-h-10 disabled:opacity-60">{pending[task.id] === "delete" ? "Deleting…" : "Delete"}</button>}
                 {pending[task.id] === "status" && <span role="status" className="self-center text-xs text-[var(--nx-muted)]">Updating…</span>}
               </div>
             </li>)}

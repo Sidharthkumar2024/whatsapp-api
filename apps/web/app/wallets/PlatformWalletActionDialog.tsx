@@ -254,8 +254,8 @@ export function PlatformWalletActionDialog({ action, tenant, wallet, type, label
           </fieldset>
         )}
         <footer className="mt-6 flex flex-wrap justify-end gap-2.5 border-t border-[var(--nx-border)] pt-4">
-          <button type="button" onClick={dismiss} disabled={busy} className="nx-workspace-button min-h-11 px-4">Cancel</button>
-          <button type="submit" disabled={busy} className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4">
+          <button type="button" onClick={dismiss} disabled={busy} className="nx-workspace-button min-h-10 px-4">Cancel</button>
+          <button type="submit" disabled={busy} className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4">
             {busy ? "Saving…" : action === "settings" ? "Save settings" : action === "adjust" ? "Review adjustment" : "Review transfer"}
           </button>
         </footer>
@@ -269,14 +269,14 @@ export function PlatformWalletActionDialog({ action, tenant, wallet, type, label
           </div>
           <footer className="mt-6 flex flex-wrap justify-end gap-2.5 border-t border-[var(--nx-border)] pt-4">
             {needsRecheck ? (
-              <button type="button" onClick={onRecheck} className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4">Close and refresh</button>
+              <button type="button" onClick={onRecheck} className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4">Close and refresh</button>
             ) : (
               <>
                 <button type="button" disabled={busy} onClick={() => { setError(""); setReview(null); }}
-                  className="nx-workspace-button min-h-11 px-4">Back</button>
+                  className="nx-workspace-button min-h-10 px-4">Back</button>
                 <button type="button" disabled={busy}
                   onClick={() => void save(review.endpoint, review.body, "post", action === "transfer" ? "Credits transferred and both ledgers updated." : "Wallet adjusted and transaction recorded.")}
-                  className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4">
+                  className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4">
                   {busy ? "Recording…" : action === "transfer" ? "Confirm transfer" : "Record adjustment"}
                 </button>
               </>
@@ -332,7 +332,7 @@ function DestinationPicker({ source, selected, onSelect }: {
         <div className="mt-1.5 flex gap-2">
           <input id="wallet-transfer-destination" type="search" className={fieldClass} value={input} maxLength={120}
             onChange={(event) => setInput(event.target.value)} placeholder="Search by name" />
-          <button type="submit" disabled={!input.trim()} className="nx-workspace-button min-h-11 min-w-11" aria-label="Search destinations"><Search size={16} aria-hidden="true" /></button>
+          <button type="submit" disabled={!input.trim()} className="nx-workspace-button min-h-10 min-w-11" aria-label="Search destinations"><Search size={16} aria-hidden="true" /></button>
         </div>
       </form>
       {search && !current && <p role="status" className="text-sm text-[var(--nx-muted)]">Looking for workspaces…</p>}

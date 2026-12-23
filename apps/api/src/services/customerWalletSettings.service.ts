@@ -141,7 +141,7 @@ export function sanitizeCustomerWalletSettings(
       throw new ApiError(
         ErrorCodes.BAD_REQUEST,
         400,
-        "autoRechargeBillingContact must be a phone number (7–15 digits, optional +) or null.",
+        "Enter the billing phone number with 7 to 15 digits.",
       );
     }
   }

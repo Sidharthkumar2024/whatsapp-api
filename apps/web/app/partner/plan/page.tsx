@@ -138,7 +138,7 @@ export default function PartnerPlanPage() {
               </div>
               <div className="flex flex-wrap items-center gap-3">
               {status.tierFee.canPay && (
-                <button type="button" disabled={paying || tier.isActive === false} onClick={() => void payFee()} className="min-h-12 rounded-md bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
+                <button type="button" disabled={paying || tier.isActive === false} onClick={() => void payFee()} className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">
                   {paying ? "Paying…" : tier.whiteLabel ? `${status.tierFee.paidUntil ? "Renew plan" : "Buy now"} · ${rupees(status.tierFee.feePaise)} from wallet` : `Pay ${rupees(status.tierFee.feePaise)} from wallet`}
                 </button>
               )}
@@ -213,18 +213,18 @@ export default function PartnerPlanPage() {
           {!firstPaymentRequired && <SignupPlanPicker trialDays={status.activationPolicy?.enabled ? status.activationPolicy.graceDays : tier.trialDays} />}
 
           {referrals?.eligible && referrals.link && (
-            <section aria-labelledby="referrals-heading" className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+            <section aria-labelledby="referrals-heading" className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
               <h2 id="referrals-heading" className="text-base font-semibold text-[var(--nx-text)]">Your referral link</h2>
               <p className="text-sm text-[var(--nx-muted)]">
                 Businesses that sign up through this link earn you {referrals.referralPercent}% of every recharge for {referrals.referralMonths} months. Commission shows under Commissions.
               </p>
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                <code className="max-w-full break-all rounded-md bg-[var(--nx-surface-raised)] px-2 py-1.5 text-sm text-[var(--nx-text)]">{referrals.link}</code>
-                <button type="button" className="rounded-md border border-[var(--nx-border)] px-3 py-1.5 text-sm font-semibold text-[var(--nx-text)]"
+                <code className="max-w-full break-all rounded-xl bg-[var(--nx-surface-raised)] px-2 py-1.5 text-sm text-[var(--nx-text)]">{referrals.link}</code>
+                <button type="button" className="nx-workspace-button min-h-10 rounded-xl px-4"
                   onClick={() => void copyReferral(referrals.link!)}>
                   Copy link
                 </button>
-                <a className="rounded-md border border-[var(--nx-border)] px-3 py-1.5 text-sm font-semibold text-[var(--nx-text)]"
+                <a className="nx-workspace-button min-h-10 rounded-xl px-4"
                   href={`https://wa.me/?text=${encodeURIComponent(`Try WhatsApp for your business: ${referrals.link}`)}`} target="_blank" rel="noreferrer">Share on WhatsApp</a>
               </div>
               {copyStatus === "copied" && <p role="status" className="mt-2 text-sm text-[var(--ag-green-strong)]">Referral link copied.</p>}

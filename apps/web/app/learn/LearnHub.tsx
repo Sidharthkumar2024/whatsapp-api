@@ -35,7 +35,7 @@ function GuideCard({ guide }: { guide: (typeof LEARN_GUIDES)[number] }) {
         <p className="text-sm leading-6 text-[var(--nx-muted)]">{details?.goal ?? guide.summary}</p>
         <p className="mt-2 text-xs font-medium text-[var(--nx-muted)]">{guide.steps.length} steps · {guide.level ?? "beginner"}{details?.roles?.length ? ` · ${details.roles[0]}` : ""}</p>
         <div className="mt-4 flex flex-wrap gap-2">
-          <Link href={`/learn/guide/${guide.id}`} className="nx-workspace-button nx-workspace-button-primary min-h-11">Open step-by-step guide <ArrowRight aria-hidden="true" className="size-4" /></Link>
+          <Link href={`/learn/guide/${guide.id}`} className="nx-workspace-button nx-workspace-button-primary min-h-10">Open step-by-step guide <ArrowRight aria-hidden="true" className="size-4" /></Link>
           {guide.links.map(({ href, label }) => (
             <Link key={href} href={platformAppHref(href)} className={`nx-workspace-button min-h-11 max-w-full px-3 text-center ${focus}`}>
               {label} <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
@@ -130,36 +130,36 @@ export function LearnHub({ searchOnly = false }: { searchOnly?: boolean }) {
           <section aria-labelledby="learn-title" className="rounded-3xl border border-[var(--nx-control-selected-border)] bg-[var(--nx-live-soft)] px-4 py-9 text-center sm:px-8 sm:py-12">
             <h1 id="learn-title" className="nx-display text-3xl font-semibold text-[var(--nx-text)] sm:text-5xl">{searchOnly ? "Search Learn and the API docs" : "Nexadly Learn"}</h1>
             {!searchOnly && <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-[var(--nx-muted)] sm:text-base">Connect WhatsApp, help customers from Inbox, and build workflows for your team.</p>}
-            <label className="mx-auto mt-6 flex min-h-12 max-w-2xl items-center gap-2 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] px-3.5 text-[var(--nx-muted)] focus-within:outline-2 focus-within:outline-[var(--ag-green-strong)]">
+            <label className="mx-auto mt-6 flex min-h-10 max-w-2xl items-center gap-2 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] px-3.5 text-[var(--nx-muted)] focus-within:outline-2 focus-within:outline-[var(--ag-green-strong)]">
               <Search aria-hidden="true" className="size-5 shrink-0" />
               <span className="sr-only">Search guides and API docs</span>
               <input ref={field} type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search guides and API docs…" className="w-full min-w-0 bg-transparent py-3 text-[var(--nx-text)] outline-none placeholder:text-[var(--nx-muted)]" />
             </label>
             {!filtering && (
               <div className="mt-4 flex flex-wrap justify-center gap-2">
-                <Link href="#getting-started" className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4">Quick start <ArrowRight aria-hidden="true" className="size-4" /></Link>
-                <Link href="#advanced-workflows" className="nx-workspace-button min-h-11 px-4">Browse workflows</Link>
+                <Link href="#getting-started" className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4">Quick start <ArrowRight aria-hidden="true" className="size-4" /></Link>
+                <Link href="#advanced-workflows" className="nx-workspace-button min-h-10 px-4">Browse workflows</Link>
               </div>
             )}
           </section>
 
           {!filtering && <nav aria-label="Product workflow guides" className="mt-4 flex flex-wrap gap-2">
-            <Link href="/learn/guide/connected-channels" className="nx-workspace-button min-h-11 px-4">Connected channels &amp; Inbox</Link>
-            <Link href="/learn/guide/shopify-commerce" className="nx-workspace-button min-h-11 px-4">Shopify setup</Link>
-            <Link href="/learn/guide/comment-to-dm" className="nx-workspace-button min-h-11 px-4">Comment to DM</Link>
+            <Link href="/learn/guide/connected-channels" className="nx-workspace-button min-h-10 px-4">Connected channels &amp; Inbox</Link>
+            <Link href="/learn/guide/shopify-commerce" className="nx-workspace-button min-h-10 px-4">Shopify setup</Link>
+            <Link href="/learn/guide/comment-to-dm" className="nx-workspace-button min-h-10 px-4">Comment to DM</Link>
           </nav>}
 
           {filtering ? (
             <section aria-labelledby="learn-results" className="mt-7">
               {searchOnly && (
                 <div className="mb-5 flex flex-wrap items-center gap-2">
-                  <select aria-label="Source" value={source} onChange={(event) => setSource(event.target.value)} className="nx-workspace-field nx-workspace-select min-h-12 max-w-full">
+                  <select aria-label="Source" value={source} onChange={(event) => setSource(event.target.value)} className="nx-workspace-field nx-workspace-select min-h-10 max-w-full">
                     <option value="all">Learn + Docs</option><option value="learn">Learn</option><option value="docs">API docs</option>
                   </select>
-                  <select aria-label="Category" value={category} onChange={(event) => setCategory(event.target.value)} className="nx-workspace-field nx-workspace-select min-h-12 max-w-full">
+                  <select aria-label="Category" value={category} onChange={(event) => setCategory(event.target.value)} className="nx-workspace-field nx-workspace-select min-h-10 max-w-full">
                     <option value="all">All categories</option>{LEARN_CATEGORIES.map(({ id, title }) => <option key={id} value={id}>{title}</option>)}
                   </select>
-                  <select aria-label="Level" value={level} onChange={(event) => setLevel(event.target.value)} className="nx-workspace-field nx-workspace-select min-h-12 max-w-full">
+                  <select aria-label="Level" value={level} onChange={(event) => setLevel(event.target.value)} className="nx-workspace-field nx-workspace-select min-h-10 max-w-full">
                     <option value="all">All levels</option><option value="beginner">Beginner</option><option value="advanced">Advanced</option>
                   </select>
                   <label className="inline-flex min-h-10 items-center gap-2 px-2 text-sm font-medium text-[var(--nx-text)]">

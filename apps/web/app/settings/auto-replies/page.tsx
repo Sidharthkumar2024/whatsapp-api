@@ -60,7 +60,7 @@ function MessageCard({ type, enabled, onToggle, description, feedback, onSubmit,
             <h2 id={heading} className="text-base font-semibold leading-6 text-[var(--nx-text)]">{title}</h2>
             <p className="mt-0.5 text-sm leading-5 text-[var(--nx-muted)]">{description}</p>
           </div>
-          <label className="relative flex min-h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg text-xs font-semibold text-[var(--nx-muted)] has-[:disabled]:cursor-wait">
+          <label className="relative flex min-h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl text-xs font-semibold text-[var(--nx-muted)] has-[:disabled]:cursor-wait">
             <input type="checkbox" role="switch" aria-label={title} checked={enabled} onChange={(event) => onToggle(event.target.checked)} className="peer absolute inset-0 z-10 size-full cursor-pointer opacity-0" />
             <span aria-hidden="true" className="relative h-5 w-9 rounded-full bg-slate-500 transition-colors after:absolute after:left-0.5 after:top-0.5 after:size-4 after:rounded-full after:bg-white after:transition-transform peer-checked:bg-emerald-700 peer-checked:after:translate-x-4 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--ag-green-strong)]" />
             <span aria-hidden="true" className="w-5">{enabled ? "On" : "Off"}</span>
@@ -72,7 +72,7 @@ function MessageCard({ type, enabled, onToggle, description, feedback, onSubmit,
             {feedback.error && <p role="alert" className="text-red-700 dark:text-red-300">{feedback.error}</p>}
             {feedback.message && <p role="status" className="text-[var(--ag-green-strong)]">{feedback.message}</p>}
           </div>
-          <button type="submit" className="ml-auto inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl bg-emerald-700 px-3.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-60">
+          <button type="submit" className="ml-auto shrink-0 nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">
             <Save aria-hidden="true" className="size-4" />{feedback.saving ? "Saving…" : `Save ${type} message`}
           </button>
         </div>

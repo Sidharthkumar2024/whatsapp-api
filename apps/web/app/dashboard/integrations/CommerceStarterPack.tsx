@@ -20,7 +20,7 @@ const groups = [
   { kind: "form", label: "WhatsApp forms", selectionLabel: "Select all WhatsApp forms", href: "/whatsapp-forms" },
 ] as const;
 const checkboxClass = "size-4 shrink-0 accent-emerald-700 dark:accent-emerald-400";
-const buttonClass = "nx-workspace-button min-h-11 px-4";
+const buttonClass = "nx-workspace-button min-h-10 px-4";
 
 function draftHref(item: ImportItem) {
   const id = encodeURIComponent(item.resourceId);

@@ -164,7 +164,7 @@ export default function PartnerCouponsPage() {
           <button
             type="button"
             onClick={() => setShowCreate((value) => !value)}
-            className="min-h-12 inline-flex items-center justify-center gap-2 rounded-xl bg-[#0b8560] px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-black/5 transition hover:bg-[#0b7454]"
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
           >
             <Plus className="h-4 w-4" /> New coupon
           </button>

@@ -76,7 +76,7 @@ const statusTones: Record<string, string> = {
 const apiBase = "/api/v1/social";
 const panel = "nx-surface rounded-xl border border-[var(--nx-border)]";
 const field = "nx-workspace-field min-h-11 w-full min-w-0 rounded-lg border px-3 py-2 text-sm";
-const button = "nx-workspace-button min-h-11 px-3 text-sm font-semibold";
+const button = "nx-workspace-button min-h-10 px-3 text-sm font-semibold";
 const primaryButton = `${button} nx-workspace-button-primary`;
 
 type Connection = {

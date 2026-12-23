@@ -220,7 +220,7 @@ export default function CallFlowEditorPage() {
         <button
           onClick={save}
           disabled={busy}
-          className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+          className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
         >
           Save flow
         </button>

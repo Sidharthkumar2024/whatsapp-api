@@ -167,14 +167,14 @@ export default function PartnerAiPage() {
           type="button"
           onClick={() => void loadUsage()}
           disabled={usageBusy}
-          className="rounded-md border border-[var(--nx-border)] px-3 py-1.5 text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] disabled:opacity-50"
+          className="nx-workspace-button min-h-10 rounded-xl px-4"
         >
           {usageBusy ? "Refreshing…" : "Refresh"}
         </button>
       </header>
 
       {usageErr && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
           {usageErr}
         </div>
       )}
@@ -213,7 +213,7 @@ export default function PartnerAiPage() {
 
       {/* By feature + by tenant */}
       <div className="mb-8 grid gap-4 lg:grid-cols-2">
-        <section className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm">
+        <section className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm">
           <h2 className="mb-3 text-sm font-semibold text-[var(--nx-text)]">
             Spend by feature
           </h2>
@@ -241,7 +241,7 @@ export default function PartnerAiPage() {
           )}
         </section>
 
-        <section className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm">
+        <section className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm">
           <h2 className="mb-3 text-sm font-semibold text-[var(--nx-text)]">
             Spend by tenant
           </h2>
@@ -276,7 +276,7 @@ export default function PartnerAiPage() {
       </div>
 
       {/* Agents per tenant */}
-      <section className="mb-8 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm">
+      <section className="mb-8 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-sm">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-sm font-semibold text-[var(--nx-text)]">
             AI agents per tenant
@@ -312,7 +312,7 @@ export default function PartnerAiPage() {
       </section>
 
       {/* Live AI Creative Studio (REAL endpoint) */}
-      <section className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-sm">
+      <section className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-sm">
         <h2 className="text-base font-semibold text-[var(--nx-text)]">
           AI Creative Studio
         </h2>
@@ -332,7 +332,7 @@ export default function PartnerAiPage() {
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               placeholder="e.g. 20% off weekend spa packages — drive last-minute bookings"
-              className="min-h-28 mt-1 w-full rounded-md border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)] focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              className="min-h-28 mt-1 w-full rounded-xl border border-[var(--nx-border)] px-3 py-2 text-sm text-[var(--nx-text)] focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
               maxLength={2000}
             />
           </label>
@@ -345,7 +345,7 @@ export default function PartnerAiPage() {
                 onChange={(e) =>
                   setChannel(e.target.value as keyof typeof CHANNEL_LABEL)
                 }
-                className="min-h-12 mt-1 w-full rounded-md border border-[var(--nx-border)] px-2 py-1.5 text-sm text-[var(--nx-text)] focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                className="min-h-10 mt-1 w-full rounded-xl border border-[var(--nx-border)] px-2 py-1.5 text-sm text-[var(--nx-text)] focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
               >
                 {Object.entries(CHANNEL_LABEL).map(([v, label]) => (
                   <option key={v} value={v}>
@@ -359,7 +359,7 @@ export default function PartnerAiPage() {
               <select
                 value={tone}
                 onChange={(e) => setTone(e.target.value as typeof tone)}
-                className="min-h-12 mt-1 w-full rounded-md border border-[var(--nx-border)] px-2 py-1.5 text-sm text-[var(--nx-text)] focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                className="min-h-10 mt-1 w-full rounded-xl border border-[var(--nx-border)] px-2 py-1.5 text-sm text-[var(--nx-text)] focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
               >
                 <option value="professional">Professional</option>
                 <option value="friendly">Friendly</option>
@@ -373,7 +373,7 @@ export default function PartnerAiPage() {
               <select
                 value={variantCount}
                 onChange={(e) => setVariantCount(Number(e.target.value))}
-                className="min-h-12 mt-1 w-full rounded-md border border-[var(--nx-border)] px-2 py-1.5 text-sm text-[var(--nx-text)] focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                className="min-h-10 mt-1 w-full rounded-xl border border-[var(--nx-border)] px-2 py-1.5 text-sm text-[var(--nx-text)] focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
               >
                 {[1, 2, 3, 4, 5].map((n) => (
                   <option key={n} value={n}>
@@ -387,14 +387,14 @@ export default function PartnerAiPage() {
           <button
             type="submit"
             disabled={generating}
-            className="min-h-12 rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
           >
             {generating ? "Generating…" : "Generate variants"}
           </button>
         </form>
 
         {copyErr && (
-          <div className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+          <div className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
             {copyErr}
           </div>
         )}
@@ -404,7 +404,7 @@ export default function PartnerAiPage() {
             {variants.map((v, idx) => (
               <article
                 key={v.id}
-                className="flex flex-col gap-2 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-xs"
+                className="flex flex-col gap-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-xs"
               >
                 <div className="flex items-center justify-between">
                   <span className="font-semibold uppercase tracking-wide text-emerald-700">
@@ -429,7 +429,7 @@ export default function PartnerAiPage() {
         )}
       </section>
 
-      <div className="mt-6 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-[11px] text-[var(--nx-muted)]">
+      <div className="mt-6 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-[11px] text-[var(--nx-muted)]">
         <strong>Tip:</strong> Customer-specific AI playgrounds — reply
         suggestions, campaign autopilot, lead scoring — operate on a tenant&apos;s
         own conversation history and CRM data, so they live inside each

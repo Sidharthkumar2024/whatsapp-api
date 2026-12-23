@@ -137,9 +137,9 @@ function PartnerTiersWorkspace({ auth }: { auth: PageAuth }) {
         </p>
       </header>
       {!canRevealPlatformSecrets(user.platformRole) && <p role="status" className="mb-4 text-sm text-slate-500">Tier, bundle, assignment and plan-level changes require Owner access. Tier fee dates require Owner or Finance access.</p>}
-      <button type="button" className="mb-4 rounded-md border border-slate-300 px-3 py-2 text-sm" onClick={() => void load()}>Refresh tiers</button>
-      {err && <p role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</p>}
-      {notice && <p role="status" className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
+      <button type="button" className="mb-4 nx-workspace-button min-h-10 rounded-xl px-4" onClick={() => void load()}>Refresh tiers</button>
+      {err && <p role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</p>}
+      {notice && <p role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
       {!data ? <p className="text-sm text-slate-500">Loading…</p> : (
         <div className="space-y-8">
           <section className="space-y-3">
@@ -147,7 +147,7 @@ function PartnerTiersWorkspace({ auth }: { auth: PageAuth }) {
               const t = edit[tier.id] ?? tier;
               const num = (key: keyof Tier) => (e: React.ChangeEvent<HTMLInputElement>) => patch(tier.id, { [key]: Number(e.target.value) } as Partial<Tier>);
               return (
-                <div key={tier.id} className="rounded-lg border border-slate-200 bg-white p-4"><fieldset disabled={!canManage} className="min-w-0">
+                <div key={tier.id} className="rounded-xl border border-slate-200 bg-white p-4"><fieldset disabled={!canManage} className="min-w-0">
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <input aria-label={`${tier.code} name`} value={t.name} onChange={(e) => patch(tier.id, { name: e.target.value })} className="rounded-md border border-slate-300 px-2 py-1 text-base font-semibold" />
@@ -156,7 +156,7 @@ function PartnerTiersWorkspace({ auth }: { auth: PageAuth }) {
                     <div className="flex items-center gap-3 text-sm">
                       <label className="flex items-center gap-1"><input type="checkbox" checked={t.whiteLabel} onChange={(e) => patch(tier.id, { whiteLabel: e.target.checked })} /> White-label</label>
                       <label className="flex items-center gap-1"><input type="checkbox" checked={t.isActive} onChange={(e) => patch(tier.id, { isActive: e.target.checked })} /> Active</label>
-                      <button type="button" onClick={() => void saveTier(tier.id)} className="rounded-md bg-emerald-600 px-3 py-1 text-xs font-semibold text-white">Save</button>
+                      <button type="button" onClick={() => void saveTier(tier.id)} className="nx-workspace-button nx-workspace-button-primary min-h-8 rounded-lg px-3 text-xs">Save</button>
                     </div>
                   </div>
                   <div className="grid gap-2 text-xs text-slate-600 sm:grid-cols-3 lg:grid-cols-6">

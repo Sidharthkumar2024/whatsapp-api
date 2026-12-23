@@ -252,7 +252,7 @@ const sendTemplateHandler: NodeHandler = {
         tenantId: ctx.tenantId, status: TemplateStatus.APPROVED,
         ...(keepStarterBinding ? { id: starterTemplateId } : { name: configuredName, language: configuredLanguage }),
       },
-      select: { name: true, language: true, headerType: true },
+      select: { id: true, bodyText: true, name: true, language: true, headerType: true },
     }) : null;
     if (starterTemplateId && !approvedStarter) {
       return { nextNodeId: node.next ?? null, trail: { skipped: "Configure an approved WhatsApp template for this commerce starter" } };
@@ -260,7 +260,7 @@ const sendTemplateHandler: NodeHandler = {
     const templateName = approvedStarter?.name ?? configuredName;
     const languageCode = approvedStarter?.language ?? configuredLanguage;
     const template = approvedStarter ?? await prisma.whatsAppTemplate.findFirst({
-      where: { tenantId: ctx.tenantId, name: templateName, language: languageCode }, select: { headerType: true },
+      where: { tenantId: ctx.tenantId, name: templateName, language: languageCode }, select: { id: true, bodyText: true, headerType: true },
     });
     const unsupportedHeader = bodyOnlyTemplateHeaderError(template?.headerType);
     if (unsupportedHeader) return { nextNodeId: node.next ?? null, trail: { error: unsupportedHeader } };
@@ -294,6 +294,12 @@ const sendTemplateHandler: NodeHandler = {
         ...billing,
         reason: `Flow SEND_TEMPLATE node ${node.id}`,
       });
+      // Show it in the Inbox. The customer already has it, so a logging problem must not stop the bot.
+      const sentBody = (template?.bodyText ?? `Template: ${templateName}`).replace(/\{\{\s*(\d+)\s*\}\}/g, (slot, index) => bodyParams[Number(index) - 1] ?? slot);
+      await recordOutboundWhatsAppMessage({
+        tenantId: ctx.tenantId, contactId: contact.id, phoneNumberId: sender.phoneNumberId,
+        metaMessageId, content: sentBody, templateId: template?.id,
+      }).catch((error) => console.error("[flow] template sent but not logged in the inbox:", error instanceof Error ? error.message : "Unknown error"));
       return {
         nextNodeId: node.next ?? null,
         vars: { lastTemplate: templateName },
@@ -468,14 +474,15 @@ const addTagHandler: NodeHandler = {
     if (!tag || !ctx.contactId) {
       return { nextNodeId: node.next ?? null, trail: { skipped: "missing tag or contact" } };
     }
-    const c = await prisma.contact.findUnique({ where: { id: ctx.contactId } });
+    const c = await prisma.contact.findFirst({ where: { id: ctx.contactId, tenantId: ctx.tenantId } });
     if (!c) return { nextNodeId: node.next ?? null };
     if (c.tags.includes(tag)) {
       return { nextNodeId: node.next ?? null, trail: { tagAlreadyPresent: true } };
     }
-    await prisma.contact.update({
-      where: { id: c.id },
-      data: { tags: [...c.tags, tag] },
+    // Push, so a tag added at the same moment is not lost.
+    await prisma.contact.updateMany({
+      where: { id: c.id, tenantId: ctx.tenantId, NOT: { tags: { has: tag } } },
+      data: { tags: { push: tag } },
     });
     return { nextNodeId: node.next ?? null, trail: { tagged: tag } };
   },
@@ -498,7 +505,11 @@ const agentTransferHandler: NodeHandler = {
     }
     await prisma.conversation.update({
       where: { id: ctx.conversationId, tenantId: ctx.tenantId },
-      data: { agentId },
+      data: {
+        agentId,
+        // The hand-over is the bot's last step: stay quiet for a day so the teammate and the bot don't both answer.
+        ...(node.next ? {} : { chatbotPaused: true, chatbotPausedUntil: new Date(Date.now() + 24 * 3_600_000) }),
+      },
     });
     return {
       nextNodeId: node.next ?? null,
@@ -1564,7 +1575,7 @@ const NODE_CATEGORIES: Record<string, string> = {
   AGENT_TRANSFER: "Team", ASSIGN: "Team", ADD_NOTE: "Team", NOTIFY_AGENT: "Team", SET_CHAT_STATUS: "Team",
   AI_ROUTE_BEST_AGENT: "Team",
   CREATE_LEAD: "Sales", MOVE_DEAL_STAGE: "Sales",
-  PAYMENT: "Commerce", LOOKUP_ORDER: "Commerce",
+  PAYMENT: "Commerce", PAYMENT_LINK: "Commerce", LOOKUP_ORDER: "Commerce",
 };
 
 export function listNodeTypes(): Array<{ type: string; label: string; category: string }> {

@@ -22,7 +22,7 @@ export const orderReference = (id: string) => `#${id.slice(-6).toUpperCase()}`;
 export const orderMoney = (minor: number, currency: string) => `${(minor / 100).toFixed(2)} ${currency}`;
 const SOURCE_LABELS: Record<string, string> = { MANUAL: "Manual", WHATSAPP_CART: "WhatsApp cart", API: "API" };
 export const orderSource = (source: string | null | undefined) => source ? SOURCE_LABELS[source] ?? source : "Not recorded";
-const button = "nx-workspace-button min-h-11 px-4";
+const button = "nx-workspace-button min-h-10 px-4";
 
 function keepDialogFocus(event: KeyboardEvent<HTMLDialogElement>) {
   if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey) return;

@@ -73,7 +73,7 @@ function InboxConversationView({ user, agentPortal, features }: { user: AuthUser
   }
 
   if (!currentAccess && !availableChannels.length && !channelError) return <p role="status" className="p-4 text-sm text-[var(--nx-muted)]">Loading conversation access…</p>;
-  if (!availableChannels.length || (channel !== "ALL" && !availableChannels.includes(channel))) return <section className="nx-surface m-4 space-y-3 p-5"><h1 className="font-semibold text-[var(--nx-text)]">Channel unavailable</h1><p role="status" className="text-sm text-[var(--nx-muted)]">{channelError || "This channel is disabled for your account. Existing conversations remain stored."}</p>{channelError && <button type="button" className="nx-workspace-button" onClick={() => setChannelAttempt(value => value + 1)}>Retry</button>}{availableChannels.length > 0 && <button type="button" className="nx-workspace-button min-h-11 px-4" onClick={() => chooseChannel("ALL")}>Open enabled channels</button>}</section>;
+  if (!availableChannels.length || (channel !== "ALL" && !availableChannels.includes(channel))) return <section className="nx-surface m-4 space-y-3 p-5"><h1 className="font-semibold text-[var(--nx-text)]">Channel unavailable</h1><p role="status" className="text-sm text-[var(--nx-muted)]">{channelError || "This channel is disabled for your account. Existing conversations remain stored."}</p>{channelError && <button type="button" className="nx-workspace-button" onClick={() => setChannelAttempt(value => value + 1)}>Retry</button>}{availableChannels.length > 0 && <button type="button" className="nx-workspace-button min-h-10 px-4" onClick={() => chooseChannel("ALL")}>Open enabled channels</button>}</section>;
 
   return (
     <WhatsAppInbox

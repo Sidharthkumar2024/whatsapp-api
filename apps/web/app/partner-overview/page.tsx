@@ -188,7 +188,7 @@ export default function PartnerOverviewPage() {
                     <td className="px-4 py-3 text-right">
                       <button
                         onClick={() => { setCreditTarget(r); setAmount(""); setReason(""); setErr(null); }}
-                        className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                       >
                         Add credits
                       </button>
@@ -232,14 +232,14 @@ export default function PartnerOverviewPage() {
               <button
                 onClick={() => setCreditTarget(null)}
                 disabled={busy}
-                className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                className="nx-workspace-button min-h-10 rounded-xl px-4"
               >
                 Cancel
               </button>
               <button
                 onClick={() => void submitCredit()}
                 disabled={busy}
-                className="rounded-md bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
               >
                 {busy ? "Adding..." : "Add credits"}
               </button>

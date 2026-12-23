@@ -8,7 +8,7 @@ import { metaAuthorizationUrl, metaConnectApi, metaPlatformLabel, validMetaAttem
 
 import { isMetaPublicConnectPaused, META_APPROVAL_PENDING_MESSAGE } from "../lib/metaPublicAvailability";
 
-const button = "nx-workspace-button min-h-11 px-3";
+const button = "nx-workspace-button min-h-10 px-3";
 type Readiness = "loading" | "ready" | "missing" | "unavailable" | "approval_pending";
 
 export function MetaPublishingConnect({ platforms, returnTo, onConnected, beforeStart, disabled = false }: {

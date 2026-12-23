@@ -267,12 +267,12 @@ export default function PartnerDemosPage() {
             onChange={(e) => setDemoName(e.target.value)}
             aria-label="Demo account name"
             placeholder="Demo account name"
-            className="min-h-12 min-w-0 flex-1 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-sm text-[var(--nx-text)] outline-none focus:border-indigo-500 sm:w-72"
+            className="min-h-10 min-w-0 flex-1 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-sm text-[var(--nx-text)] outline-none focus:border-indigo-500 sm:w-72"
           />
           <button
             onClick={createDemo}
             disabled={busy === "create" || !demoName.trim()}
-            className="min-h-12 inline-flex items-center gap-2 rounded-lg bg-[#0b8560] px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-black/5 hover:bg-[#0b7454] disabled:opacity-50"
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
           >
             <Plus className="h-4 w-4" />
             Create
@@ -309,7 +309,7 @@ export default function PartnerDemosPage() {
                 value={brief.prospectName}
                 onChange={(e) => setBrief((prev) => ({ ...prev, prospectName: e.target.value }))}
                 placeholder="Cutz & Bangs"
-                className="min-h-12 mt-1 w-full rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-sm text-[var(--nx-text)] outline-none focus:border-violet-500"
+                className="min-h-10 mt-1 w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-sm text-[var(--nx-text)] outline-none focus:border-violet-500"
               />
             </label>
             <label className="text-xs font-semibold text-[var(--nx-text)]">
@@ -318,7 +318,7 @@ export default function PartnerDemosPage() {
                 value={brief.industry}
                 onChange={(e) => setBrief((prev) => ({ ...prev, industry: e.target.value }))}
                 placeholder="salon, clinic, real estate"
-                className="min-h-12 mt-1 w-full rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-sm text-[var(--nx-text)] outline-none focus:border-violet-500"
+                className="min-h-10 mt-1 w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-sm text-[var(--nx-text)] outline-none focus:border-violet-500"
               />
             </label>
             <label className="text-xs font-semibold text-[var(--nx-text)] sm:col-span-2">
@@ -328,7 +328,7 @@ export default function PartnerDemosPage() {
                 onChange={(e) => setBrief((prev) => ({ ...prev, goals: e.target.value }))}
                 placeholder="Book appointments, recover missed leads, send reminders..."
                 rows={3}
-                className="min-h-28 mt-1 w-full resize-none rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-sm text-[var(--nx-text)] outline-none focus:border-violet-500"
+                className="min-h-28 mt-1 w-full resize-none rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-sm text-[var(--nx-text)] outline-none focus:border-violet-500"
               />
             </label>
             <label className="text-xs font-semibold text-[var(--nx-text)]">
@@ -337,7 +337,7 @@ export default function PartnerDemosPage() {
                 value={brief.scale}
                 onChange={(e) => setBrief((prev) => ({ ...prev, scale: e.target.value }))}
                 placeholder="2 branches, 5 agents"
-                className="min-h-12 mt-1 w-full rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-sm text-[var(--nx-text)] outline-none focus:border-violet-500"
+                className="min-h-10 mt-1 w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-sm text-[var(--nx-text)] outline-none focus:border-violet-500"
               />
             </label>
             <label className="text-xs font-semibold text-[var(--nx-text)]">
@@ -346,20 +346,20 @@ export default function PartnerDemosPage() {
                 value={brief.channels}
                 onChange={(e) => setBrief((prev) => ({ ...prev, channels: e.target.value }))}
                 placeholder="WhatsApp, Instagram"
-                className="min-h-12 mt-1 w-full rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-sm text-[var(--nx-text)] outline-none focus:border-violet-500"
+                className="min-h-10 mt-1 w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-sm text-[var(--nx-text)] outline-none focus:border-violet-500"
               />
             </label>
             <button
               onClick={generateBlueprint}
               disabled={busy === "blueprint" || !brief.prospectName.trim() || !brief.industry.trim()}
-              className="min-h-12 inline-flex items-center justify-center gap-2 rounded-lg bg-[#0b8560] px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-black/5 hover:bg-[#0b7454] disabled:opacity-50 sm:col-span-2"
+              className="sm:col-span-2 nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
             >
               <Sparkles className="h-4 w-4" />
               {busy === "blueprint" ? "Generating..." : "Generate blueprint"}
             </button>
           </div>
 
-          <div className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+          <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
             {blueprint ? (
               <div className="space-y-4">
                 <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
@@ -374,7 +374,7 @@ export default function PartnerDemosPage() {
                   <button
                     onClick={createBlueprintDemo}
                     disabled={busy === "create-blueprint" || !blueprintJson.trim()}
-                    className="min-h-12 inline-flex w-fit items-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+                    className="w-fit nx-workspace-button nx-workspace-button-primary min-h-8 rounded-xl px-3 text-xs"
                   >
                     <Plus className="h-4 w-4" />
                     {busy === "create-blueprint" ? "Creating..." : "Create from blueprint"}
@@ -397,7 +397,7 @@ export default function PartnerDemosPage() {
                 <div className="grid gap-3 lg:grid-cols-2">
                   <div className="space-y-2">
                     {(blueprint.blueprint.templates ?? []).slice(0, 3).map((template) => (
-                      <div key={template.name} className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3">
+                      <div key={template.name} className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3">
                         <div className="text-xs font-bold text-[var(--nx-text)]">{template.name}</div>
                         <p className="mt-1 line-clamp-2 text-xs leading-5 text-[var(--nx-muted)]">{template.bodyText}</p>
                       </div>
@@ -408,12 +408,12 @@ export default function PartnerDemosPage() {
                     onChange={(e) => setBlueprintJson(e.target.value)}
                     spellCheck={false}
                     rows={9}
-                    className="min-h-56 w-full resize-y rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 font-mono text-xs leading-5 text-[var(--nx-text)] outline-none focus:border-violet-500"
+                    className="min-h-56 w-full resize-y rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 font-mono text-xs leading-5 text-[var(--nx-text)] outline-none focus:border-violet-500"
                   />
                 </div>
               </div>
             ) : (
-              <div className="flex h-full min-h-80 items-center justify-center rounded-lg border border-dashed border-[var(--nx-border)] p-6 text-center">
+              <div className="flex h-full min-h-80 items-center justify-center rounded-xl border border-dashed border-[var(--nx-border)] p-6 text-center">
                 <div>
                   <Sparkles className="mx-auto h-8 w-8 text-indigo-700" />
                   <h3 className="mt-3 text-sm font-bold text-[var(--nx-text)]">Blueprint preview appears here</h3>
@@ -428,7 +428,7 @@ export default function PartnerDemosPage() {
       </div>
 
       {err && (
-        <div className="mb-5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-700">
+        <div className="mb-5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-700">
           {err}
         </div>
       )}
@@ -472,7 +472,7 @@ export default function PartnerDemosPage() {
                   <button
                     onClick={() => recommend(demo.id)}
                     disabled={busy === demo.id}
-                    className="min-h-12 inline-flex items-center gap-2 rounded-lg bg-[#0b8560] px-3 py-2 text-xs font-semibold text-white hover:bg-[#0b7454] disabled:opacity-50"
+                    className="nx-workspace-button nx-workspace-button-primary min-h-8 rounded-lg px-3 text-xs"
                   >
                     <Sparkles className="h-4 w-4" />
                     Score
@@ -480,7 +480,7 @@ export default function PartnerDemosPage() {
                   <button
                     onClick={() => renew(demo.id)}
                     disabled={busy === `renew:${demo.id}` || demo.renewalCount >= 2}
-                    className="inline-flex items-center gap-2 rounded-lg border border-[var(--nx-border)] px-3 py-2 text-xs font-semibold text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] disabled:opacity-50"
+                    className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                   >
                     <RefreshCcw className="h-4 w-4" />
                     Renew

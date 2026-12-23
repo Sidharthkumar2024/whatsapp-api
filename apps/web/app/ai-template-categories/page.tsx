@@ -146,15 +146,15 @@ function AiTemplateCategoriesPageWorkspace({ auth }: { auth: ReturnType<typeof u
           </h1>
           <p className="mt-1 max-w-2xl text-sm text-slate-500">Organize reusable AI prompts into clear category groups for faster authoring and governance.</p>
         </div>
-        <button onClick={openCreate} disabled={!canMutate} className="flex-none rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700">
+        <button onClick={openCreate} disabled={!canMutate} className="flex-none nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">
           Create category
         </button>
       </div>
 
       {!canWrite && <p role="status" className="nx-surface mb-4 p-3 text-sm">Your role has read-only access. Changes require Owner or Operations.</p>}
-      {!readReady && err && <button type="button" className="nx-workspace-button mb-4 min-h-11 px-4" onClick={() => void refresh()}>Retry page data</button>}
-      {err && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>}
-      {notice && <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
+      {!readReady && err && <button type="button" className="nx-workspace-button mb-4 min-h-10 px-4" onClick={() => void refresh()}>Retry page data</button>}
+      {err && <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>}
+      {notice && <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
 
       <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
         {[
@@ -162,7 +162,7 @@ function AiTemplateCategoriesPageWorkspace({ auth }: { auth: ReturnType<typeof u
           { label: "Enabled", value: stats.enabled, hint: "Available to template authors." },
           { label: "Disabled", value: stats.disabled, hint: "Hidden from the active workflow." },
         ].map((s) => (
-          <div key={s.label} className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
+          <div key={s.label} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
             <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{s.label}</p>
             <p className="mt-1 text-2xl font-semibold text-slate-950">{s.value}</p>
             <p className="mt-1 text-xs text-slate-400">{s.hint}</p>
@@ -170,30 +170,30 @@ function AiTemplateCategoriesPageWorkspace({ auth }: { auth: ReturnType<typeof u
         ))}
       </div>
 
-      <div className="mb-4 flex flex-wrap items-end gap-3 rounded-md border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <label className="flex-1 text-sm font-medium text-slate-700">
           Search
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name, icon, description..." className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name, icon, description..." className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
         </label>
         <label className="text-sm font-medium text-slate-700">
           Status
-          <select value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)} className="mt-1 block rounded-md border border-slate-300 px-3 py-2 text-sm">
+          <select value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)} className="mt-1 block rounded-xl border border-slate-300 px-3 py-2 text-sm">
             <option value="all">All</option>
             <option value="enabled">Enabled</option>
             <option value="disabled">Disabled</option>
           </select>
         </label>
-        <button onClick={() => { setQuery(""); setStatus("all"); }} className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Reset</button>
+        <button onClick={() => { setQuery(""); setStatus("all"); }} className="nx-workspace-button min-h-10 rounded-xl px-4">Reset</button>
       </div>
 
       <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">{filtered.length} matching categories</p>
 
       {filtered.length === 0 ? (
-        <div className="rounded-md border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">No categories found.</div>
+        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">No categories found.</div>
       ) : (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
           {filtered.map((c) => (
-            <div key={c.id} className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
+            <div key={c.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="truncate font-medium text-slate-900">{c.name}</p>
@@ -205,7 +205,7 @@ function AiTemplateCategoriesPageWorkspace({ auth }: { auth: ReturnType<typeof u
               </div>
               <p className="mt-2 line-clamp-2 text-sm text-slate-500">{c.description || "No description provided for this template category yet."}</p>
               <div className="mt-3 flex justify-end gap-2">
-                <button onClick={() => openEdit(c)} disabled={!canMutate} className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">Edit</button>
+                <button onClick={() => openEdit(c)} disabled={!canMutate} className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs">Edit</button>
                 <button onClick={() => void remove(c)} disabled={!canMutate} className="rounded-md bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700">Delete</button>
               </div>
             </div>
@@ -233,8 +233,8 @@ function AiTemplateCategoriesPageWorkspace({ auth }: { auth: ReturnType<typeof u
               <input type="checkbox" checked={form.enabled} onChange={(e) => setForm((f) => ({ ...f, enabled: e.target.checked }))} /> Enabled
             </label>
             <div className="mt-5 flex justify-end gap-2">
-              <button type="button" onClick={() => setShowForm(false)} disabled={busy} className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">Cancel</button>
-              <button type="submit" disabled={busy} className="rounded-md bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">{busy ? "Saving..." : "Save"}</button>
+              <button type="button" onClick={() => setShowForm(false)} disabled={busy} className="nx-workspace-button min-h-10 rounded-xl px-4">Cancel</button>
+              <button type="submit" disabled={busy} className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">{busy ? "Saving..." : "Save"}</button>
             </div>
           </fieldset></form>
         </div>

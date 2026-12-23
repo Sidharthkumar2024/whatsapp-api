@@ -591,9 +591,9 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
           {n && <p className="text-sm text-[var(--nx-muted)]">{n.displayPhoneNumber ?? "Phone number not saved"}{n.isPrimary ? " · Primary" : ""}{n.status !== "ACTIVE" ? " · Disconnected" : h?.phoneStatus ? ` · ${pretty(h.phoneStatus)}` : ""}</p>}
         </div>
         {n && <div className="flex flex-wrap gap-2">
-          {managerUrl && <a href={managerUrl} target="_blank" rel="noreferrer" className="nx-workspace-button min-h-11">WhatsApp Manager <ArrowUpRight size={16} aria-hidden="true" /></a>}
-          <Link className="nx-workspace-button min-h-11" href={`/inbox?number=${encodeURIComponent(n.id)}`}>Inbox</Link>
-          {n.isPrimary && <Link className="nx-workspace-button min-h-11" href="/dashboard/templates">Templates</Link>}
+          {managerUrl && <a href={managerUrl} target="_blank" rel="noreferrer" className="nx-workspace-button min-h-10">WhatsApp Manager <ArrowUpRight size={16} aria-hidden="true" /></a>}
+          <Link className="nx-workspace-button min-h-10" href={`/inbox?number=${encodeURIComponent(n.id)}`}>Inbox</Link>
+          {n.isPrimary && <Link className="nx-workspace-button min-h-10" href="/dashboard/templates">Templates</Link>}
         </div>}
       </header>
       <div role="tablist" aria-label="WhatsApp number settings" className="nx-workspace-tabs mb-4 w-fit max-w-full">
@@ -602,8 +602,8 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
             className="nx-workspace-tab min-h-8 gap-2 aria-selected:bg-[#13bd89] aria-selected:text-[#0c2119] dark:aria-selected:bg-[var(--ag-green-strong)] dark:aria-selected:text-white">{l}{k === "calling" && <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-900">Beta</span>}</button>
         ))}
       </div>
-      {err && <p role="alert" className="mb-3 rounded-md border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950 p-3 text-sm text-red-700 dark:text-red-300">{err}</p>}
-      {notice && <p role="status" className="mb-3 rounded-md border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950 p-3 text-sm text-emerald-800 dark:text-emerald-300">{notice}</p>}
+      {err && <p role="alert" className="mb-3 rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950 p-3 text-sm text-red-700 dark:text-red-300">{err}</p>}
+      {notice && <p role="status" className="mb-3 rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950 p-3 text-sm text-emerald-800 dark:text-emerald-300">{notice}</p>}
       {!overview && !err && <p className="text-sm text-[var(--nx-muted)]">Checking this number with WhatsApp…</p>}
       {!overview && err && <button type="button" disabled={checking} className="nx-workspace-button mb-3" onClick={() => void loadOverview()}>Retry loading number</button>}
 
@@ -613,7 +613,7 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
             <h2 id="number-status" className="font-semibold">Status</h2>
             <p className="text-sm text-[var(--nx-muted)]">Phone verification, Meta registration and messaging availability are separate checks. Numbers in the same Meta business portfolio share a messaging limit.</p>
           {h.status === "unavailable" ? (
-            <p className="rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950 p-4 text-sm text-amber-800 dark:text-amber-300">{UNAVAILABLE[h.reason ?? ""] ?? "Health isn't available right now."}</p>
+            <p className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950 p-4 text-sm text-amber-800 dark:text-amber-300">{UNAVAILABLE[h.reason ?? ""] ?? "Health isn't available right now."}</p>
           ) : (
             <dl className="grid gap-x-6 gap-y-3 py-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
               {[
@@ -742,7 +742,7 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
                 ["Second website", demoSavedProfile.websites[1]],
               ].map(([label, value]) => <div key={label} className="min-w-0">
                 <dt className="mb-2 font-medium">{label}</dt>
-                <dd className="break-words rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3">{value || "—"}</dd>
+                <dd className="break-words rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3">{value || "—"}</dd>
               </div>)}
             </dl>
             <button type="button" className="nx-workspace-button mt-5" onClick={() => { setNotice(null); setDemoDraft(demoSavedProfile); }}>Edit profile</button>
@@ -769,12 +769,12 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
         profileErr ? <div className="nx-surface p-4"><p role="alert" className="mb-2 text-sm text-amber-800 dark:text-amber-200">{profileErr}</p><button type="button" className="nx-workspace-button" onClick={() => setProfileRetry((n) => n + 1)}>Retry loading profile</button></div>
         : !profile ? <p className="text-sm text-[var(--nx-muted)]">Loading the profile from WhatsApp…</p> : (
           <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <form onSubmit={saveProfile} className="min-w-0 space-y-3 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+          <form onSubmit={saveProfile} className="min-w-0 space-y-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
             <h2 className="font-semibold">Profile</h2>
             <p className="text-sm text-[var(--nx-muted)]">Customers see this when they open your business on WhatsApp.</p>
             <div className="flex flex-wrap items-center gap-4">
               {profile.profilePictureUrl && <img src={profile.profilePictureUrl} alt="WhatsApp business profile photo" className="size-16 rounded-full object-cover" />}
-              <label className="nx-workspace-button min-h-11 cursor-pointer focus-within:outline focus-within:outline-2">
+              <label className="nx-workspace-button min-h-10 cursor-pointer focus-within:outline focus-within:outline-2">
                 Change photo
                 <input type="file" accept="image/jpeg,image/png" disabled={busy} className="sr-only" onChange={event => {
                   const file = event.currentTarget.files?.[0];
@@ -895,10 +895,10 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
           <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4"><dt className="text-xs font-medium text-[var(--nx-muted)]">Browser answering</dt><dd className="mt-2 font-semibold">{browserCallingError?"Availability unavailable":browserCalling===null?"Checking availability…":browserCalling?"Available for permitted members":"Not activated for this session"}</dd><p className="mt-2 text-xs text-[var(--nx-muted)]">Portal activation, member permissions and number eligibility all apply.</p></div>
           <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4"><dt className="text-xs font-medium text-[var(--nx-muted)]">Meta number status</dt><dd className="mt-2"><span className={`inline-flex rounded-full border px-2 py-1 text-sm ${calling===null?"nx-status-neutral":calling?"nx-status-success":"nx-status-neutral"}`}>{calling===null?"Not checked":calling?"Enabled":"Disabled"}</span></dd><p className="mt-2 text-xs text-[var(--nx-muted)]">{callingCheckedAt&&calling!==null?`Checked ${new Date(callingCheckedAt).toLocaleString()}`:"Use Check calling status to read Meta’s current number setting."}</p></div>
         </dl>
-        {canConfigureCalling?<><p className="text-sm text-[var(--nx-muted)]">First check the number at Meta. Enabling its call button does not activate browser answering or change your hours and routing.</p><div className="flex flex-wrap gap-3"><button type="button" disabled={busy} className="nx-workspace-button min-h-12 gap-2" onClick={() => void loadCalling()}><RefreshCw size={16} aria-hidden="true" />{busy?"Checking…":"Check calling status"}</button>{calling!==null&&<button type="button" disabled={busy} className={`nx-workspace-button min-h-12 ${calling?"nx-button-danger":"nx-workspace-button-primary"}`} onClick={() => void loadCalling(!calling)}>{calling?"Disable calling":"Enable calling"}</button>}{browserCalling&&<button type="button" className="nx-workspace-button min-h-12" onClick={()=>window.dispatchEvent(new CustomEvent("nexaflow:open-calling-settings",{detail:{numberId:id}}))}>Hours, routing and call button</button>}</div></>:<p className="nx-status-info rounded-xl border p-3 text-sm">Your role can view this number. Changing calling settings requires WhatsApp configuration and call access permissions.</p>}
-        {browserCalling&&<button type="button" className="nx-workspace-button min-h-12 gap-2" onClick={()=>window.dispatchEvent(new Event("nexaflow:open-whatsapp-calls"))}><Phone size={16} aria-hidden="true" />Open live calls panel</button>}
+        {canConfigureCalling?<><p className="text-sm text-[var(--nx-muted)]">First check the number at Meta. Enabling its call button does not activate browser answering or change your hours and routing.</p><div className="flex flex-wrap gap-3"><button type="button" disabled={busy} className="nx-workspace-button min-h-10 gap-2" onClick={() => void loadCalling()}><RefreshCw size={16} aria-hidden="true" />{busy?"Checking…":"Check calling status"}</button>{calling!==null&&<button type="button" disabled={busy} className={`nx-workspace-button min-h-12 ${calling?"nx-button-danger":"nx-workspace-button-primary"}`} onClick={() => void loadCalling(!calling)}>{calling?"Disable calling":"Enable calling"}</button>}{browserCalling&&<button type="button" className="nx-workspace-button min-h-10" onClick={()=>window.dispatchEvent(new CustomEvent("nexaflow:open-calling-settings",{detail:{numberId:id}}))}>Hours, routing and call button</button>}</div></>:<p className="nx-status-info rounded-xl border p-3 text-sm">Your role can view this number. Changing calling settings requires WhatsApp configuration and call access permissions.</p>}
+        {browserCalling&&<button type="button" className="nx-workspace-button min-h-10 gap-2" onClick={()=>window.dispatchEvent(new Event("nexaflow:open-whatsapp-calls"))}><Phone size={16} aria-hidden="true" />Open live calls panel</button>}
         {browserCallingError&&<p className="nx-status-warning rounded-xl border p-3 text-sm">Browser availability could not be checked. Reopen this tab to retry; no calling settings were changed.</p>}
-        {managerUrl&&<a href={managerUrl} target="_blank" rel="noreferrer" className="nx-workspace-button min-h-12 gap-2">Open WhatsApp Manager <ArrowUpRight size={16} aria-hidden="true" /></a>}
+        {managerUrl&&<a href={managerUrl} target="_blank" rel="noreferrer" className="nx-workspace-button min-h-10 gap-2">Open WhatsApp Manager <ArrowUpRight size={16} aria-hidden="true" /></a>}
       </section>}
 
       {tab === "calling" && <section aria-labelledby="calling-demo-title" className="nx-surface mt-4 max-w-2xl p-5">
@@ -913,12 +913,12 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
           <p role="status" className="mt-1 text-sm text-[var(--nx-muted)]">{demoCall === "incoming" ? "Incoming WhatsApp call" : demoCall === "active" ? (demoMuted ? "Call connected · Muted" : "Call connected") : "Call ended"}</p>
         </div>}
         <div className="mt-4 flex flex-wrap gap-2">
-          {(demoCall === "idle" || demoCall === "ended") && <button type="button" className="nx-workspace-button nx-workspace-button-primary min-h-11" onClick={() => { setDemoMuted(false); setDemoCall("incoming"); }}>Simulate incoming call</button>}
-          {demoCall === "incoming" && <button type="button" className="nx-workspace-button nx-workspace-button-primary min-h-11" onClick={() => setDemoCall("active")}><Phone size={16} aria-hidden="true" /> Answer</button>}
-          {demoCall === "active" && <button type="button" aria-pressed={demoMuted} className="nx-workspace-button min-h-11" onClick={() => setDemoMuted(value => !value)}>
+          {(demoCall === "idle" || demoCall === "ended") && <button type="button" className="nx-workspace-button nx-workspace-button-primary min-h-10" onClick={() => { setDemoMuted(false); setDemoCall("incoming"); }}>Simulate incoming call</button>}
+          {demoCall === "incoming" && <button type="button" className="nx-workspace-button nx-workspace-button-primary min-h-10" onClick={() => setDemoCall("active")}><Phone size={16} aria-hidden="true" /> Answer</button>}
+          {demoCall === "active" && <button type="button" aria-pressed={demoMuted} className="nx-workspace-button min-h-10" onClick={() => setDemoMuted(value => !value)}>
             {demoMuted ? <MicOff size={16} aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />} {demoMuted ? "Unmute" : "Mute"}
           </button>}
-          {(demoCall === "incoming" || demoCall === "active") && <button type="button" className="nx-workspace-button nx-action-danger min-h-11" onClick={() => setDemoCall("ended")}><PhoneOff size={16} aria-hidden="true" /> {demoCall === "incoming" ? "Decline" : "End call"}</button>}
+          {(demoCall === "incoming" || demoCall === "active") && <button type="button" className="nx-workspace-button nx-action-danger min-h-10" onClick={() => setDemoCall("ended")}><PhoneOff size={16} aria-hidden="true" /> {demoCall === "incoming" ? "Decline" : "End call"}</button>}
         </div>
       </section>}
 
@@ -939,7 +939,7 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
           </form>}
           {tab === "connection" && <section id="reconnect-number" className="nx-surface scroll-mt-24 space-y-3 p-4">
             <h2 className="font-semibold">Reconnect</h2>
-            {connection && <div className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-sm"><p className="font-medium">{connection.label}</p><p className="mt-1 text-[var(--nx-muted)]">{connection.detail}</p>{n.status === "ACTIVE" && h?.phoneStatus?.toUpperCase() === "PENDING" && <p className="mt-2">A saved Meta connection and verified phone do not complete Cloud API registration. {n.isPrimary ? <Link href="/whatsapp-settings#number-registration" className="font-semibold underline">Finish registration</Link> : "Finish the registration step below."} Meta determines when this number can send messages.</p>}<button type="button" onClick={() => setTab("overview")} className="nx-workspace-button mt-2 min-h-9">View health details</button></div>}
+            {connection && <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-sm"><p className="font-medium">{connection.label}</p><p className="mt-1 text-[var(--nx-muted)]">{connection.detail}</p>{n.status === "ACTIVE" && h?.phoneStatus?.toUpperCase() === "PENDING" && <p className="mt-2">A saved Meta connection and verified phone do not complete Cloud API registration. {n.isPrimary ? <Link href="/whatsapp-settings#number-registration" className="font-semibold underline">Finish registration</Link> : "Finish the registration step below."} Meta determines when this number can send messages.</p>}<button type="button" onClick={() => setTab("overview")} className="nx-workspace-button mt-2 min-h-9">View health details</button></div>}
             <p className="text-sm text-[var(--nx-muted)]">Run Meta setup again for this number. Your chats, contacts and settings stay here.</p>
             {n.isPrimary ? <Link href="/whatsapp-settings#primary-connection" className="nx-workspace-button min-h-10">Reconnect primary number</Link> :
               <SecondaryNumberSignup numberId={n.id} onConnected={({ webhookSubscribed }) => {
@@ -988,7 +988,7 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
           </section>}
           {tab === "settings" && <section id="two-step-pin" className="nx-surface p-4">
             <h2 className="font-semibold">Two-step verification</h2>
-            <button type="button" className="nx-workspace-button mt-3 min-h-11" onClick={() => { setErr(null); setPinOpen(true); }}>Manage PIN</button>
+            <button type="button" className="nx-workspace-button mt-3 min-h-10" onClick={() => { setErr(null); setPinOpen(true); }}>Manage PIN</button>
             <dialog ref={pinDialog} aria-labelledby="number-pin-title"
               onCancel={event => { if (busy) event.preventDefault(); }}
               onClose={() => { setPinOpen(false); setNewPin(""); setConfirmPin(""); }}
@@ -1054,7 +1054,7 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
                 <textarea required rows={5} maxLength={4096} className={input} value={publicKey} onChange={event => setPublicKey(event.target.value)} />
               </label>
               <p className="text-sm text-[var(--nx-muted)]">Use the public key that matches the private key held by your Flow data endpoint.</p>
-              <button type="submit" disabled={busy || n.status !== "ACTIVE" || !publicKey.trim()} className="nx-workspace-button nx-workspace-button-primary min-h-11 justify-self-start">Upload public key</button>
+              <button type="submit" disabled={busy || n.status !== "ACTIVE" || !publicKey.trim()} className="nx-workspace-button nx-workspace-button-primary min-h-10 justify-self-start">Upload public key</button>
             </form>
           </details>}
           {tab === "settings" && <section id="conversions-dataset" className="nx-surface scroll-mt-24 p-4">
@@ -1122,7 +1122,7 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
           </>}
           {tab === "move" && managerUrl && <section id="move-number" className="nx-surface flex flex-wrap items-center justify-between gap-3 p-4">
             <div><h2 className="font-semibold">4. Set up your new provider</h2><p className="text-sm text-[var(--nx-muted)]">Manage the transfer of this number to another WhatsApp account.</p></div>
-            <a href={managerUrl} target="_blank" rel="noreferrer" className="nx-workspace-button min-h-11">Open WhatsApp Manager <ArrowUpRight size={16} aria-hidden="true" /></a>
+            <a href={managerUrl} target="_blank" rel="noreferrer" className="nx-workspace-button min-h-10">Open WhatsApp Manager <ArrowUpRight size={16} aria-hidden="true" /></a>
           </section>}
           {tab === "move" && <section id="disconnect-number" className="nx-surface border-red-200 p-4 text-sm dark:border-red-900">
             <h2 className="font-semibold text-[var(--nx-text)]">{n.status === "ACTIVE" ? "5. Disconnect this number" : "Reconnect this number"}</h2>
@@ -1137,7 +1137,7 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
             ) : (
               <div className="mt-3 space-y-3">
                 <p className="text-[var(--nx-muted)]">Enable the saved connection in Nexadly, then check its Meta registration and messaging status in Connection.</p>
-                <button type="button" disabled={busy} onClick={() => void patch({ status: "ACTIVE" }, "Saved connection enabled in Nexadly. Check Meta registration and messaging status in Connection.")} className="nx-workspace-button nx-workspace-button-primary min-h-11">Enable saved connection</button>
+                <button type="button" disabled={busy} onClick={() => void patch({ status: "ACTIVE" }, "Saved connection enabled in Nexadly. Check Meta registration and messaging status in Connection.")} className="nx-workspace-button nx-workspace-button-primary min-h-10">Enable saved connection</button>
               </div>
             )}
             <dialog ref={disconnectDialog} aria-labelledby="disconnect-title"

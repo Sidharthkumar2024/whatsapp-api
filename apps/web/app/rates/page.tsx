@@ -229,14 +229,14 @@ export default function RatesPage() {
             setNotice(null);
             setErr(null);
           }}
-          className="shrink-0 rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
+          className="shrink-0 nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
         >
           {showForm ? "Close" : "Add rate"}
         </button>}
       </div>
 
       {showForm && canManage && (
-        <section className="mb-6 rounded-lg border border-slate-200 bg-white p-5">
+        <section className="mb-6 rounded-xl border border-slate-200 bg-white p-5">
           <h2 className="mb-4 text-sm font-semibold text-slate-900">New rate</h2>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <label className="text-sm">
@@ -245,7 +245,7 @@ export default function RatesPage() {
                 value={form.countryCode}
                 onChange={(e) => update("countryCode", e.target.value)}
                 placeholder="IN, US, or DEFAULT"
-                className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+                className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-sm"
               />
             </label>
             <label className="text-sm">
@@ -253,7 +253,7 @@ export default function RatesPage() {
               <select
                 value={form.category}
                 onChange={(e) => update("category", e.target.value as Category)}
-                className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm"
               >
                 {CATEGORIES.map((c) => (
                   <option key={c} value={c}>
@@ -267,7 +267,7 @@ export default function RatesPage() {
               <select
                 value={form.providerKey}
                 onChange={(e) => update("providerKey", e.target.value as Provider)}
-                className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm"
               >
                 {PROVIDERS.map((p) => (
                   <option key={p} value={p}>
@@ -283,7 +283,7 @@ export default function RatesPage() {
                 onChange={(e) => update("currency", e.target.value.toUpperCase())}
                 placeholder="INR"
                 maxLength={3}
-                className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+                className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-sm"
               />
             </label>
             <label className="text-sm">
@@ -295,7 +295,7 @@ export default function RatesPage() {
                 onChange={(e) => update("baseCost", e.target.value)}
                 placeholder="0.88"
                 inputMode="decimal"
-                className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+                className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-sm"
               />
             </label>
             <label className="text-sm">
@@ -307,7 +307,7 @@ export default function RatesPage() {
                 onChange={(e) => update("providerCost", e.target.value)}
                 placeholder="0 (optional)"
                 inputMode="decimal"
-                className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+                className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-sm"
               />
             </label>
             <label className="text-sm">
@@ -316,7 +316,7 @@ export default function RatesPage() {
                 value={form.taxBps}
                 onChange={(e) => update("taxBps", e.target.value)}
                 inputMode="numeric"
-                className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+                className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-sm"
               />
             </label>
             <label className="text-sm">
@@ -327,7 +327,7 @@ export default function RatesPage() {
                 value={form.gatewayFeeBps}
                 onChange={(e) => update("gatewayFeeBps", e.target.value)}
                 inputMode="numeric"
-                className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+                className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-sm"
               />
             </label>
             <label className="text-sm">
@@ -338,7 +338,7 @@ export default function RatesPage() {
                 type="datetime-local"
                 value={form.effectiveFrom}
                 onChange={(e) => update("effectiveFrom", e.target.value)}
-                className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+                className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-sm"
               />
             </label>
             <label className="text-sm">
@@ -349,7 +349,7 @@ export default function RatesPage() {
                 type="datetime-local"
                 value={form.effectiveTo}
                 onChange={(e) => update("effectiveTo", e.target.value)}
-                className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+                className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-sm"
               />
             </label>
             <label className="text-sm sm:col-span-2">
@@ -358,7 +358,7 @@ export default function RatesPage() {
                 value={form.notes}
                 onChange={(e) => update("notes", e.target.value)}
                 placeholder="optional"
-                className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+                className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-sm"
               />
             </label>
           </div>
@@ -374,7 +374,7 @@ export default function RatesPage() {
             <button
               onClick={() => void submitCreate()}
               disabled={saving}
-              className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+              className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
             >
               {saving ? "Saving…" : "Create rate"}
             </button>
@@ -387,12 +387,12 @@ export default function RatesPage() {
           value={country}
           onChange={(e) => setCountry(e.target.value)}
           placeholder="Country (IN, DEFAULT)"
-          className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
+          className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm"
         />
         <select
           value={category}
           onChange={(e) => setCategory(e.target.value as Category | "ALL")}
-          className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
+          className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm"
         >
           <option value="ALL">All categories</option>
           {CATEGORIES.map((c) => (
@@ -404,7 +404,7 @@ export default function RatesPage() {
         <select
           value={provider}
           onChange={(e) => setProvider(e.target.value as Provider | "ALL")}
-          className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
+          className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm"
         >
           <option value="ALL">All providers</option>
           {PROVIDERS.map((p) => (
@@ -424,7 +424,7 @@ export default function RatesPage() {
         <button
           onClick={() => void load()}
           disabled={busy}
-          className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+          className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
         >
           {busy ? "Refreshing…" : "Refresh"}
         </button>
@@ -434,17 +434,17 @@ export default function RatesPage() {
       </div>
 
       {err && (
-        <div className="mb-4 rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+        <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
           {err}
         </div>
       )}
       {notice && (
-        <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
           {notice}
         </div>
       )}
 
-      <section className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+      <section className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
             <tr>
@@ -500,7 +500,7 @@ export default function RatesPage() {
                   {r.isActive && canManage && (
                     <button
                       onClick={() => void deactivate(r.id)}
-                      className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                     >
                       Deactivate
                     </button>

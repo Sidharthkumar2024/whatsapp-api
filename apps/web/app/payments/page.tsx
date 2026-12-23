@@ -425,7 +425,7 @@ function NotificationCard({
   }, [item]);
 
   return (
-    <article className="rounded-lg border border-slate-200 bg-white">
+    <article className="rounded-xl border border-slate-200 bg-white">
       <button
         type="button"
         onClick={onToggle}
@@ -485,7 +485,7 @@ function NotificationCard({
               value={subject}
               disabled={saving || !canManage}
               onChange={(event) => setSubject(event.target.value)}
-              className="nx-workspace-field w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
+              className="nx-workspace-field w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
             />
           </label>
 
@@ -498,7 +498,7 @@ function NotificationCard({
               disabled={saving || !canManage}
               onChange={(event) => setMessage(event.target.value)}
               rows={5}
-              className="nx-workspace-field w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm leading-6 outline-none focus:border-emerald-500"
+              className="nx-workspace-field w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm leading-6 outline-none focus:border-emerald-500"
             />
           </label>
 
@@ -506,7 +506,7 @@ function NotificationCard({
             type="button"
             disabled={saving || !canManage}
             onClick={() => onSave({ enabled, subject, message })}
-            className="rounded-lg bg-slate-950 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
           >
             {saving ? "Saving..." : "Save template"}
           </button>
@@ -570,7 +570,7 @@ function GatewayCard({
 
       {open && (
         <div className="grid gap-4 border-t border-slate-100 p-5 lg:grid-cols-2">
-          <div className="rounded-lg border border-slate-200 p-4">
+          <div className="rounded-xl border border-slate-200 p-4">
             <fieldset disabled={saving || !canManage} className="text-[var(--nx-text)]">
               <legend className="text-sm font-semibold text-slate-700">
                 Gateway status
@@ -605,7 +605,7 @@ function GatewayCard({
                 value={mode}
               disabled={saving || !canManage}
                 onChange={(event) => setMode(event.target.value)}
-                className="nx-workspace-field w-full rounded-lg border border-slate-200 px-3 py-2.5 outline-none focus:border-emerald-500"
+                className="nx-workspace-field w-full rounded-xl border border-slate-200 px-3 py-2.5 outline-none focus:border-emerald-500"
               >
                 <option value="test">Test</option>
                 <option value="live">Live</option>
@@ -617,13 +617,13 @@ function GatewayCard({
               type="button"
               disabled={saving || !canManage}
               onClick={() => onSave({ enabled, mode, instructions })}
-              className="mt-4 rounded-lg bg-slate-950 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+              className="mt-4 nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
             >
               {saving ? "Saving..." : "Save gateway"}
             </button>
           </div>
 
-          <div className="rounded-lg border border-slate-200 p-4">
+          <div className="rounded-xl border border-slate-200 p-4">
             <div className="text-sm font-semibold text-slate-700">
               Credential routing
             </div>
@@ -639,7 +639,7 @@ function GatewayCard({
               disabled={saving || !canManage}
                 onChange={(event) => setInstructions(event.target.value)}
                 rows={5}
-                className="nx-workspace-field w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm leading-6 outline-none focus:border-emerald-500"
+                className="nx-workspace-field w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm leading-6 outline-none focus:border-emerald-500"
               />
             </label>
             {canOpenVault && <Link

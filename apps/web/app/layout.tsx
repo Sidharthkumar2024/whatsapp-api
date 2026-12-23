@@ -1,6 +1,7 @@
 import { WorkspaceBoundary } from "../src/components/WorkspaceBoundary";
 import { WhatsAppCalling } from "../src/components/WhatsAppCalling";
 import { AuthRecoveryProvider } from "../src/components/AuthRecoveryProvider";
+import { HashTarget } from "../src/components/HashTarget";
 import type { Metadata } from "next";
 import "../src/globals.css";
 import { I18nProvider } from "../src/i18n/I18nProvider";
@@ -70,6 +71,7 @@ export default function RootLayout({
         </noscript>
       </head>
       <body className="h-full antialiased">
+        <HashTarget />
         <I18nProvider><AuthRecoveryProvider><WorkspaceBoundary>{children}</WorkspaceBoundary><WhatsAppCalling /></AuthRecoveryProvider></I18nProvider>
       </body>
     </html>

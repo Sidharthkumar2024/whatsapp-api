@@ -99,7 +99,7 @@ export default function AiSegmentPage() {
           <button
             type="submit"
             disabled={busy || !request.trim()}
-            className="rounded-md bg-emerald-600 px-5 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
           >
             {busy ? "Generating…" : "✦ Build segment"}
           </button>

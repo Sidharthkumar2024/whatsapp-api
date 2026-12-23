@@ -191,7 +191,7 @@ export function BookingStaffDialog({ open, onClose, onChanged, members, services
         Add the people customers book with. Each person can have their own hours, services and time off.
         Once someone is added, free times come from their calendars and each booking goes to a free person.
       </p>
-      {err && <p role="alert" className="mb-3 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2 text-sm nx-action-danger">{err}</p>}
+      {err && <p role="alert" className="mb-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2 text-sm nx-action-danger">{err}</p>}
 
       {!data ? (
         !err && <p role="status" className="text-sm text-[var(--nx-muted)]">Loading booking staff…</p>
@@ -205,7 +205,7 @@ export function BookingStaffDialog({ open, onClose, onChanged, members, services
               <input type="number" min={1} max={100} value={draft.capacity} onChange={(e) => setDraft({ ...draft, capacity: Number(e.target.value) })} className={field} />
             </label>
           </div>
-          <label className="flex min-h-11 items-center gap-2 rounded-xl border border-[var(--nx-border)] px-3 text-sm">
+          <label className="flex min-h-10 items-center gap-2 rounded-xl border border-[var(--nx-border)] px-3 text-sm">
             <input type="checkbox" className="size-4 shrink-0 accent-emerald-600" checked={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} />
             Takes new bookings
           </label>

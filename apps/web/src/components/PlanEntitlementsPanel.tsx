@@ -100,16 +100,16 @@ export function PlanEntitlementsPanel({ planId, canManage, onDirtyChange }: { pl
           {policy?.integrations?.allowedTypes?.length === 0 && <p className="nx-status-danger text-xs">No integrations selected. Connecting or using these connectors will be blocked until you select one or turn off the restriction.</p>}
           {invalidFields.length > 0 && <p role="alert" className="nx-status-danger text-sm">Caps must be whole numbers from 0 to 2,147,483,647.</p>}
           <div className="flex flex-wrap gap-2">
-            <button type="submit" disabled={!dirty || invalidFields.length > 0} className="nx-workspace-button nx-workspace-button-primary min-h-11">{saving ? "Saving policy…" : "Save channel policy"}</button>
-            <button type="button" disabled={policy === null && !saved.invalid} onClick={() => { setPolicy(null); setInvalidFields([]); setNotice(null); }} className="nx-workspace-button min-h-11">Use legacy defaults</button>
-            {dirty && <button type="button" onClick={() => { setPolicy(saved.entitlements); setInvalidFields([]); setError(null); setNotice(null); }} className="nx-workspace-button min-h-11">Discard policy changes</button>}
+            <button type="submit" disabled={!dirty || invalidFields.length > 0} className="nx-workspace-button nx-workspace-button-primary min-h-10">{saving ? "Saving policy…" : "Save channel policy"}</button>
+            <button type="button" disabled={policy === null && !saved.invalid} onClick={() => { setPolicy(null); setInvalidFields([]); setNotice(null); }} className="nx-workspace-button min-h-10">Use legacy defaults</button>
+            {dirty && <button type="button" onClick={() => { setPolicy(saved.entitlements); setInvalidFields([]); setError(null); setNotice(null); }} className="nx-workspace-button min-h-10">Discard policy changes</button>}
           </div>
         </fieldset>
       </form>}
-      <button type="button" disabled={loading || saving || dirty} onClick={() => void load()} className="nx-workspace-button mt-3 min-h-11">Refresh policy</button>
+      <button type="button" disabled={loading || saving || dirty} onClick={() => void load()} className="nx-workspace-button mt-3 min-h-10">Refresh policy</button>
       {conflict && <button type="button" disabled={loading || saving} onClick={() => {
         if (window.confirm("Replace your unsaved policy selection with the latest saved policy?")) void load();
-      }} className="nx-workspace-button ms-2 mt-3 min-h-11">Reload latest policy</button>}
+      }} className="nx-workspace-button ms-2 mt-3 min-h-10">Reload latest policy</button>}
       {dirty && <p className="mt-2 text-xs text-[var(--nx-muted)]">Unsaved policy changes</p>}
     </>}
   </section>;

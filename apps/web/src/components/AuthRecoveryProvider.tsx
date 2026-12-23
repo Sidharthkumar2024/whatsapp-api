@@ -78,7 +78,7 @@ function RecoveryDialog({ recovery }: { recovery: Recovery }) {
         <Dialog.Description className="mt-2 text-sm text-[var(--nx-muted)]">Your sign-in and saved drafts are unchanged. Workspace access stays locked until the session is verified.</Dialog.Description>
         <p role="status" className={`mt-4 text-sm ${dark ? "text-red-300" : "text-red-700"}`}>{recovery.message}</p>
         {remaining > 0 && <p className="mt-2 text-sm text-[var(--nx-muted)]">Retry in {remaining} {remaining === 1 ? "second" : "seconds"}.</p>}
-        <button type="button" disabled={remaining > 0} className="nx-workspace-button-primary mt-5 min-h-11 rounded-lg border px-4 py-2 text-sm font-semibold disabled:opacity-60"
+        <button type="button" disabled={remaining > 0} className="nx-workspace-button-primary mt-5 min-h-10 rounded-xl border px-4 py-2 text-sm font-semibold disabled:opacity-60"
           onClick={() => { if (Date.now() >= recovery.retryAt && browserSessionIsCurrent(recovery.session)) recovery.retry(); }}>Retry session check</button>
       </Dialog.Content>
     </Dialog.Portal>

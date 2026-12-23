@@ -435,19 +435,19 @@ export default function DashboardBillingPage() {
         </div>
         {billing && billing.catalogSource !== "PARTNER" && <a
           href="/pricing"
-          className="nx-workspace-button min-h-11 px-4 font-semibold"
+          className="nx-workspace-button min-h-10 px-4 font-semibold"
         >
           {t("billing.publicPricing")}
         </a>}
       </header>
 
       {err && (
-        <div role="alert" className="mb-4 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950 p-3 text-sm text-red-700 dark:text-red-300">
+        <div role="alert" className="mb-4 rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950 p-3 text-sm text-red-700 dark:text-red-300">
           {err.message || t(err.fallback)}
         </div>
       )}
       {notice && (
-        <div role="status" className="mb-4 rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950 p-3 text-sm text-emerald-700 dark:text-emerald-300">
+        <div role="status" className="mb-4 rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950 p-3 text-sm text-emerald-700 dark:text-emerald-300">
           {notice}
         </div>
       )}
@@ -461,13 +461,13 @@ export default function DashboardBillingPage() {
           ) : (
             <>
               <div><h2 className="font-semibold text-[var(--nx-text)]">Your partner’s customer plans</h2><p className="mt-1 text-sm leading-6 text-[var(--nx-muted)]">The prices below are published by your partner. Your partner manages account activation, renewals and payment options.</p></div>
-              <a href="/billing/partner-payments" className="nx-workspace-button nx-workspace-button-primary min-h-12 px-4">Partner payment options</a>
+              <a href="/billing/partner-payments" className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4">Partner payment options</a>
             </>
           )}
         </section>
       )}
       {requestedPlan && billing && (
-        <div className="mb-4 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-sm text-[var(--nx-text)]">
+        <div className="mb-4 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-sm text-[var(--nx-text)]">
           {planFromPricing
             ? t("billing.selectedFromPricing", { plan: planFromPricing.displayName })
             : t("billing.planUnavailable")}
@@ -482,10 +482,10 @@ export default function DashboardBillingPage() {
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
             {openCheckoutUrl && (
-              <a href={openCheckoutUrl} className="nx-workspace-button nx-workspace-button-primary min-h-11">Continue payment</a>
+              <a href={openCheckoutUrl} className="nx-workspace-button nx-workspace-button-primary min-h-10">Continue payment</a>
             )}
             {openCheckout.status !== "REVIEW" && (
-              <button type="button" className="nx-workspace-button min-h-11" disabled={requesting} onClick={() => void checkCheckoutStatus(openCheckout.id)}>
+              <button type="button" className="nx-workspace-button min-h-10" disabled={requesting} onClick={() => void checkCheckoutStatus(openCheckout.id)}>
                 Check payment status
               </button>
             )}
@@ -502,7 +502,7 @@ export default function DashboardBillingPage() {
               {scheduledPlan?.priceInPaisa === 0 ? " Activation follows the Free plan limits." : " Confirm payment at the full plan price to start the new term."}
             </p>
           </div>
-          <button type="button" className="nx-workspace-button min-h-11 shrink-0" disabled={!canScheduleChanges} onClick={() => void updateDowngrade(null)}>
+          <button type="button" className="nx-workspace-button min-h-10 shrink-0" disabled={!canScheduleChanges} onClick={() => void updateDowngrade(null)}>
             Cancel scheduled downgrade
           </button>
         </section>
@@ -510,7 +510,7 @@ export default function DashboardBillingPage() {
       {canManageDowngrades && downgrade === null && hasActivePaidPlan && (
         <div className="nx-surface mb-5 flex flex-wrap items-center justify-between gap-3 p-4">
           <p role="status" className="text-sm text-[var(--nx-muted)]">Downgrade options are temporarily unavailable.</p>
-          <button type="button" className="nx-workspace-button min-h-11" disabled={requesting} onClick={() => {
+          <button type="button" className="nx-workspace-button min-h-10" disabled={requesting} onClick={() => {
             setDowngradeRead(null);
             setDowngradeRetry(current => current + 1);
           }}>Retry downgrade options</button>
@@ -521,14 +521,14 @@ export default function DashboardBillingPage() {
         billingLoading ? (
           <p role="status" className="p-5 text-sm text-[var(--nx-muted)]">{t("billing.loadingPlans")}</p>
         ) : (
-          <button type="button" className="nx-workspace-button min-h-11" onClick={() => void loadBilling(requestedPlan)}>Retry</button>
+          <button type="button" className="nx-workspace-button min-h-10" onClick={() => void loadBilling(requestedPlan)}>Retry</button>
         )
       ) : (
         <>
           <section className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
-            <div className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-sm">
+            <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-sm">
               <div className="flex items-start gap-4">
-                <span className="inline-flex h-11 w-11 flex-none items-center justify-center rounded-lg bg-slate-950 text-white">
+                <span className="inline-flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-slate-950 text-white">
                   <CreditCard className="h-5 w-5" />
                 </span>
                 <div className="min-w-0 flex-1">
@@ -590,10 +590,10 @@ export default function DashboardBillingPage() {
               ref={planReview}
               aria-labelledby="billing-plan-review-heading"
               tabIndex={-1}
-              className="scroll-mt-24 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--nx-control-selected-border)]"
+              className="scroll-mt-24 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--nx-control-selected-border)]"
             >
               <div className="flex items-center gap-3">
-                <span className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
+                <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
                   <Sparkles className="h-5 w-5" />
                 </span>
                 <div>
@@ -656,7 +656,7 @@ export default function DashboardBillingPage() {
                   {resellerCatalog ? (
                     <a
                       href={resellerPlanSupportHref(selectedPlan.id)}
-                      className="nx-workspace-button nx-workspace-button-primary mt-5 min-h-11 w-full gap-2 px-4 font-semibold"
+                      className="nx-workspace-button nx-workspace-button-primary mt-5 min-h-10 w-full gap-2 px-4 font-semibold"
                     >
                       <Send aria-hidden="true" className="h-4 w-4" />
                       Contact reseller about this plan
@@ -670,7 +670,7 @@ export default function DashboardBillingPage() {
                     }}
                     disabled={requesting || (selectedOffer ? Boolean(openCheckout)
                       : selectedIsScheduled || currentPlanId === selectedPlan.id || (Boolean(canScheduleSelected) && !canScheduleChanges))}
-                    className="nx-workspace-button nx-workspace-button-primary mt-5 min-h-11 w-full gap-2 px-4 font-semibold"
+                    className="nx-workspace-button nx-workspace-button-primary mt-5 min-h-10 w-full gap-2 px-4 font-semibold"
                   >
                     {selectedOffer ? <CreditCard className="h-4 w-4" /> : <Send className="h-4 w-4" />}
                     {requesting
@@ -700,7 +700,7 @@ export default function DashboardBillingPage() {
                   <label htmlFor="plan-payment-provider">Payment provider</label>
                   <select
                     id="plan-payment-provider"
-                    className="nx-workspace-select min-h-11"
+                    className="nx-workspace-select min-h-10"
                     disabled={requesting || Boolean(openCheckout)}
                     value={selectedGateway}
                     onChange={(event) => {
@@ -776,7 +776,7 @@ export default function DashboardBillingPage() {
                         onClick={() => void buyPlan(offer, selectedGateway)}
                         disabled={requesting || Boolean(openCheckout)}
                         aria-describedby={checkoutDetailsId}
-                        className="nx-workspace-button nx-workspace-button-primary mt-5 min-h-11 w-full px-4 font-semibold"
+                        className="nx-workspace-button nx-workspace-button-primary mt-5 min-h-10 w-full px-4 font-semibold"
                       >
                         {isUpgradeOffer(offer) ? "Upgrade Now" : "Buy Now"}
                       </button>
@@ -816,12 +816,12 @@ export default function DashboardBillingPage() {
       {billing?.templateDeliveryFees && (billing.templateDeliveryFees.enabled || billing.templateDeliveryFees.deliveredCount > 0) && (
         <TemplateDeliveryFeeSummary fees={billing.templateDeliveryFees} />
       )}
-      <section aria-labelledby="billing-history-heading" className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-sm">
+      <section aria-labelledby="billing-history-heading" className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-sm">
         <div>
           <h2 id="billing-history-heading" className="text-base font-semibold text-[var(--nx-text)]">Payment history</h2>
           <p className="mt-1 text-sm text-[var(--nx-muted)]">View Nexadly wallet transactions.</p>
         </div>
-        <a href="/dashboard/wallet" className="inline-flex min-h-10 items-center rounded-lg border border-[var(--nx-border)] px-3 text-sm font-semibold text-[var(--nx-text)] transition hover:bg-[var(--nx-surface-raised)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700">
+        <a href="/dashboard/wallet" className="nx-workspace-button min-h-10 rounded-xl px-4">
           View payment history
         </a>
       </section>

@@ -173,7 +173,7 @@ export default function WhatsAppNotificationsPage() {
                       type="tel"
                       autoComplete="tel"
                       maxLength={30}
-                      className="nx-workspace-field mt-2 min-h-11 w-full"
+                      className="nx-workspace-field mt-2 min-h-10 w-full"
                       aria-describedby="delivery-number-help"
                     />
                     <span id="delivery-number-help" className="mt-2 block text-sm font-normal text-[var(--nx-muted)]">
@@ -207,7 +207,7 @@ export default function WhatsAppNotificationsPage() {
                   <p className="max-w-2xl text-sm text-[var(--nx-muted)]">
                     Accepted alerts use wallet credits. Rejected alerts and confirmed delivery failures are refunded.
                   </p>
-                  <button type="submit" className="nx-workspace-button nx-workspace-button-primary min-h-11">
+                  <button type="submit" className="nx-workspace-button nx-workspace-button-primary min-h-10">
                     {busy ? "Saving…" : "Save preferences"}
                   </button>
                 </div>

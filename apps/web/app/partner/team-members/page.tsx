@@ -324,7 +324,7 @@ function PartnerTeamMembersWorkspace({ user, signOut }: {
             type="button"
             onClick={() => setShowInvite(true)}
             disabled={busy || !membersReady}
-            className="min-h-12 inline-flex w-fit items-center gap-2 rounded-xl bg-[#0b8560] px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-black/5 transition hover:bg-[#0b7454] disabled:cursor-not-allowed disabled:opacity-50"
+            className="w-fit nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             Add team member
@@ -335,7 +335,7 @@ function PartnerTeamMembersWorkspace({ user, signOut }: {
       {loadError ? (
         <div role="alert" className="mb-5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-700">
           <p>{loadError}</p>
-          <button type="button" onClick={() => void loadMembers()} disabled={busy} className="mt-2 min-h-10 rounded-lg border border-[var(--nx-border)] px-3 py-2 font-semibold text-[var(--nx-text)] disabled:opacity-50">
+          <button type="button" onClick={() => void loadMembers()} disabled={busy} className="mt-2 nx-workspace-button min-h-10 rounded-xl px-4">
             Retry loading team members
           </button>
         </div>
@@ -633,14 +633,14 @@ function PartnerTeamMembersWorkspace({ user, signOut }: {
               <button
                 type="button"
                 onClick={() => setShowInvite(false)}
-                className="rounded-xl border border-[var(--nx-border)] px-4 py-2.5 text-sm font-semibold text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)]"
+                className="nx-workspace-button min-h-10 rounded-xl px-4"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={busy || !membersReady}
-                className="min-h-12 rounded-xl bg-[#0b8560] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#0b7454] disabled:cursor-not-allowed disabled:opacity-50"
+                className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
               >
                 {busy ? "Creating…" : "Create member"}
               </button>

@@ -58,7 +58,7 @@ test("White-label owner publishes a distinct retail price and can reload it with
   await page.screenshot({ path: test.info().outputPath("nexa-partner-retail-pricing-dark.png"), animations: "disabled" });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await expect(page.getByRole("button", { name: "Save Growth price", exact: true })).toHaveCSS("min-height", "48px");
+  await expect(page.getByRole("button", { name: "Save Growth price", exact: true })).toHaveCSS("min-height", "44px");
 });
 
 test("Reseller pricing shows the configured public catalog and wholesale allowance without retail editing", async ({ page, baseURL }) => {

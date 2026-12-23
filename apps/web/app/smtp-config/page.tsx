@@ -228,7 +228,7 @@ export default function SmtpConfigPage() {
         </div>
 
         <div className="mt-6 flex items-center justify-end">
-          <button type="submit" className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
+          <button type="submit" className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">
             {busy ? "Saving..." : "Save configuration"}
           </button>
         </div>
@@ -253,7 +253,7 @@ export default function SmtpConfigPage() {
             type="button"
             onClick={() => void sendTest()}
             disabled={!canEdit || !testTo.trim()}
-            className="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-50"
+            className="nx-workspace-button min-h-10 rounded-xl px-4"
           >
             {testBusy ? "Sending..." : "Send test"}
           </button>

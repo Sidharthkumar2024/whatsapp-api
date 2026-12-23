@@ -94,7 +94,7 @@ test("Partner customer cards keep provisioning, filtering and status actions usa
   await page.goto("/partner/customers");
   await expect(page.getByRole("heading", { name: "Customers", exact: true })).toBeVisible();
   await expect(page.getByText("Studio Bloom", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Add customer", exact: true })).toHaveCSS("min-height", "48px");
+  await expect(page.getByRole("button", { name: "Add customer", exact: true })).toHaveCSS("min-height", "40px");
   await page.screenshot({ path: test.info().outputPath("nexa-partner-customers-light.png"), fullPage: true, animations: "disabled" });
   await page.getByRole("combobox", { name: "Filter customers by status" }).selectOption("SUSPENDED");
   await expect(page.getByText("Studio Bloom", { exact: true })).toHaveCount(0);

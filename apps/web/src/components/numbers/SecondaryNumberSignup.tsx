@@ -117,18 +117,18 @@ export function SecondaryNumberSignup({ numberId, onConnected, onManualSetup, di
           <p id="extra-number-pin-help" className="text-xs leading-5 text-[var(--nx-muted)]">If this number already has a PIN, use it. Otherwise choose a new one and keep it safe. This is not the SMS code.</p>
           {error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
           <div className="flex flex-wrap gap-2">
-            <button type="submit" disabled={busy || pin.length !== 6} className="nx-workspace-button nx-workspace-button-primary min-h-11">{busy ? "Registering…" : "Register number"}</button>
-            <button type="button" disabled={busy} onClick={closeChoice} className="nx-workspace-button min-h-11">Do this later</button>
+            <button type="submit" disabled={busy || pin.length !== 6} className="nx-workspace-button nx-workspace-button-primary min-h-10">{busy ? "Registering…" : "Register number"}</button>
+            <button type="button" disabled={busy} onClick={closeChoice} className="nx-workspace-button min-h-10">Do this later</button>
           </div>
         </form> : <><div className="mb-4 flex items-start justify-between gap-3"><h2 id="extra-number-choice-heading" className="text-lg font-semibold">Choose how to add another number</h2><button type="button" aria-label="Close number setup options" disabled={busy && !authorizing} onClick={closeChoice} className="nx-workspace-button min-h-10">Close</button></div>
         <section className="space-y-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
           <h3 className="font-semibold">Connect automatically with Meta</h3>
           <p className="text-sm leading-6 text-[var(--nx-muted)]">Choose another Cloud API number you control. Approve access and select its business account and phone number in Meta. This adds an extra number and keeps your primary sender.</p>
-          <button type="button" disabled={!setup || busy} className="nx-workspace-button nx-workspace-button-primary min-h-11" onClick={() => void connect()}>{busy ? authorizing ? "Connecting with Meta…" : "Saving number…" : "Continue with Meta"}</button>
+          <button type="button" disabled={!setup || busy} className="nx-workspace-button nx-workspace-button-primary min-h-10" onClick={() => void connect()}>{busy ? authorizing ? "Connecting with Meta…" : "Saving number…" : "Continue with Meta"}</button>
           {progress}{feedback}
         </section>
-        <section className="mt-4 space-y-2"><h3 className="font-semibold">Already have Meta credentials?</h3><p className="text-sm leading-6 text-[var(--nx-muted)]">Manual setup is available for a WhatsApp account and phone number you already manage.</p><Link href="/whatsapp-settings#whatsapp-numbers" className="nx-workspace-button min-h-11" aria-disabled={busy && !authorizing} onClick={event => { if (busy && !authorizing) event.preventDefault(); else { closeChoice(); onManualSetup?.(); } }}>Open manual number setup</Link></section>
-        <section className="mt-4 space-y-2 border-t border-[var(--nx-border)] pt-4"><h3 className="font-semibold">Business app or another provider</h3><p className="text-sm leading-6 text-[var(--nx-muted)]">Coexistence and provider moves have separate prerequisites and guided support.</p><Link href="/whatsapp-settings#number-setup-options" aria-disabled={busy && !authorizing} onClick={event => { if (busy && !authorizing) event.preventDefault(); else closeChoice(); }} className="nx-workspace-button min-h-11">Review existing-number options</Link></section></>}
+        <section className="mt-4 space-y-2"><h3 className="font-semibold">Already have Meta credentials?</h3><p className="text-sm leading-6 text-[var(--nx-muted)]">Manual setup is available for a WhatsApp account and phone number you already manage.</p><Link href="/whatsapp-settings#whatsapp-numbers" className="nx-workspace-button min-h-10" aria-disabled={busy && !authorizing} onClick={event => { if (busy && !authorizing) event.preventDefault(); else { closeChoice(); onManualSetup?.(); } }}>Open manual number setup</Link></section>
+        <section className="mt-4 space-y-2 border-t border-[var(--nx-border)] pt-4"><h3 className="font-semibold">Business app or another provider</h3><p className="text-sm leading-6 text-[var(--nx-muted)]">Coexistence and provider moves have separate prerequisites and guided support.</p><Link href="/whatsapp-settings#number-setup-options" aria-disabled={busy && !authorizing} onClick={event => { if (busy && !authorizing) event.preventDefault(); else closeChoice(); }} className="nx-workspace-button min-h-10">Review existing-number options</Link></section></>}
       </dialog>}
     </div>
   );

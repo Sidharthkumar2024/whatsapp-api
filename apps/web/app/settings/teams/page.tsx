@@ -437,7 +437,7 @@ export default function TeamsSettingsPage() {
               setShowInvite(true);
               setActiveTab("members");
             }}
-            className="nx-workspace-button nx-workspace-button-primary min-h-11 gap-2 px-4 font-semibold"
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 gap-2 px-4 font-semibold"
           >
             <UserPlus className="h-4 w-4" aria-hidden="true" />
             Add agent
@@ -452,12 +452,12 @@ export default function TeamsSettingsPage() {
         </section>
 
         {error && (
-          <div role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
             {error}
           </div>
         )}
         {notice && (
-          <div role="status" className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
             {notice}
           </div>
         )}
@@ -570,7 +570,7 @@ export default function TeamsSettingsPage() {
                       <h3 id="invite-number-access" className="inline-flex items-center gap-2 text-sm font-semibold">
                         <MessageCircle aria-hidden="true" className="size-4 text-[var(--ag-green-strong)]" /> WhatsApp Business number access
                       </h3>
-                      <Link href="/settings/roles" className="nx-workspace-button min-h-11"><ShieldCheck size={16} aria-hidden="true" /> Manage custom roles</Link>
+                      <Link href="/settings/roles" className="nx-workspace-button min-h-10"><ShieldCheck size={16} aria-hidden="true" /> Manage custom roles</Link>
                     </div>
                     <p className="mt-1 text-xs leading-5 text-[var(--nx-muted)]">Choose a role to control access to the connected WhatsApp Business API numbers in this workspace.</p>
                     <div className="mt-2 space-y-1.5" aria-live="polite">
@@ -578,7 +578,7 @@ export default function TeamsSettingsPage() {
                       {accessibleNumbers?.length ? (
                         <ul className="mt-2 flex flex-wrap gap-2.5" aria-label="Accessible WhatsApp Business numbers">
                           {accessibleNumbers.map((number) => (
-                            <li key={number.id} className="flex min-h-11 max-w-full items-center gap-2 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-sm font-medium text-[var(--nx-text)]">
+                            <li key={number.id} className="flex min-h-10 max-w-full items-center gap-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-sm font-medium text-[var(--nx-text)]">
                               <Smartphone size={16} className="shrink-0 text-[var(--ag-green-strong)]" aria-hidden="true" />
                               <span className="min-w-0 break-words">{numberLabel(number)}</span>
                             </li>
@@ -591,7 +591,7 @@ export default function TeamsSettingsPage() {
                 <button
                   type="submit"
                   disabled={busyKey === "invite" || Boolean(invite.customRoleId && !invitedRole)}
-                  className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-50"
+                  className="mt-4 nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
                 >
                   <MailPlus className="h-4 w-4" aria-hidden="true" />
                   {busyKey === "invite" ? "Sending…" : "Send invitation"}
@@ -606,7 +606,7 @@ export default function TeamsSettingsPage() {
                   <p className="text-sm text-[var(--nx-muted)]">Each member can have one primary team.</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {!showInvite && user.role === "BUSINESS_ADMIN" && <Link href="/settings/roles" className="nx-workspace-button min-h-11"><ShieldCheck size={16} aria-hidden="true" /> Manage custom roles</Link>}
+                  {!showInvite && user.role === "BUSINESS_ADMIN" && <Link href="/settings/roles" className="nx-workspace-button min-h-10"><ShieldCheck size={16} aria-hidden="true" /> Manage custom roles</Link>}
                   <label className="relative block min-w-0 flex-[1_1_12rem] sm:w-64">
                     <span className="sr-only">Search members</span>
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--nx-subtle)]" aria-hidden="true" />
@@ -614,7 +614,7 @@ export default function TeamsSettingsPage() {
                       value={search}
                       onChange={(event) => setSearch(event.target.value)}
                       placeholder="Search name, email, role…"
-                      className="nx-workspace-field min-h-11 w-full pl-9"
+                      className="nx-workspace-field min-h-10 w-full pl-9"
                     />
                   </label>
                 </div>
@@ -733,7 +733,7 @@ export default function TeamsSettingsPage() {
               <button
                 type="button"
                 onClick={() => (showTeamForm ? resetTeamForm() : setShowTeamForm(true))}
-                className="nx-workspace-button min-h-11 gap-2 px-4 font-semibold"
+                className="nx-workspace-button min-h-10 gap-2 px-4 font-semibold"
               >
                 <Users className="h-4 w-4" aria-hidden="true" />
                 {showTeamForm ? "Cancel" : "Create team"}
@@ -772,7 +772,7 @@ export default function TeamsSettingsPage() {
                   <button
                     type="submit"
                     disabled={busyKey === "team-form"}
-                    className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4 font-semibold"
+                    className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4 font-semibold"
                   >
                     {busyKey === "team-form" ? "Saving…" : editingTeamId ? "Save changes" : "Create team"}
                   </button>

@@ -380,7 +380,7 @@ function CallingWorkspace() {
           <p className="mt-2 max-w-2xl text-sm text-[var(--nx-muted)]">Review recorded call activity, place agent-assisted calls and manage your voice connection.</p>
         </div>
         <div className="flex flex-col items-start gap-2 sm:items-end">
-          <button type="button" onClick={() => void refreshCalls()} disabled={callsRefreshing} className="nx-workspace-button min-h-11 gap-2">
+          <button type="button" onClick={() => void refreshCalls()} disabled={callsRefreshing} className="nx-workspace-button min-h-10 gap-2">
             <RefreshCw className={`size-4 ${callsRefreshing ? "animate-spin" : ""}`} aria-hidden="true" />
             {callsRefreshing ? "Refreshing calls…" : "Refresh calls"}
           </button>
@@ -397,7 +397,7 @@ function CallingWorkspace() {
             else if (event.key === "End") next = VIEWS.length - 1;
             else return;
             event.preventDefault(); setView(VIEWS[next].id); document.getElementById(`calling-tab-${VIEWS[next].id}`)?.focus();
-          }} className="nx-workspace-tab min-h-11 shrink-0 gap-2 px-3">
+          }} className="nx-workspace-tab min-h-10 shrink-0 gap-2 px-3">
           <Icon className="size-4" aria-hidden="true" />{label}
         </button>)}
       </div>
@@ -427,20 +427,20 @@ function CallingWorkspace() {
           <h2 className="text-base font-semibold text-slate-950">Live click-to-call</h2>
           <p className="mt-1 text-xs text-slate-500">The provider rings the agent first, then securely bridges the customer.</p>
           <div className="mt-3 space-y-3">
-            <div className="block text-sm text-slate-700"><label htmlFor="calling-number">Calling number</label><select id="calling-number" required value={liveNumberId} onChange={(e) => setLiveNumberId(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"><option value="">Choose a connected voice number</option>{numbers.filter((number) => number.provider === "TWILIO" && number.status === "ACTIVE").map((number) => <option key={number.id} value={number.id}>{number.phoneNumber} · {number.label ?? "Twilio"}</option>)}</select></div>
+            <div className="block text-sm text-slate-700"><label htmlFor="calling-number">Calling number</label><select id="calling-number" required value={liveNumberId} onChange={(e) => setLiveNumberId(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2"><option value="">Choose a connected voice number</option>{numbers.filter((number) => number.provider === "TWILIO" && number.status === "ACTIVE").map((number) => <option key={number.id} value={number.id}>{number.phoneNumber} · {number.label ?? "Twilio"}</option>)}</select></div>
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="text-sm text-slate-700">Agent phone<input required value={agentNumber} onChange={(e) => setAgentNumber(e.target.value)} placeholder="+91…" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2" /></label>
-              <label className="text-sm text-slate-700">Customer phone<input required value={customerNumber} onChange={(e) => setCustomerNumber(e.target.value)} placeholder="+91…" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2" /></label>
+              <label className="text-sm text-slate-700">Agent phone<input required value={agentNumber} onChange={(e) => setAgentNumber(e.target.value)} placeholder="+91…" className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" /></label>
+              <label className="text-sm text-slate-700">Customer phone<input required value={customerNumber} onChange={(e) => setCustomerNumber(e.target.value)} placeholder="+91…" className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" /></label>
             </div>
           </div>
-          <button disabled={liveBusy || !liveNumberId} className="mt-3 rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{liveBusy ? "Placing…" : "Call agent & bridge customer"}</button>
+          <button disabled={liveBusy || !liveNumberId} className="mt-3 nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">{liveBusy ? "Placing…" : "Call agent & bridge customer"}</button>
         </form>
       </section>}
 
       {view === "logs" && <section id="calling-panel-logs" role="tabpanel" aria-labelledby="calling-tab-logs" className="min-w-0 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div><h2 className="text-lg font-semibold">Call Logs</h2><p className="mt-1 text-sm text-[var(--nx-muted)]">Provider calls and manually recorded calls. Summaries use saved call details or transcript excerpts; they are not an AI analysis.</p></div>
-          <button type="button" disabled={!callsLoaded || invalidDates || !filteredCalls.length} onClick={downloadCsv} className="nx-workspace-button min-h-11 gap-2"><Download className="size-4" aria-hidden="true" />Export filtered CSV</button>
+          <button type="button" disabled={!callsLoaded || invalidDates || !filteredCalls.length} onClick={downloadCsv} className="nx-workspace-button min-h-10 gap-2"><Download className="size-4" aria-hidden="true" />Export filtered CSV</button>
         </div>
         <div className="nx-surface grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-5" aria-label="Call log filters">
           <label className="text-xs font-medium">Search calls<input value={search} onChange={event => { setSearch(event.target.value); setPage(1); }} placeholder="Number, provider, summary…" className="nx-workspace-field mt-1 w-full" /></label>
@@ -463,24 +463,24 @@ function CallingWorkspace() {
         <form onSubmit={logCall} className="mt-3 flex flex-wrap items-end gap-2">
           <div className="text-sm font-medium text-slate-700">
             <label htmlFor="manual-call-direction">Direction</label>
-            <select id="manual-call-direction" value={direction} onChange={(e) => setDirection(e.target.value)} className="mt-1 block rounded-md border border-slate-300 px-3 py-2 text-sm">
+            <select id="manual-call-direction" value={direction} onChange={(e) => setDirection(e.target.value)} className="mt-1 block rounded-xl border border-slate-300 px-3 py-2 text-sm">
               <option value="OUTBOUND">OUTBOUND</option>
               <option value="INBOUND">INBOUND</option>
             </select>
           </div>
           <label className="text-sm font-medium text-slate-700">
             From
-            <input value={from} onChange={(e) => setFrom(e.target.value)} required className="mt-1 block w-40 rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            <input value={from} onChange={(e) => setFrom(e.target.value)} required className="mt-1 block w-40 rounded-xl border border-slate-300 px-3 py-2 text-sm" />
           </label>
           <label className="text-sm font-medium text-slate-700">
             To
-            <input value={to} onChange={(e) => setTo(e.target.value)} required className="mt-1 block w-40 rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            <input value={to} onChange={(e) => setTo(e.target.value)} required className="mt-1 block w-40 rounded-xl border border-slate-300 px-3 py-2 text-sm" />
           </label>
           <label className="text-sm font-medium text-slate-700">
             Duration (s)
-            <input type="number" min={0} value={duration} onChange={(e) => setDuration(Number(e.target.value))} className="mt-1 block w-24 rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            <input type="number" min={0} value={duration} onChange={(e) => setDuration(Number(e.target.value))} className="mt-1 block w-24 rounded-xl border border-slate-300 px-3 py-2 text-sm" />
           </label>
-          <button type="submit" className="rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white">Log call</button>
+          <button type="submit" className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">Log call</button>
         </form>
         </details>
       </section>}
@@ -491,21 +491,21 @@ function CallingWorkspace() {
           <h2 className="text-base font-semibold text-slate-950">Connect Twilio Voice</h2>
           <p className="mt-1 text-xs text-slate-500">Credentials are encrypted in the customer vault and never returned.</p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <label className="text-sm text-slate-700">Twilio number<input required value={twilioNumber} onChange={(e) => setTwilioNumber(e.target.value)} placeholder="+14155552671" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2" /></label>
-            <label className="text-sm text-slate-700">Label<input value={twilioLabel} onChange={(e) => setTwilioLabel(e.target.value)} placeholder="Sales line" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2" /></label>
-            <label className="text-sm text-slate-700">Account SID<input required value={twilioSid} onChange={(e) => setTwilioSid(e.target.value)} placeholder="AC…" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono" /></label>
-            <label className="text-sm text-slate-700">Auth token<input required type="password" value={twilioToken} onChange={(e) => setTwilioToken(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono" /></label>
+            <label className="text-sm text-slate-700">Twilio number<input required value={twilioNumber} onChange={(e) => setTwilioNumber(e.target.value)} placeholder="+14155552671" className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" /></label>
+            <label className="text-sm text-slate-700">Label<input value={twilioLabel} onChange={(e) => setTwilioLabel(e.target.value)} placeholder="Sales line" className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" /></label>
+            <label className="text-sm text-slate-700">Account SID<input required value={twilioSid} onChange={(e) => setTwilioSid(e.target.value)} placeholder="AC…" className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 font-mono" /></label>
+            <label className="text-sm text-slate-700">Auth token<input required type="password" value={twilioToken} onChange={(e) => setTwilioToken(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 font-mono" /></label>
           </div>
-          <button disabled={twilioBusy} className="mt-3 rounded-md bg-sky-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{twilioBusy ? "Connecting…" : "Encrypt & connect"}</button>
+          <button disabled={twilioBusy} className="mt-3 rounded-xl bg-sky-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{twilioBusy ? "Connecting…" : "Encrypt & connect"}</button>
         </form>
       {providerSetup && (
         <section className="mb-6 rounded-xl border border-violet-200 bg-violet-50 p-4">
           <p className="text-xs font-semibold uppercase tracking-wide text-violet-700">Twilio incoming-call webhook · POST</p>
-          <div className="mt-2 flex gap-2"><code className="min-w-0 flex-1 break-all rounded bg-white p-2 text-xs text-slate-700">{providerSetup}</code><button onClick={() => void navigator.clipboard.writeText(providerSetup)} className="rounded-md bg-violet-700 px-3 py-2 text-xs font-semibold text-white">Copy</button></div>
+          <div className="mt-2 flex gap-2"><code className="min-w-0 flex-1 break-all rounded bg-white p-2 text-xs text-slate-700">{providerSetup}</code><button onClick={() => void navigator.clipboard.writeText(providerSetup)} className="rounded-xl bg-violet-700 px-3 py-2 text-xs font-semibold text-white">Copy</button></div>
         </section>
       )}
 
-      <section className="mb-6 rounded-md border border-indigo-200 bg-indigo-50/40 p-4 shadow-sm">
+      <section className="mb-6 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 shadow-sm">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="text-base font-semibold text-slate-950">
@@ -543,7 +543,7 @@ function CallingWorkspace() {
               value={textBack.message}
               onChange={(e) => setTextBack({ ...textBack, message: e.target.value })}
               placeholder="Sorry we missed your call! How can we help?"
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
           </label>
           <label className="block text-sm font-medium text-slate-700">
@@ -559,7 +559,7 @@ function CallingWorkspace() {
                   cooldownMinutes: Math.max(0, Math.min(1440, Number(e.target.value) || 0)),
                 })
               }
-              className="mt-1 w-32 rounded-md border border-slate-300 px-3 py-2 text-sm"
+              className="mt-1 w-32 rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
             <span className="ml-2 text-xs text-slate-400">
               Don&apos;t re-text the same caller within this window.
@@ -568,25 +568,25 @@ function CallingWorkspace() {
           <button
             type="submit"
             disabled={savingTextBack}
-            className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
           >
             {savingTextBack ? "Saving…" : "Save"}
           </button>
         </form>
       </section>
 
-      <section className="mb-6 rounded-md border border-slate-200 bg-white p-4 shadow-sm">
+      <section className="mb-6 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <h2 className="text-base font-semibold text-slate-950">Virtual numbers</h2>
         <form onSubmit={addNumber} className="mt-3 flex flex-wrap items-end gap-2">
           <label className="text-sm font-medium text-slate-700">
             Number (E.164)
-            <input value={phone} onChange={(e) => setPhone(e.target.value)} required placeholder="+14155552671" className="mt-1 block w-48 rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            <input value={phone} onChange={(e) => setPhone(e.target.value)} required placeholder="+14155552671" className="mt-1 block w-48 rounded-xl border border-slate-300 px-3 py-2 text-sm" />
           </label>
           <label className="text-sm font-medium text-slate-700">
             Label
-            <input value={numLabel} onChange={(e) => setNumLabel(e.target.value)} className="mt-1 block w-44 rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            <input value={numLabel} onChange={(e) => setNumLabel(e.target.value)} className="mt-1 block w-44 rounded-xl border border-slate-300 px-3 py-2 text-sm" />
           </label>
-          <button type="submit" className="rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white">Add</button>
+          <button type="submit" className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">Add</button>
         </form>
         <ul className="mt-4 divide-y divide-slate-100">
           {numbers.length === 0 ? (
@@ -598,9 +598,9 @@ function CallingWorkspace() {
                 <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${n.status === "ACTIVE" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{n.status}</span>
                 {n.status === "ACTIVE" && (
                   <>
-                    {n.provider === "TWILIO" && <button onClick={() => void testProvider(n)} className="rounded-md border border-sky-200 px-2 py-0.5 text-xs font-semibold text-sky-700">Test</button>}
-                    {n.provider === "TWILIO" && <button onClick={() => void showProviderSetup(n)} className="rounded-md border border-violet-200 px-2 py-0.5 text-xs font-semibold text-violet-700">Webhook</button>}
-                    <button onClick={() => void releaseNumber(n.id)} className="rounded-md border border-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Release</button>
+                    {n.provider === "TWILIO" && <button onClick={() => void testProvider(n)} className="rounded-xl border border-sky-200 px-2 py-0.5 text-xs font-semibold text-sky-700">Test</button>}
+                    {n.provider === "TWILIO" && <button onClick={() => void showProviderSetup(n)} className="rounded-xl border border-violet-200 px-2 py-0.5 text-xs font-semibold text-violet-700">Webhook</button>}
+                    <button onClick={() => void releaseNumber(n.id)} className="nx-workspace-button min-h-8 rounded-xl px-3 text-xs">Release</button>
                   </>
                 )}
               </span>
@@ -609,7 +609,7 @@ function CallingWorkspace() {
         </ul>
       </section>
 
-      <section className="mb-6 rounded-md border border-slate-200 bg-white p-4 shadow-sm">
+      <section className="mb-6 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <h2 className="text-base font-semibold text-slate-950">Call flows (IVR)</h2>
         <p className="mt-1 text-sm text-slate-500">
           Route inbound calls with a menu — greeting, keypad options, forward to an agent,
@@ -623,12 +623,12 @@ function CallingWorkspace() {
               onChange={(e) => setFlowName(e.target.value)}
               required
               placeholder="Main line IVR"
-              className="mt-1 block w-56 rounded-md border border-slate-300 px-3 py-2 text-sm"
+              className="mt-1 block w-56 rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
           </label>
           <button
             type="submit"
-            className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
           >
             New flow
           </button>

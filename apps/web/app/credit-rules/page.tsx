@@ -148,37 +148,37 @@ function CreditRulesWorkspace({ auth }: { auth: PageAuth }) {
         </p>
       </div>
 
-      {err && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>}
-      {notice && <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
+      {err && <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>}
+      {notice && <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
 
       {!canEditPlatformOperations(user.platformRole) && <p role="status" className="mb-4 text-sm text-slate-500">Read-only: credit rule changes require Owner or Operations access.</p>}
-      <button type="button" onClick={() => void refresh()} className="mb-4 rounded-md border border-slate-300 px-3 py-2 text-sm">Refresh rules</button>
+      <button type="button" onClick={() => void refresh()} className="mb-4 nx-workspace-button min-h-10 rounded-xl px-4">Refresh rules</button>
       <div className="grid gap-6 lg:grid-cols-[340px,1fr]">
-        <form onSubmit={create} className="h-fit rounded-md border border-slate-200 bg-white p-4 shadow-sm"><fieldset disabled={!canManage} className="min-w-0">
+        <form onSubmit={create} className="h-fit rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><fieldset disabled={!canManage} className="min-w-0">
           <h2 className="text-base font-semibold text-slate-950">New rule</h2>
           <label className="mt-3 block text-sm font-medium text-slate-700">
             Action
-            <input value={action} onChange={(e) => pickKnown(e.target.value)} list="known-actions" required placeholder="ai.review_reply" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            <input value={action} onChange={(e) => pickKnown(e.target.value)} list="known-actions" required placeholder="ai.review_reply" className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
             <datalist id="known-actions">
               {known.map((k) => <option key={k.action} value={k.action}>{k.label}</option>)}
             </datalist>
           </label>
           <label className="mt-3 block text-sm font-medium text-slate-700">
             Label
-            <input value={label} onChange={(e) => setLabel(e.target.value)} required className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            <input value={label} onChange={(e) => setLabel(e.target.value)} required className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
           </label>
           <label className="mt-3 block text-sm font-medium text-slate-700">
             Cost (credits)
-            <input type="number" min={0} value={cost} onChange={(e) => setCost(e.target.value)} required className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            <input type="number" min={0} value={cost} onChange={(e) => setCost(e.target.value)} required className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
           </label>
           <label className="mt-3 block text-sm font-medium text-slate-700">
             Description
-            <input value={description} onChange={(e) => setDescription(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            <input value={description} onChange={(e) => setDescription(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
           </label>
-          <button type="submit" className="mt-4 w-full rounded-md bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700">Create rule</button>
+          <button type="submit" className="mt-4 w-full nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">Create rule</button>
         </fieldset></form>
 
-        <div className="overflow-hidden rounded-md border border-slate-200 bg-white shadow-sm">
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
               <tr>
@@ -209,7 +209,7 @@ function CreditRulesWorkspace({ auth }: { auth: PageAuth }) {
                         onChange={(e) => setCostInputs((c) => ({ ...c, [r.id]: e.target.value }))}
                         className="w-20 rounded-md border border-slate-300 px-2 py-1 text-sm"
                       />
-                      <button disabled={!canManage} onClick={() => void saveCost(r.id)} className="rounded-md border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">Save</button>
+                      <button disabled={!canManage} onClick={() => void saveCost(r.id)} className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs">Save</button>
                     </div>
                   </td>
                   <td className="px-4 py-2">

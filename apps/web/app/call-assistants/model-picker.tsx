@@ -63,7 +63,7 @@ export function ModelPicker({ value, onChange, session, canManageProviders }: {
         {models.map(({ id, label, model }) => <option key={id} value={model}>{label} · {model}</option>)}
       </select>
       <p id="assistant-model-help" role="status" className="text-xs text-[var(--nx-muted)]">{message}</p>
-      {canManageProviders && <Link href="/ai-providers" className="nx-workspace-button min-h-11 px-3">Manage AI providers</Link>}
+      {canManageProviders && <Link href="/ai-providers" className="nx-workspace-button min-h-10 px-3">Manage AI providers</Link>}
     </div>
   );
 }

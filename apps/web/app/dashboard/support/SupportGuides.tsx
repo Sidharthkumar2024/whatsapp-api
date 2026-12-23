@@ -49,7 +49,7 @@ function AnswerCard({ request }: { request: AnswerRequest }) {
 
   const sources = SUPPORT_GUIDES.filter((guide) => result.guideIds.includes(guide.id));
   return (
-    <div role="status" className="mt-3 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-4 py-3">
+    <div role="status" className="mt-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-4 py-3">
       <h3 className="text-sm font-semibold text-[var(--nx-text)]">AI answer</h3>
       <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-[var(--nx-text)]">{result.answer}</p>
       <p className="mt-3 text-xs font-semibold text-[var(--nx-text)]">Sources</p>
@@ -96,7 +96,7 @@ export function SupportGuides({ onContact, contactDisabled }: { onContact: (ques
   return (
     <section aria-labelledby="support-guides-heading" className="mb-6 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 sm:p-5">
       <div className="flex items-start gap-3">
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]">
           <BookOpen aria-hidden="true" className="h-5 w-5" />
         </span>
         <div>
@@ -104,7 +104,7 @@ export function SupportGuides({ onContact, contactDisabled }: { onContact: (ques
           <p className="mt-1 text-sm text-[var(--nx-muted)]">Search product guides for free or request an AI answer.</p>
         </div>
       </div>
-      <label className="mt-4 flex items-center gap-2 rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface-raised)] px-3 focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--ag-green-strong)]">
+      <label className="mt-4 flex items-center gap-2 rounded-xl border border-[var(--nx-border-strong)] bg-[var(--nx-surface-raised)] px-3 focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--ag-green-strong)]">
         <Search aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--nx-muted)]" />
         <span className="sr-only">Search product guides</span>
         <input
@@ -113,7 +113,7 @@ export function SupportGuides({ onContact, contactDisabled }: { onContact: (ques
           maxLength={SUPPORT_QUESTION_MAX_LENGTH}
           onChange={(event) => setQuery(event.target.value)}
           placeholder="How do I add a WhatsApp number?"
-          className="min-h-11 w-full min-w-0 bg-transparent text-sm text-[var(--nx-text)] placeholder:text-[var(--nx-muted)] focus-visible:outline-none"
+          className="min-h-10 w-full min-w-0 bg-transparent text-sm text-[var(--nx-text)] placeholder:text-[var(--nx-muted)] focus-visible:outline-none"
         />
       </label>
       <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -122,7 +122,7 @@ export function SupportGuides({ onContact, contactDisabled }: { onContact: (ques
           onClick={() => void askAi()}
           disabled={asking || question.length < 3}
           aria-describedby="support-ai-usage"
-          className="nx-workspace-button min-h-11 gap-2 px-3 font-semibold"
+          className="nx-workspace-button min-h-10 gap-2 px-3 font-semibold"
         >
           <Sparkles aria-hidden="true" className="h-4 w-4" /> {asking ? "Asking AI…" : "Ask AI"}
         </button>

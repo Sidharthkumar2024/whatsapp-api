@@ -605,8 +605,8 @@ function BusinessCards({
         </div>
         <div className="mt-3 grid auto-rows-fr grid-cols-2 gap-3">
           {availableTools.map(({ title, description, href, icon: Icon }) => (
-            <Link key={href} href={href} className="flex min-w-0 items-center gap-2.5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2.5 transition-colors hover:border-[var(--nx-control-selected-border)] hover:bg-[var(--nx-surface-raised)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] active:bg-[var(--nx-control-selected)] sm:p-3">
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]">
+            <Link key={href} href={href} className="min-w-0 sm:p-3 nx-workspace-button min-h-10 rounded-xl px-4">
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]">
                 <Icon aria-hidden="true" className="h-4 w-4" />
               </span>
               <span className="min-w-0">
@@ -981,7 +981,7 @@ function HomeCampaigns({ campaigns }: { campaigns: NonNullable<HomeAnalytics["re
           <Link href="/dashboard/campaigns" className="nx-workspace-button min-h-10">All campaigns</Link>
         </div>
       </div>
-      {campaigns.length === 0 ? <p className="mt-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">No campaigns have been created yet.</p> : (
+      {campaigns.length === 0 ? <p className="mt-4 rounded-xl bg-slate-50 p-3 text-sm text-slate-600">No campaigns have been created yet.</p> : (
         <div className="mt-3 overflow-x-auto">
           <table className="w-full min-w-[23rem] text-left text-sm">
             <caption className="sr-only">Recent campaign progress</caption>

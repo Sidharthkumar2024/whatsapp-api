@@ -88,20 +88,20 @@ export default function CdpTimelinePage() {
             onChange={(e) => setContactId(e.target.value)}
             required
             placeholder="contact cuid"
-            className="mt-1 block w-80 rounded-md border border-slate-300 px-3 py-2 font-mono text-xs"
+            className="mt-1 block w-80 rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs"
           />
         </label>
-        <button type="submit" disabled={busy} className="rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+        <button type="submit" disabled={busy} className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">
           {busy ? "Loading..." : "Load timeline"}
         </button>
       </form>
 
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>
+        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>
       )}
 
       {events && (
-        <section className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
+        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           {events.length === 0 ? (
             <div className="py-6 text-center text-sm text-slate-500">No activity for this contact yet.</div>
           ) : (

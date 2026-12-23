@@ -1,5 +1,5 @@
 import { prisma } from "@nexaflow/db";
-import { executeFlowRun } from "./engine";
+import { executeFlowRun, executeFlowRunSafely } from "./engine";
 import { findFlowVersion } from "./flowVersions.service";
 import { isPromptButtonId, readWaitingButtonPrompt, routeButtonReply, waitsForButtonReply, type ButtonReply } from "./buttonReply";
 import type { FlowNode } from "./types";
@@ -10,8 +10,8 @@ import { resumeBookingRun } from "./bookingResume";
 const WAIT_NODE_TYPE = "WAIT_FOR_REPLY";
 
 /**
- * Resume a button prompt or the legacy WAIT_FOR_REPLY steps. The return value
- * suppresses new inbound automations only when this message belongs to a button prompt.
+ * Resume a button prompt, a question or a WAIT_FOR_REPLY step. True means the
+ * message answered a waiting bot, so it must not start other automations.
  */
 export async function resumeWaitingFlowRuns(args: {
   tenantId: string;
@@ -169,7 +169,9 @@ export async function resumeWaitingFlowRuns(args: {
         },
       });
       if (claim.count === 0) continue;
-      if (waitNode.next) void executeFlowRun(run.id).catch((err) => console.error("[flow-wait:execute]", err));
+      // The reply answered this step, so it must not start another bot or the AI agent too.
+      consumed = true;
+      if (waitNode.next) void executeFlowRunSafely(run.id, args.tenantId);
     }
   } catch (err) {
     console.error("[flow-wait:resume]", err);

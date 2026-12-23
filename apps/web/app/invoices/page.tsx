@@ -13,8 +13,8 @@ const PAYMENTS = "/api/v1/admin/payments";
 const RECORDS = `${PAYMENTS}/invoices`;
 const TEMPLATE = `${PAYMENTS}/invoice-template`;
 const PAGE_SIZE = 50;
-const button = "nx-workspace-button min-h-11 px-3 font-semibold";
-const field = "nx-workspace-field mt-2 min-h-11 w-full";
+const button = "nx-workspace-button min-h-10 px-3 font-semibold";
+const field = "nx-workspace-field mt-2 min-h-10 w-full";
 
 const INVOICE_STATUS = {
   draft: "Draft",

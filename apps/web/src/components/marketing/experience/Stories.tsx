@@ -54,7 +54,7 @@ export function FeatureChapters({ slug, title, steps }: { slug: string; title: s
     void player.play().catch(() => { /* Native controls remain available. */ });
   }
   return <div className={styles.chapters}>
-    <div><p className={styles.kicker}>{slug === "claude-mcp" ? "Concept preview" : "Product walkthrough"}</p>
+    <div><p className={styles.kicker}>Product walkthrough</p>
       <h2>{title}</h2>
       <ol>{steps.map((step, i) => <li key={step}>
         <button type="button" aria-current={active === i ? "step" : undefined} onClick={() => jump(i)}>

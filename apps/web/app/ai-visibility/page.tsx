@@ -205,13 +205,13 @@ export default function AiVisibilityPage() {
                 <button
                   onClick={() => void runCheck(q.id)}
                   disabled={checking === q.id}
-                  className="rounded-lg border border-primary-200 bg-primary-50 px-3 py-1.5 text-xs font-semibold text-primary-700 hover:bg-primary-100 disabled:opacity-50"
+                  className="border-primary-200 text-primary-700 nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                 >
                   {checking === q.id ? "Checking…" : "Check now"}
                 </button>
                 <button
                   onClick={() => void remove(q.id)}
-                  className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs text-slate-500 hover:text-red-600"
+                  className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                 >
                   Remove
                 </button>

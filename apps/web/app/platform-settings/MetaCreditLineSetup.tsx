@@ -7,7 +7,7 @@ type CreditLineSetup = { businessPortfolioId: string | null; creditLineId: strin
 
 const endpoint = "/api/v1/admin/platform-settings/meta-credit-line";
 const inputClass = "nx-workspace-field min-h-11 w-full";
-const buttonClass = "nx-workspace-button min-h-11 px-4";
+const buttonClass = "nx-workspace-button min-h-10 px-4";
 
 export function MetaCreditLineSetup() {
   const [saved, setSaved] = useState<CreditLineSetup | null>(null);

@@ -446,11 +446,11 @@ function BillingWorkspace({ auth, requestedTenantId }: { auth: ReturnType<typeof
         <p className="mt-1 text-sm text-slate-500">
           Manage software plans and subscriptions. Businesses with direct billing pay Meta for WhatsApp messages.
         </p>
-        {canManage && <Link href="#assign-plan" className="nx-workspace-button mt-3 inline-flex min-h-11 items-center px-4">Assign plan</Link>}
+        {canManage && <Link href="#assign-plan" className="nx-workspace-button mt-3 inline-flex min-h-10 items-center px-4">Assign plan</Link>}
       </header>
 
       {!canManage && <p role="status" className="nx-surface mb-4 p-3 text-sm">Your role can review billing. Plan changes, subscription assignment and activation require Owner access.</p>}
-      {!readReady && err && <button type="button" className="nx-workspace-button mb-4 min-h-11 px-4" onClick={() => void loadBilling()}>Retry billing data</button>}
+      {!readReady && err && <button type="button" className="nx-workspace-button mb-4 min-h-10 px-4" onClick={() => void loadBilling()}>Retry billing data</button>}
 
       {visibleBillingTools.length > 0 && <details className="mb-6 rounded-xl border border-slate-200 bg-white p-4">
         <summary className="cursor-pointer text-sm font-semibold text-slate-900">
@@ -647,7 +647,7 @@ function BillingWorkspace({ auth, requestedTenantId }: { auth: ReturnType<typeof
                       !request.tenant || (request.activationStatus !== undefined && request.activationStatus !== "REQUESTED") ||
                       !request.requestedPlan?.requestedPlanId
                     }
-                    className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="nx-workspace-button nx-workspace-button-primary min-h-8 rounded-lg px-3 text-xs"
                   >
                     {activatingRequestId === request.id ? "Activating..." : request.activationStatus === "ACTIVE" ? "Active" : request.activationStatus === "SUPERSEDED" ? "Superseded" : request.activationStatus === "UNAVAILABLE" ? "Unavailable" : "Activate"}
                   </button>
@@ -712,7 +712,7 @@ function BillingWorkspace({ auth, requestedTenantId }: { auth: ReturnType<typeof
                       type="button"
                       disabled={savingPlan}
                       onClick={() => startEditPlan(plan)}
-                      className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      className="nx-workspace-button min-h-8 rounded-xl px-3 text-xs"
                     >
                       Edit
                     </button>
@@ -734,7 +734,7 @@ function BillingWorkspace({ auth, requestedTenantId }: { auth: ReturnType<typeof
           {planDraft && (
             <form
               onSubmit={savePlan}
-              className="rounded-lg border border-slate-200 bg-white p-4"
+              className="rounded-xl border border-slate-200 bg-white p-4"
             >
               <fieldset disabled={savingPlan || !readReady || !canManage} className="min-w-0">
               <h2 className="text-sm font-semibold">Plan editor</h2>
@@ -753,7 +753,7 @@ function BillingWorkspace({ auth, requestedTenantId }: { auth: ReturnType<typeof
                   onChange={(event) =>
                     setPlanDraft({ ...planDraft, displayName: event.target.value })
                   }
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
                 />
               </label>
               <label className="mt-3 block text-sm">
@@ -766,7 +766,7 @@ function BillingWorkspace({ auth, requestedTenantId }: { auth: ReturnType<typeof
                     setPlanDraft({ ...planDraft, description: event.target.value })
                   }
                   rows={3}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
                 />
               </label>
               <div className="mt-3 grid grid-cols-2 gap-3">
@@ -786,7 +786,7 @@ function BillingWorkspace({ auth, requestedTenantId }: { auth: ReturnType<typeof
                     onChange={(event) =>
                       setPlanDraft({ ...planDraft, billingCycle: event.target.value })
                     }
-                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
                   >
                     <option value="monthly">monthly</option>
                     <option value="annual">annual</option>
@@ -868,7 +868,7 @@ function BillingWorkspace({ auth, requestedTenantId }: { auth: ReturnType<typeof
               </div>
               <button
                 disabled={savingPlan}
-                className="mt-4 w-full rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+                className="mt-4 w-full nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
               >
                 {savingPlan ? "Saving..." : "Save Plan"}
               </button>
@@ -881,7 +881,7 @@ function BillingWorkspace({ auth, requestedTenantId }: { auth: ReturnType<typeof
           <form
             id="assign-plan"
             onSubmit={assignPlan}
-            className="scroll-mt-6 rounded-lg border border-slate-200 bg-white p-4"
+            className="scroll-mt-6 rounded-xl border border-slate-200 bg-white p-4"
           >
             <fieldset disabled={!canManage || !readReady || assigning || activatingRequestId !== null}>
             <h2 className="text-sm font-semibold">Assign Plan</h2>
@@ -895,7 +895,7 @@ function BillingWorkspace({ auth, requestedTenantId }: { auth: ReturnType<typeof
               <select
                 value={tenantId}
                 onChange={(event) => setTenantId(event.target.value)}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
               >
                 {tenants.map((tenant) => (
                   <option key={tenant.id} value={tenant.id}>
@@ -911,7 +911,7 @@ function BillingWorkspace({ auth, requestedTenantId }: { auth: ReturnType<typeof
               <select
                 value={planId}
                 onChange={(event) => setPlanId(event.target.value)}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
               >
                 {orderedPlans.map((plan) => (
                   <option key={plan.id} value={plan.id}>
@@ -927,7 +927,7 @@ function BillingWorkspace({ auth, requestedTenantId }: { auth: ReturnType<typeof
               <select
                 value={status}
                 onChange={(event) => setStatus(event.target.value)}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
               >
                 <option value="ACTIVE">ACTIVE</option>
                 <option value="PAST_DUE">PAST_DUE</option>
@@ -937,7 +937,7 @@ function BillingWorkspace({ auth, requestedTenantId }: { auth: ReturnType<typeof
             </label>
             <button
               disabled={!tenantId || !planId}
-              className="mt-4 w-full rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+              className="mt-4 w-full nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
             >
               {assigning ? "Creating subscription…" : "Create Subscription"}
             </button>
@@ -953,7 +953,7 @@ function BillingWorkspace({ auth, requestedTenantId }: { auth: ReturnType<typeof
         </div>
       </section>
 
-      <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
         <div className="border-b border-slate-200 px-4 py-3 text-sm font-semibold">
           Recent Subscriptions
         </div>

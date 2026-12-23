@@ -110,8 +110,8 @@ export function CustomerToolAvailabilityEditor({ canWrite }: { canWrite: boolean
       {!canWrite && <p role="status" className="text-sm text-[var(--nx-muted)]">Changes require Owner or Operations access.</p>}
       {error && <p role="alert" className="nx-action-danger text-sm">{error}</p>}
       {notice && <p role="status" className="text-sm">{notice}</p>}
-      <div className="flex flex-wrap gap-2"><button type="button" onClick={() => void save()} disabled={!canWrite || !ready || saving} className="nx-workspace-button nx-workspace-button-primary min-h-11">{saving ? "Saving…" : "Save menu availability"}</button>
-        <button type="button" onClick={() => void load()} disabled={saving} className="nx-workspace-button min-h-11">{ready ? "Reload settings" : "Retry settings"}</button></div>
+      <div className="flex flex-wrap gap-2"><button type="button" onClick={() => void save()} disabled={!canWrite || !ready || saving} className="nx-workspace-button nx-workspace-button-primary min-h-10">{saving ? "Saving…" : "Save menu availability"}</button>
+        <button type="button" onClick={() => void load()} disabled={saving} className="nx-workspace-button min-h-10">{ready ? "Reload settings" : "Retry settings"}</button></div>
     </>}
   </section>;
 }

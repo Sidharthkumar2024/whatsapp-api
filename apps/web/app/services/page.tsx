@@ -141,14 +141,14 @@ export default function ServicesPage() {
           )}
           <button
             onClick={() => setShowForm((s) => !s)}
-            className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
           >
             {showForm ? "Cancel" : "+ New service"}
           </button>
         </div>
       </header>
 
-      <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm">
+      <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm">
         <div className="font-medium text-emerald-900">📅 Your public booking link</div>
         <div className="mt-1 flex items-center gap-2">
           <code className="min-w-0 flex-1 break-all rounded bg-white px-2 py-1 text-xs">
@@ -156,7 +156,7 @@ export default function ServicesPage() {
           </code>
           <button
             onClick={() => void navigator.clipboard.writeText(bookingUrl).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); })}
-            className="rounded-md border border-emerald-300 bg-white px-3 py-1 text-xs hover:bg-emerald-100"
+            className="nx-workspace-button min-h-8 rounded-xl px-3 text-xs"
           >
             {copied ? "Copied" : "Copy"}
           </button>
@@ -164,7 +164,7 @@ export default function ServicesPage() {
             href={bookingUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="rounded-md border border-emerald-300 bg-white px-3 py-1 text-xs hover:bg-emerald-100"
+            className="nx-workspace-button min-h-8 rounded-xl px-3 text-xs"
           >
             Open ↗
           </a>
@@ -172,7 +172,7 @@ export default function ServicesPage() {
       </div>
 
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
           {err}
         </div>
       )}
@@ -180,7 +180,7 @@ export default function ServicesPage() {
       {showForm && (
         <form
           onSubmit={submit}
-          className="mb-6 grid gap-3 rounded-lg border border-slate-200 bg-white p-5 md:grid-cols-2"
+          className="mb-6 grid gap-3 rounded-xl border border-slate-200 bg-white p-5 md:grid-cols-2"
         >
           <div className="md:col-span-2">
             <label className="block text-sm font-medium text-slate-700">Service name</label>
@@ -189,7 +189,7 @@ export default function ServicesPage() {
               value={form.name}
               onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
               placeholder="Haircut + Beard Trim"
-              className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
           <div className="md:col-span-2">
@@ -203,7 +203,7 @@ export default function ServicesPage() {
                 setForm((f) => ({ ...f, description: e.target.value }))
               }
               placeholder="Includes wash, cut, style, and beard shaping"
-              className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
           <div>
@@ -219,7 +219,7 @@ export default function ServicesPage() {
               onChange={(e) =>
                 setForm((f) => ({ ...f, durationMinutes: Number(e.target.value) }))
               }
-              className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
           <div>
@@ -237,14 +237,14 @@ export default function ServicesPage() {
                   priceInPaisa: Math.round(Number(e.target.value) * 100),
                 }))
               }
-              className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
           <div className="md:col-span-2 flex justify-end">
             <button
               type="submit"
               disabled={busy}
-              className="rounded-md bg-emerald-600 px-5 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+              className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
             >
               {busy ? "Saving…" : "Save service"}
             </button>
@@ -252,7 +252,7 @@ export default function ServicesPage() {
         </form>
       )}
 
-      <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
             <tr>

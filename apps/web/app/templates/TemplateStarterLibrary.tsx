@@ -137,7 +137,7 @@ export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTempl
                       window.requestAnimationFrame(() => previewRef.current?.scrollIntoView({ block: "start" }));
                     }
                   }}
-                  className="h-full w-full rounded-[14px] border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 text-start hover:border-[var(--nx-border-strong)] aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)]"
+                  className="h-full w-full text-start aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)] nx-workspace-button min-h-10 rounded-xl px-4"
                 >
                   <span className="flex flex-wrap gap-1.5 text-[11px] font-medium text-[var(--nx-muted)]">
                     <TemplateCategoryBadge category={starter.category} />
@@ -169,9 +169,9 @@ export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTempl
                   {selected.footer && <p className="mt-2 text-xs text-slate-600">{selected.footer}</p>}
                 </div>
                 {selected.quickReplies?.map((reply) => (
-                  <span key={reply} className="mt-1.5 block rounded-lg bg-white p-2 text-center text-xs font-semibold text-emerald-700">{reply}</span>
+                  <span key={reply} className="mt-1.5 block rounded-xl bg-white p-2 text-center text-xs font-semibold text-emerald-700">{reply}</span>
                 ))}
-                {selected.authentication && <span className="mt-1.5 block rounded-lg bg-white p-2 text-center text-xs font-semibold text-emerald-700">{selected.authentication.buttonText ?? "Copy code"}</span>}
+                {selected.authentication && <span className="mt-1.5 block rounded-xl bg-white p-2 text-center text-xs font-semibold text-emerald-700">{selected.authentication.buttonText ?? "Copy code"}</span>}
               </TemplatePhoneFrame>
             </div>
             {canUseTemplate && <Link href={`/templates/create?starter=${encodeURIComponent(selected.id)}`}

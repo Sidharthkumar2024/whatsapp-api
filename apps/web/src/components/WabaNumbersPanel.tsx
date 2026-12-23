@@ -49,8 +49,8 @@ interface PrimaryHealthTarget {
 
 const emptyForm = { phoneNumberId: "", displayPhoneNumber: "", label: "", accessToken: "" };
 const numbersPath = "/api/v1/whatsapp/numbers";
-const buttonClass = "nx-workspace-button inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-50";
-const primaryButtonClass = "nx-workspace-button nx-workspace-button-primary inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-50";
+const buttonClass = "nx-workspace-button inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold disabled:opacity-50";
+const primaryButtonClass = "nx-workspace-button nx-workspace-button-primary inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold disabled:opacity-50";
 const fieldClass = "nx-workspace-field mt-1.5 block w-full rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] px-3 py-2 text-sm text-[var(--nx-text)]";
 
 function numberPath(id: string) {

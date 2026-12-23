@@ -208,19 +208,19 @@ export default function PartnerProductsPage() {
             type="button"
             onClick={() => void refresh()}
             disabled={busy}
-            className="rounded-lg border border-[var(--nx-border)] px-3 py-2 text-sm font-semibold text-[var(--nx-text)] hover:bg-[var(--nx-surface)] disabled:opacity-50"
+            className="nx-workspace-button min-h-10 rounded-xl px-4"
           >
             {busy ? "Refreshing..." : "Refresh"}
           </button>
         </header>
 
         {err && (
-          <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-700">
+          <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-700">
             {err}
           </div>
         )}
 
-        <div className="inline-flex rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1">
+        <div className="inline-flex rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1">
           {(["access", "inventory"] as const).map((item) => (
             <button
               key={item}

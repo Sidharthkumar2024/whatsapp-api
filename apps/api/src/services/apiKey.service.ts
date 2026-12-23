@@ -14,6 +14,7 @@ export interface ApiKeySafe {
   rateLimit: number;
   /** ADR-088: the only number this key sends from; null = any (main by default). */
   wabaNumberId: string | null;
+  readOnly: boolean;
   createdAt: Date;
   updatedAt: Date;
   expiresAt: Date | null;
@@ -82,6 +83,7 @@ function toSafeApiKey(apiKey: {
   lastUsedAt: Date | null;
   rateLimit: number;
   wabaNumberId?: string | null;
+  readOnly?: boolean;
   createdAt: Date;
   updatedAt: Date;
   expiresAt: Date | null;
@@ -95,6 +97,7 @@ function toSafeApiKey(apiKey: {
     lastUsedAt: apiKey.lastUsedAt,
     rateLimit: apiKey.rateLimit,
     wabaNumberId: apiKey.wabaNumberId ?? null,
+    readOnly: apiKey.readOnly ?? false,
     createdAt: apiKey.createdAt,
     updatedAt: apiKey.updatedAt,
     expiresAt: apiKey.expiresAt,
@@ -122,6 +125,7 @@ export async function createApiKey(input: {
   rateLimit?: number;
   expiresAt?: Date | null;
   wabaNumberId?: string | null;
+  readOnly?: boolean;
 }): Promise<{ apiKey: ApiKeySafe; secret: string }> {
   await assertKeyNumber(input.tenantId, input.wabaNumberId);
   const secret = generateApiKeySecret();
@@ -134,6 +138,7 @@ export async function createApiKey(input: {
       rateLimit: sanitizeRateLimit(input.rateLimit),
       expiresAt: input.expiresAt ?? null,
       wabaNumberId: input.wabaNumberId ?? null,
+      readOnly: input.readOnly ?? false,
     },
     include: {
       user: {
@@ -213,6 +218,7 @@ export async function authenticateApiKey(
       rateLimit: true,
       expiresAt: true,
       wabaNumberId: true,
+      readOnly: true,
       tenant: {
         select: { status: true, parentTenant: { select: { status: true } } },
       },
@@ -226,6 +232,9 @@ export async function authenticateApiKey(
   }
   if (apiKey.tenant.status !== "ACTIVE") {
     throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Tenant is not active.");
+  }
+  if (apiKey.readOnly && !["GET", "HEAD", "OPTIONS"].includes(method)) {
+    throw new ApiError(ErrorCodes.FORBIDDEN, 403, "This API key can only read. Create a key with read and write access.");
   }
   if (apiKey.tenant.parentTenant && apiKey.tenant.parentTenant.status !== "ACTIVE" && !["GET", "HEAD", "OPTIONS"].includes(method)) {
     throw new ApiError(ErrorCodes.FORBIDDEN, 403, "This account is read-only while its provider is paused.");

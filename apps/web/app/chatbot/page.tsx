@@ -176,6 +176,11 @@ export default function ChatbotPage() {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canManageBots || busy) return;
+    const words = form.keywords.split(",").map((word) => word.trim()).filter(Boolean);
+    if (words.length > 20 || words.some((word) => word.length > 40)) {
+      setErr("Use up to 20 keywords of 40 characters or fewer.");
+      return;
+    }
     if (!form.name.trim() || !form.reply.trim()) {
       setErr("Give the bot a name and a reply message.");
       return;
@@ -184,7 +189,7 @@ export default function ChatbotPage() {
     setErr(null);
     const payload = {
       name: form.name.trim(),
-      keywords: form.keywords.trim() || undefined,
+      keywords: form.keywords.trim(),
       reply: form.reply.trim(),
       fallbackMessage: form.fallback.trim() || null,
       aiIntentEnabled: form.aiIntentEnabled,
@@ -302,12 +307,14 @@ export default function ChatbotPage() {
                 <textarea required maxLength={4096} rows={3} value={form.reply} onChange={(event) => setForm({ ...form, reply: event.target.value })} className={`${field} py-2.5`} />
               </label>
               <label className="grid gap-1.5 text-sm font-medium text-[var(--nx-text)]">Fallback message (optional)
+                <span className="text-xs font-normal text-[var(--nx-muted)]">Sent when no chatbot, AI agent or teammate answers a WhatsApp message. At most once every 4 hours in a chat.</span>
                 <textarea maxLength={1000} rows={2} value={form.fallback} onChange={(event) => setForm({ ...form, fallback: event.target.value })} className={`${field} py-2.5`} />
               </label>
               <label className="flex items-center gap-2 text-sm text-[var(--nx-text)]">
                 <input type="checkbox" checked={form.aiIntentEnabled} onChange={(event) => setForm({ ...form, aiIntentEnabled: event.target.checked })} className="size-4 accent-[#087456]" />
                 Also answer free-form questions with AI intent
               </label>
+              {form.aiIntentEnabled && <p className="text-xs text-[var(--nx-muted)]">When no keyword matches, AI checks if the question is about this bot&apos;s name and keywords. It needs AI set up on your account and uses AI credits.</p>}
               <div className="flex flex-wrap gap-2 border-t border-[var(--nx-border)] pt-3">
                 <button type="submit" disabled={busy} className={primary}>{editingId ? "Save changes" : "Create bot"}</button>
                 <button type="button" onClick={closeEditor} disabled={busy} className={action}>Cancel</button>
@@ -373,7 +380,8 @@ export default function ChatbotPage() {
                   <div className="mb-3 mt-2 flex flex-wrap gap-1.5 text-xs text-[var(--nx-muted)]">
                     {bot.triggerKeywords.slice(0, 3).map((keyword) => <span key={keyword} className="max-w-full truncate rounded-md bg-[var(--nx-surface)] px-2 py-1">{keyword}</span>)}
                     {bot.triggerKeywords.length > 3 && <span className="px-1 py-1">+{bot.triggerKeywords.length - 3} more</span>}
-                    {bot.trigger === "keyword" && !bot.triggerKeywords.length && <span>Any message</span>}
+                    {bot.trigger === "message_received" && <span>Any message</span>}
+                    {bot.trigger === "keyword" && !bot.triggerKeywords.length && <span>No keywords yet</span>}
                     {bot.aiIntentEnabled && <span className="rounded-md bg-[var(--nx-surface)] px-2 py-1">AI intent</span>}
                   </div>
                   <p className="mb-3 text-xs text-[var(--nx-muted)]">Channels: {[

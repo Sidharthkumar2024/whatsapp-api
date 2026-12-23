@@ -29,6 +29,34 @@ export function buildKeywordBotNodes(reply: string): BotNodeGraph {
   };
 }
 
+interface BotNode { id?: unknown; type?: unknown; isEntry?: unknown; config?: Record<string, unknown> }
+
+function readNodes(nodesJson: string): BotNode[] {
+  try {
+    const parsed: unknown = JSON.parse(nodesJson);
+    return Array.isArray(parsed) ? parsed.filter((node): node is BotNode => Boolean(node) && typeof node === "object") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** A bot the keyword form can edit safely: START → MESSAGE → END, without regex keywords. */
+export function isSimpleBot(nodesJson: string): boolean {
+  const nodes = readNodes(nodesJson);
+  const count = (type: string) => nodes.filter((node) => node.type === type).length;
+  const start = nodes.find((node) => node.type === "START");
+  const options = start?.config?.triggerOptions as { keywordMatch?: unknown } | undefined;
+  return count("MESSAGE") === 1 && count("START") <= 1 && count("END") <= 1 &&
+    nodes.length === count("START") + count("MESSAGE") + count("END") && options?.keywordMatch !== "regex";
+}
+
+/** Change only the reply text, keeping trigger conditions and message options. Null when the bot is not simple. */
+export function replaceReplyText(nodesJson: string, reply: string): string | null {
+  if (!isSimpleBot(nodesJson)) return null;
+  return JSON.stringify(readNodes(nodesJson).map((node) =>
+    node.type === "MESSAGE" ? { ...node, config: { ...node.config, text: reply } } : node));
+}
+
 /** Normalize a comma/newline-separated keyword string → clean, deduped, lowercased list. */
 export function normalizeKeywords(raw: unknown): string[] {
   const text =
@@ -47,6 +75,22 @@ export function normalizeKeywords(raw: unknown): string[] {
     }
   }
   return out;
+}
+
+export const MAX_KEYWORDS = 20;
+export const MAX_KEYWORD_LENGTH = 40;
+
+/** Why these keywords can't be saved, or null. */
+export function keywordProblem(keywords: string[]): string | null {
+  if (keywords.length > MAX_KEYWORDS) return `Use up to ${MAX_KEYWORDS} keywords.`;
+  if (keywords.some((keyword) => keyword.length > MAX_KEYWORD_LENGTH)) return `Keep each keyword to ${MAX_KEYWORD_LENGTH} characters or fewer.`;
+  return null;
+}
+
+/** No keywords means the bot answers any message. Other triggers (dates, orders…) are left alone. */
+export function triggerForKeywords(keywords: string[], current = "keyword"): string {
+  if (current !== "keyword" && current !== "message_received") return current;
+  return keywords.length ? "keyword" : "message_received";
 }
 
 /** Pull the first MESSAGE node's text out of a stored nodes JSON for list previews. */
@@ -125,7 +169,7 @@ export function summarizeBot(flow: ChatbotFlowRow): BotSummary {
     fallbackMessage: flow.fallbackMessage,
     replyPreview: extractReplyPreview(flow.nodes),
     nodeCount,
-    isSimple: nodeCount > 0 && nodeCount <= 3,
+    isSimple: isSimpleBot(flow.nodes),
     updatedAt: flow.updatedAt.toISOString(),
   };
 }

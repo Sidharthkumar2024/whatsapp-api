@@ -84,7 +84,7 @@ export default function PartnerTicketsPage() {
     resolved: tickets.filter((t) => t.status === "RESOLVED").length,
   };
 
-  if (accountChanged) return <PartnerShell user={user} signOut={signOut}><p role="alert" className="nx-status-danger rounded-lg border p-4 text-sm">The browser account changed. Reopen Support tickets before continuing.</p></PartnerShell>;
+  if (accountChanged) return <PartnerShell user={user} signOut={signOut}><p role="alert" className="nx-status-danger rounded-xl border p-4 text-sm">The browser account changed. Reopen Support tickets before continuing.</p></PartnerShell>;
 
   return (
     <PartnerShell user={user} signOut={signOut}>
@@ -103,14 +103,14 @@ export default function PartnerTicketsPage() {
           type="button"
           onClick={() => void refreshList()}
           disabled={busy}
-          className="rounded-md border border-[var(--nx-border)] px-3 py-1.5 text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] disabled:opacity-50"
+          className="nx-workspace-button min-h-10 rounded-xl px-4"
         >
           {busy ? "Refreshing…" : "Refresh"}
         </button>
       </header>
 
       {listErr && (
-        <div role="alert" className="nx-status-danger mb-4 rounded-md border px-3 py-2 text-sm">
+        <div role="alert" className="nx-status-danger mb-4 rounded-xl border px-3 py-2 text-sm">
           {listErr}
         </div>
       )}
@@ -128,9 +128,9 @@ export default function PartnerTicketsPage() {
       </div>
 
       <section aria-label="Partner ticket filters" className="mb-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,12rem)_auto]">
-        <label className="grid gap-1 text-sm text-[var(--nx-text)]">Search tickets<input type="search" value={search} onChange={event => setSearch(event.target.value)} className="nx-workspace-field min-h-11 w-full" placeholder="Subject or customer workspace" /></label>
-        <label className="grid gap-1 text-sm text-[var(--nx-text)]">Priority<select aria-label="Filter ticket priority" value={priorityFilter} onChange={event => setPriorityFilter(event.target.value as typeof priorityFilter)} className="nx-workspace-field nx-workspace-select min-h-11">{["ALL", "LOW", "MEDIUM", "HIGH", "URGENT"].map(value => <option key={value} value={value}>{value === "ALL" ? "All priorities" : value}</option>)}</select></label>
-        <button type="button" disabled={!search && filter === "ALL" && priorityFilter === "ALL"} onClick={() => { setSearch(""); setFilter("ALL"); setPriorityFilter("ALL"); }} className="nx-workspace-button min-h-11 self-end px-3">Clear filters</button>
+        <label className="grid gap-1 text-sm text-[var(--nx-text)]">Search tickets<input type="search" value={search} onChange={event => setSearch(event.target.value)} className="nx-workspace-field min-h-10 w-full" placeholder="Subject or customer workspace" /></label>
+        <label className="grid gap-1 text-sm text-[var(--nx-text)]">Priority<select aria-label="Filter ticket priority" value={priorityFilter} onChange={event => setPriorityFilter(event.target.value as typeof priorityFilter)} className="nx-workspace-field nx-workspace-select min-h-10">{["ALL", "LOW", "MEDIUM", "HIGH", "URGENT"].map(value => <option key={value} value={value}>{value === "ALL" ? "All priorities" : value}</option>)}</select></label>
+        <button type="button" disabled={!search && filter === "ALL" && priorityFilter === "ALL"} onClick={() => { setSearch(""); setFilter("ALL"); setPriorityFilter("ALL"); }} className="nx-workspace-button min-h-10 self-end px-3">Clear filters</button>
       </section>
       {/* Filter pills */}
       <div className="mb-4 flex flex-wrap gap-2 text-xs">
@@ -200,10 +200,10 @@ export default function PartnerTicketsPage() {
           </div>
         </aside>
 
-        <main className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-sm">
+        <main className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-sm">
           {!detail && (
             <div className="p-10 text-center text-sm text-[var(--nx-muted)]">
-              {detailErr ? <><p role="alert" className="nx-action-danger">{detailErr}</p><button type="button" className="nx-workspace-button mt-3 min-h-11 px-3" onClick={retryDetail}>Retry conversation</button></> : selectedId || detailLoading ? "Loading conversation…" : "Select a ticket to view the conversation."}
+              {detailErr ? <><p role="alert" className="nx-action-danger">{detailErr}</p><button type="button" className="nx-workspace-button mt-3 min-h-10 px-3" onClick={retryDetail}>Retry conversation</button></> : selectedId || detailLoading ? "Loading conversation…" : "Select a ticket to view the conversation."}
             </div>
           )}
           {detail && (
@@ -225,7 +225,7 @@ export default function PartnerTicketsPage() {
                       aria-label="Ticket status" disabled={sending}
                       value={detail.status}
                       onChange={(e) => void handleStatus(e.target.value as Status)}
-                      className="nx-workspace-field nx-workspace-select min-h-11 px-2 py-1 text-xs"
+                      className="nx-workspace-field nx-workspace-select min-h-10 px-2 py-1 text-xs"
                     >
                       {(
                         [
@@ -247,7 +247,7 @@ export default function PartnerTicketsPage() {
                       onChange={(e) =>
                         void handlePriority(e.target.value as Priority)
                       }
-                      className="nx-workspace-field nx-workspace-select min-h-11 px-2 py-1 text-xs"
+                      className="nx-workspace-field nx-workspace-select min-h-10 px-2 py-1 text-xs"
                     >
                       {(["LOW", "MEDIUM", "HIGH", "URGENT"] as const).map(
                         (p) => (
@@ -262,7 +262,7 @@ export default function PartnerTicketsPage() {
               </div>
 
               {detailErr && (
-                <div role="alert" className="nx-status-danger mx-4 mt-3 rounded-md border px-3 py-2 text-xs">
+                <div role="alert" className="nx-status-danger mx-4 mt-3 rounded-xl border px-3 py-2 text-xs">
                   {detailErr}
                 </div>
               )}
@@ -310,7 +310,7 @@ export default function PartnerTicketsPage() {
                 })}
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3"><p className="text-xs text-[var(--nx-muted)]">{detail.status === "CLOSED" ? "Reopen this ticket to reply." : "Drafts stay with this ticket while you switch conversations."}</p><button type="button" className="nx-workspace-button min-h-11 px-3 text-xs" disabled={sending || detailLoading} onClick={retryDetail}>Refresh conversation</button></div>
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3"><p className="text-xs text-[var(--nx-muted)]">{detail.status === "CLOSED" ? "Reopen this ticket to reply." : "Drafts stay with this ticket while you switch conversations."}</p><button type="button" className="nx-workspace-button min-h-10 px-3 text-xs" disabled={sending || detailLoading} onClick={retryDetail}>Refresh conversation</button></div>
               {/* Compose */}
               <form
                 onSubmit={handleSendReply}
@@ -338,14 +338,14 @@ export default function PartnerTicketsPage() {
                       disabled={sending || detail.status === "CLOSED"}
                       checked={internal}
                       onChange={(e) => setInternal(e.target.checked)}
-                      className="min-h-12 rounded border-[var(--nx-border)]"
+                      className="min-h-10 rounded border-[var(--nx-border)]"
                     />
                     Internal note (team-only)
                   </label>
                   <button
                     type="submit"
                     disabled={sending || detail.status === "CLOSED" || !reply.trim() || reply.length > 8000}
-                    className="min-h-12 rounded-md bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+                    className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
                   >
                     {sending
                       ? "Sending…"

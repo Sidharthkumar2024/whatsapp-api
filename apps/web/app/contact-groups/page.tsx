@@ -181,18 +181,18 @@ export default function ContactGroupsPage() {
         </div>
         <button
           onClick={() => (showForm ? reset() : setShowForm(true))}
-          className="shrink-0 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+          className="shrink-0 nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
         >
           {showForm ? "Cancel" : "New group"}
         </button>
       </header>
 
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>
+        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>
       )}
 
       {showForm && (
-        <form onSubmit={submit} className="mb-6 grid max-w-2xl gap-3 rounded-lg border border-slate-200 bg-white p-5">
+        <form onSubmit={submit} className="mb-6 grid max-w-2xl gap-3 rounded-xl border border-slate-200 bg-white p-5">
           <div>
             <label className="block text-sm font-medium text-slate-700">Name</label>
             <input
@@ -200,7 +200,7 @@ export default function ContactGroupsPage() {
               value={form.name}
               onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
               placeholder="e.g. VIP customers, Newsletter"
-              className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
           <div>
@@ -209,7 +209,7 @@ export default function ContactGroupsPage() {
               value={form.description}
               onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
               placeholder="Optional"
-              className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
           <div>
@@ -231,7 +231,7 @@ export default function ContactGroupsPage() {
             <button
               type="submit"
               disabled={busy}
-              className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+              className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
             >
               {busy ? "Saving…" : editingId ? "Update" : "Create"}
             </button>
@@ -241,7 +241,7 @@ export default function ContactGroupsPage() {
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {items.map((g) => (
-          <div key={g.id} className="rounded-lg border border-slate-200 bg-white p-4">
+          <div key={g.id} className="rounded-xl border border-slate-200 bg-white p-4">
             <div className="flex items-center gap-2">
               <span className="h-3 w-3 rounded-full" style={{ backgroundColor: g.color }} />
               <h3 className="font-medium text-slate-900">{g.name}</h3>
@@ -262,7 +262,7 @@ export default function ContactGroupsPage() {
           </div>
         ))}
         {items.length === 0 && (
-          <div className="col-span-full rounded-lg border border-dashed border-slate-200 bg-white p-8 text-center text-sm text-slate-400">
+          <div className="col-span-full rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center text-sm text-slate-400">
             No groups yet. Create one to bundle contacts for targeted broadcasts.
           </div>
         )}
@@ -270,7 +270,7 @@ export default function ContactGroupsPage() {
 
       {manage && (
         <div {...modalProps(`Members of ${manage.name}`, () => setManage(null))} className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onClick={() => setManage(null)}>
-          <div className="max-h-[85vh] w-full max-w-lg overflow-auto rounded-lg bg-white p-5" onClick={(e) => e.stopPropagation()}>
+          <div className="max-h-[85vh] w-full max-w-lg overflow-auto rounded-xl bg-white p-5" onClick={(e) => e.stopPropagation()}>
             <div className="mb-3 flex items-center justify-between">
               <h2 className="font-semibold text-slate-900">Members — {manage.name}</h2>
               <button onClick={() => setManage(null)} className="text-sm text-slate-500 hover:underline">
@@ -281,7 +281,7 @@ export default function ContactGroupsPage() {
             <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
               Current ({members.length})
             </h3>
-            <div className="mb-4 max-h-40 divide-y divide-slate-100 overflow-auto rounded-md border border-slate-200">
+            <div className="mb-4 max-h-40 divide-y divide-slate-100 overflow-auto rounded-xl border border-slate-200">
               {members.map((m) => (
                 <div key={m.contactId} className="flex items-center justify-between px-3 py-2 text-sm">
                   <span>
@@ -303,9 +303,9 @@ export default function ContactGroupsPage() {
               onChange={(e) => setSearch(e.target.value)}
               maxLength={80}
               placeholder="Search contacts…"
-              className="mb-2 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              className="mb-2 block w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
-            <div className="max-h-48 divide-y divide-slate-100 overflow-auto rounded-md border border-slate-200">
+            <div className="max-h-48 divide-y divide-slate-100 overflow-auto rounded-xl border border-slate-200">
               {pickable.map((c) => (
                 <label key={c.id} className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm hover:bg-slate-50">
                   <input
@@ -330,7 +330,7 @@ export default function ContactGroupsPage() {
             <button
               onClick={addPicked}
               disabled={pick.size === 0}
-              className="mt-3 rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+              className="mt-3 nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
             >
               Add {pick.size > 0 ? `${pick.size} ` : ""}selected
             </button>

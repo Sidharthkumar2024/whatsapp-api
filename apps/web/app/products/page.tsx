@@ -321,14 +321,14 @@ function ProductsAdminWorkspace({ auth }: { auth: PageAuth }) {
             type="button"
             onClick={() => void refresh()}
             disabled={busy}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-50"
+            className="nx-workspace-button min-h-10 rounded-xl px-4"
           >
             {busy ? "Refreshing..." : "Refresh"}
           </button>
         </div>
 
         {error && (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
             {error}
           </div>
         )}
@@ -337,7 +337,7 @@ function ProductsAdminWorkspace({ auth }: { auth: PageAuth }) {
         <section className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
           <form
             onSubmit={createProduct}
-            className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm"
+            className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
           >
             <fieldset disabled={!canManage} className="min-w-0">
             <div className="mb-3">
@@ -361,7 +361,7 @@ function ProductsAdminWorkspace({ auth }: { auth: PageAuth }) {
                     }))
                   }
                   placeholder="whatsapp_manager"
-                  className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-emerald-400"
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-emerald-400"
                 />
               </label>
               <label className="text-xs font-semibold text-slate-600">
@@ -375,7 +375,7 @@ function ProductsAdminWorkspace({ auth }: { auth: PageAuth }) {
                     }))
                   }
                   placeholder="WhatsApp AI Manager"
-                  className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-emerald-400"
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-emerald-400"
                 />
               </label>
               <label className="text-xs font-semibold text-slate-600">
@@ -388,7 +388,7 @@ function ProductsAdminWorkspace({ auth }: { auth: PageAuth }) {
                       category: event.target.value,
                     }))
                   }
-                  className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-emerald-400"
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-emerald-400"
                 >
                   {CATEGORIES.map((category) => (
                     <option key={category} value={category}>
@@ -408,7 +408,7 @@ function ProductsAdminWorkspace({ auth }: { auth: PageAuth }) {
                     }))
                   }
                   placeholder="/inbox"
-                  className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-emerald-400"
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-emerald-400"
                 />
               </label>
               <label className="text-xs font-semibold text-slate-600 sm:col-span-2">
@@ -422,20 +422,20 @@ function ProductsAdminWorkspace({ auth }: { auth: PageAuth }) {
                     }))
                   }
                   placeholder="developerPortal"
-                  className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-emerald-400"
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-emerald-400"
                 />
               </label>
             </div>
             <button
               type="submit"
               disabled={!canManage || busy || !newProduct.key || !newProduct.name}
-              className="mt-4 inline-flex h-10 items-center rounded-lg bg-slate-950 px-4 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+              className="mt-4 nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
             >
               Create product
             </button>
           </fieldset></form>
 
-          <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+          <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
             <h2 className="text-sm font-black text-slate-950">
               Access controls
             </h2>
@@ -458,7 +458,7 @@ function ProductsAdminWorkspace({ auth }: { auth: PageAuth }) {
                       productKey: event.target.value,
                     }))
                   }
-                  className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm"
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-sm"
                 >
                   {productOptions.length === 0 && <option value="">No products available</option>}
                   {productOptions.map((product) => (
@@ -478,7 +478,7 @@ function ProductsAdminWorkspace({ auth }: { auth: PageAuth }) {
                       partnerId: event.target.value,
                     }))
                   }
-                  className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm"
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-sm"
                 >
                   <option value="">Choose partner</option>
                   {(data?.partners ?? []).map((partner) => (
@@ -493,7 +493,7 @@ function ProductsAdminWorkspace({ auth }: { auth: PageAuth }) {
                     onClick={() => void patchAccess("partner", true)}
                     aria-describedby="product-access-selection"
                     disabled={!canManage || busy || !selectedProduct || !accessTarget.partnerId}
-                    className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+                    className="nx-workspace-button nx-workspace-button-primary min-h-8 rounded-xl px-3 text-xs"
                   >
                     Enable partner
                   </button>
@@ -502,7 +502,7 @@ function ProductsAdminWorkspace({ auth }: { auth: PageAuth }) {
                     onClick={() => void patchAccess("partner", false)}
                     aria-describedby="product-access-selection"
                     disabled={!canManage || busy || !selectedProduct || !accessTarget.partnerId}
-                    className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 disabled:opacity-50"
+                    className="nx-workspace-button min-h-8 rounded-xl px-3 text-xs"
                   >
                     Disable partner
                   </button>
@@ -518,7 +518,7 @@ function ProductsAdminWorkspace({ auth }: { auth: PageAuth }) {
                       customerId: event.target.value,
                     }))
                   }
-                  className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm"
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-sm"
                 >
                   <option value="">Choose customer</option>
                   {(data?.customers ?? []).map((customer) => (
@@ -536,7 +536,7 @@ function ProductsAdminWorkspace({ auth }: { auth: PageAuth }) {
                     onClick={() => void patchAccess("customer", true)}
                     aria-describedby="product-access-selection"
                     disabled={!canManage || busy || !selectedProduct || !accessTarget.customerId}
-                    className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+                    className="nx-workspace-button nx-workspace-button-primary min-h-8 rounded-xl px-3 text-xs"
                   >
                     Enable customer
                   </button>
@@ -545,7 +545,7 @@ function ProductsAdminWorkspace({ auth }: { auth: PageAuth }) {
                     onClick={() => void patchAccess("customer", false)}
                     aria-describedby="product-access-selection"
                     disabled={!canManage || busy || !selectedProduct || !accessTarget.customerId}
-                    className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 disabled:opacity-50"
+                    className="nx-workspace-button min-h-8 rounded-xl px-3 text-xs"
                   >
                     Disable customer
                   </button>
@@ -558,7 +558,7 @@ function ProductsAdminWorkspace({ auth }: { auth: PageAuth }) {
         <section className="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
           <form
             onSubmit={createAddOn}
-            className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm"
+            className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
           >
             <fieldset disabled={!canManage} className="min-w-0">
             <div className="mb-3">
@@ -580,7 +580,7 @@ function ProductsAdminWorkspace({ auth }: { auth: PageAuth }) {
                     productKey: event.target.value,
                   }))
                 }
-                className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm"
+                className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-sm"
               >
                 {productOptions.map((product) => (
                   <option key={product.key} value={product.key}>
@@ -601,7 +601,7 @@ function ProductsAdminWorkspace({ auth }: { auth: PageAuth }) {
                     }))
                   }
                   placeholder="priority_support"
-                  className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-emerald-400"
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-emerald-400"
                 />
               </label>
               <label className="text-xs font-semibold text-slate-600">
@@ -615,7 +615,7 @@ function ProductsAdminWorkspace({ auth }: { auth: PageAuth }) {
                     }))
                   }
                   placeholder="Priority support"
-                  className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-emerald-400"
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-emerald-400"
                 />
               </label>
               <label className="text-xs font-semibold text-slate-600">
@@ -630,7 +630,7 @@ function ProductsAdminWorkspace({ auth }: { auth: PageAuth }) {
                       priceInPaisa: event.target.value,
                     }))
                   }
-                  className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-emerald-400"
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-emerald-400"
                 />
               </label>
               <label className="text-xs font-semibold text-slate-600">
@@ -643,7 +643,7 @@ function ProductsAdminWorkspace({ auth }: { auth: PageAuth }) {
                       billingCycle: event.target.value,
                     }))
                   }
-                  className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-emerald-400"
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-emerald-400"
                 >
                   <option value="monthly">Monthly</option>
                   <option value="yearly">Yearly</option>
@@ -661,20 +661,20 @@ function ProductsAdminWorkspace({ auth }: { auth: PageAuth }) {
                     }))
                   }
                   placeholder="What this add-on unlocks for customers."
-                  className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-emerald-400"
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-emerald-400"
                 />
               </label>
             </div>
             <button
               type="submit"
               disabled={!canManage || busy || !selectedProductKey || !addOnDraft.key || !addOnDraft.name}
-              className="mt-4 inline-flex h-10 items-center rounded-lg bg-slate-950 px-4 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+              className="mt-4 nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
             >
               Create add-on
             </button>
           </fieldset></form>
 
-          <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+          <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-sm font-black text-slate-950">
@@ -691,14 +691,14 @@ function ProductsAdminWorkspace({ auth }: { auth: PageAuth }) {
             </div>
             <div className="mt-4 space-y-2">
               {!selectedProduct || selectedProduct.addOns.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-500">
+                <div className="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-500">
                   No add-ons yet for this product.
                 </div>
               ) : (
                 selectedProduct.addOns.map((addOn) => (
                   <div
                     key={addOn.key}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-100 bg-slate-50 px-3 py-3"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50 px-3 py-3"
                   >
                     <div className="min-w-0">
                       <div className="font-semibold text-slate-950">

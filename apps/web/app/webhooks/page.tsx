@@ -257,14 +257,14 @@ export default function WebhooksPage() {
           type="button"
           disabled={busy}
           onClick={() => (showForm ? closeForm() : setShowForm(true))}
-          className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4"
+          className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4"
         >
           {showForm ? "Cancel" : "+ New webhook"}
         </button>
       </header>
 
       {secretRevealed && (
-        <div className="mb-4 rounded-md border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900">
+        <div className="mb-4 rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900">
           <div className="font-medium">
             {secretRevealed.rotated ? "✓ New signing secret made." : "✓ Webhook created."} Copy the signing secret — it won't be shown again:
           </div>
@@ -295,7 +295,7 @@ export default function WebhooksPage() {
       )}
 
       {err && (
-        <div role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
           {err}
         </div>
       )}
@@ -304,7 +304,7 @@ export default function WebhooksPage() {
         <form
           ref={formRef}
           onSubmit={submit}
-          className="mb-6 space-y-4 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5"
+          className="mb-6 space-y-4 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5"
         >
           {editingId ? (
             <div>
@@ -323,7 +323,7 @@ export default function WebhooksPage() {
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 placeholder="https://your-server.example.com/nexaflow-webhook"
-                className="nx-workspace-field mt-2 min-h-11 w-full"
+                className="nx-workspace-field mt-2 min-h-10 w-full"
               />
             </div>
           )}
@@ -332,11 +332,11 @@ export default function WebhooksPage() {
             <div className="flex flex-wrap items-end gap-2">
               <label className="min-w-0 flex-[1_1_15rem] text-sm font-medium">
                 Search events
-                <input type="search" value={eventSearch} onChange={event => setEventSearch(event.target.value)} placeholder="Message, contact, reminder…" className="nx-workspace-field mt-1 block min-h-11 w-full" />
+                <input type="search" value={eventSearch} onChange={event => setEventSearch(event.target.value)} placeholder="Message, contact, reminder…" className="nx-workspace-field mt-1 block min-h-10 w-full" />
               </label>
               <button type="button" disabled={matchingEvents.length === 0 || matchingEvents.every(event => chosen.includes(event))}
-                className="nx-workspace-button min-h-11" onClick={() => setChosen(current => [...new Set([...current, ...matchingEvents])])}>Select shown</button>
-              <button type="button" disabled={chosen.length === 0} className="nx-workspace-button min-h-11" onClick={() => setChosen([])}>Clear selection</button>
+                className="nx-workspace-button min-h-10" onClick={() => setChosen(current => [...new Set([...current, ...matchingEvents])])}>Select shown</button>
+              <button type="button" disabled={chosen.length === 0} className="nx-workspace-button min-h-10" onClick={() => setChosen([])}>Clear selection</button>
             </div>
             <p className="text-sm text-[var(--nx-muted)]" aria-live="polite">{chosen.length} {chosen.length === 1 ? "event" : "events"} selected</p>
             {!visibleGroups.length && <p className="text-sm text-[var(--nx-muted)]">No events match this search.</p>}
@@ -382,7 +382,7 @@ export default function WebhooksPage() {
             <button
               type="submit"
               disabled={busy || chosen.length === 0}
-              className="nx-workspace-button nx-workspace-button-primary min-h-11 px-5"
+              className="nx-workspace-button nx-workspace-button-primary min-h-10 px-5"
             >
               {busy ? "Saving…" : editingId ? "Save events" : "Create webhook"}
             </button>
@@ -392,7 +392,7 @@ export default function WebhooksPage() {
 
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="min-w-0 lg:col-span-2">
-          <div className="overflow-x-auto rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)]">
+          <div className="overflow-x-auto rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)]">
             <table className="w-full text-sm">
               <thead className="bg-[var(--nx-surface-raised)] text-left text-xs uppercase tracking-wide text-[var(--nx-muted)]">
                 <tr>
@@ -518,7 +518,7 @@ export default function WebhooksPage() {
         </div>
 
         <div className="min-w-0 lg:col-span-1">
-          <section className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4" aria-labelledby="webhook-deliveries-heading">
+          <section className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4" aria-labelledby="webhook-deliveries-heading">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h2 id="webhook-deliveries-heading" className="font-semibold">Delivery logs</h2>
               {selectedId && <button type="button" className="nx-workspace-button min-h-10" onClick={() => setLogRevision(revision => revision + 1)}><RefreshCw size={15} aria-hidden="true" /> Refresh logs</button>}
@@ -534,10 +534,10 @@ export default function WebhooksPage() {
             ) : (
               <div className="space-y-3">
                 <label className="block text-sm font-medium">Search attempts
-                  <input type="search" placeholder="Event, delivery ID or HTTP status" value={logSearch} onChange={event => setLogSearch(event.target.value)} className="nx-workspace-field mt-1 block min-h-11 w-full" />
+                  <input type="search" placeholder="Event, delivery ID or HTTP status" value={logSearch} onChange={event => setLogSearch(event.target.value)} className="nx-workspace-field mt-1 block min-h-10 w-full" />
                 </label>
                 <label className="block text-sm font-medium">Delivery status
-                  <select value={deliveryFilter} onChange={event => setDeliveryFilter(event.target.value as DeliveryFilter)} className="nx-workspace-field nx-workspace-select mt-1 block min-h-12 w-full">
+                  <select value={deliveryFilter} onChange={event => setDeliveryFilter(event.target.value as DeliveryFilter)} className="nx-workspace-field nx-workspace-select mt-1 block min-h-10 w-full">
                     <option value="all">All statuses</option>
                     <option value="retry">Retry scheduled</option>
                     <option value="failed">Failed</option>
@@ -549,9 +549,9 @@ export default function WebhooksPage() {
                 {visibleLogs.map((l) => (
                   <details
                     key={l.id}
-                    className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3"
+                    className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3"
                   >
-                    <summary className="flex min-h-11 cursor-pointer flex-wrap items-center justify-between gap-2 py-2 text-xs">
+                    <summary className="flex min-h-10 cursor-pointer flex-wrap items-center justify-between gap-2 py-2 text-xs">
                       <span className="min-w-0 break-words">
                         <b className="font-mono">{l.event}</b>{" "}
                         <span

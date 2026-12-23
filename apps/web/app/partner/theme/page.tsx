@@ -209,7 +209,7 @@ export default function ThemeBuilderPage() {
 
       <div className="grid gap-6 lg:grid-cols-[1fr,360px]">
         {/* Form */}
-        <section className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-sm">
+        <section className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-sm">
           <h2 className="text-base font-semibold text-[var(--nx-text)]">Presets</h2>
           <p className="mt-1 text-xs text-[var(--nx-muted)]">
             Starting points. After applying, tweak the colors below before saving.
@@ -222,7 +222,7 @@ export default function ThemeBuilderPage() {
                   key={key}
                   type="button"
                   onClick={() => applyPreset(key)}
-                  className="flex items-center gap-3 rounded-md border border-[var(--nx-border)] p-3 text-left text-sm hover:border-slate-400"
+                  className="flex items-center gap-3 rounded-xl border border-[var(--nx-border)] p-3 text-left text-sm hover:border-slate-400"
                 >
                   <div className="flex gap-1">
                     <span className="h-6 w-6 rounded" style={{ background: p.primary }} />
@@ -268,7 +268,7 @@ export default function ThemeBuilderPage() {
                 onChange={(e) =>
                   setDraft((d) => ({ ...d, fontFamily: e.target.value }))
                 }
-                className="min-h-12 mt-1 w-full rounded border border-[var(--nx-border)] px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
+                className="min-h-10 mt-1 w-full rounded border border-[var(--nx-border)] px-2 py-1.5 text-sm focus:border-emerald-500 focus:outline-none"
               >
                 {FONTS.map((f) => (
                   <option key={f} value={f}>
@@ -286,7 +286,7 @@ export default function ThemeBuilderPage() {
               <button
                 type="submit"
                 disabled={busy || !hasUnsavedChanges}
-                className="min-h-12 rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white shadow hover:bg-emerald-700 disabled:opacity-50"
+                className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
               >
                 {busy ? "Saving…" : "Save theme"}
               </button>
@@ -294,7 +294,7 @@ export default function ThemeBuilderPage() {
                 type="button"
                 onClick={() => void resetToDefaults()}
                 disabled={busy}
-                className="rounded-md border border-[var(--nx-border)] px-3 py-1.5 text-sm font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] disabled:opacity-50"
+                className="nx-workspace-button min-h-10 rounded-xl px-4"
               >
                 Reset to defaults
               </button>
@@ -303,12 +303,12 @@ export default function ThemeBuilderPage() {
         </section>
 
         {/* Live preview */}
-        <section className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-sm">
+        <section className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-sm">
           <div className="flex items-center justify-between gap-2 border-b border-[var(--nx-border)] px-4 py-2">
             <span className="text-xs font-semibold uppercase tracking-wide text-[var(--nx-muted)]">
               Live preview
             </span>
-            <div className="inline-flex rounded-md border border-[var(--nx-border)] p-0.5 text-[11px] font-medium">
+            <div className="inline-flex rounded-xl border border-[var(--nx-border)] p-0.5 text-[11px] font-medium">
               {(["mockup", "portal"] as const).map((m) => (
                 <button
                   key={m}

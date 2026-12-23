@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   transaction: vi.fn(),
   findFlows: vi.fn(),
   createRuns: vi.fn(),
+  resumeRuns: vi.fn(),
   findAudit: vi.fn(),
   createAudit: vi.fn(),
   decryptToken: vi.fn(),
@@ -77,10 +78,11 @@ beforeEach(() => {
   mocks.findAudit.mockResolvedValue(null);
   mocks.findFlows.mockResolvedValue([]);
   mocks.createRuns.mockResolvedValue({ count: 1 });
+  mocks.resumeRuns.mockResolvedValue({ count: 0 });
   mocks.transaction.mockImplementation((run) => run({
     order: { updateMany: mocks.orderUpdateMany },
     chatbotFlow: { findMany: mocks.findFlows },
-    flowRun: { createMany: mocks.createRuns },
+    flowRun: { createMany: mocks.createRuns, updateMany: mocks.resumeRuns },
     auditLog: { create: mocks.createAudit },
   }));
 });

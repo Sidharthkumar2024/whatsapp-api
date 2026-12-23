@@ -7,7 +7,7 @@ import { api, ApiClientError, browserSessionIsCurrent, captureBrowserSession } f
 type Template = { id: string; name: string; body: string; updatedAt: string };
 type Schedule = { id: string; to: string; body: string; scheduledAt: string; status: string; error: string | null };
 const field = "nx-workspace-field min-h-11 min-w-0 w-full px-3 py-2 text-sm";
-const button = "nx-workspace-button min-h-11 px-3 py-2 text-sm";
+const button = "nx-workspace-button min-h-10 px-3 py-2 text-sm";
 function isFutureSchedule(date: Date) { return Number.isFinite(date.getTime()) && date.getTime() > Date.now(); }
 export function SmsMarketingTools({ segments, onUse, onChanged, campaignBusy, canSchedule }: { segments: Array<{ id: string; name: string; matchCount: number }>; onUse: (kind: "test" | "broadcast", body: string) => void; onChanged: () => void; campaignBusy: boolean; canSchedule: boolean }) {
   const [session] = useState(captureBrowserSession);

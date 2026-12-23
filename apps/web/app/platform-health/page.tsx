@@ -414,7 +414,7 @@ export default function PlatformHealthPage() {
                         type="button"
                         onClick={() => { setErr(null); void refreshFailedJobs(queue.name); }}
                         disabled={queue.failed === 0 || queueControlsBusy}
-                        className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                       >
                         {failedJobsLoading === queue.name
                           ? "Loading..."
@@ -425,7 +425,7 @@ export default function PlatformHealthPage() {
                         type="button"
                         onClick={() => void retryFailed(queue)}
                         disabled={queue.failed === 0 || queueControlsBusy}
-                        className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                       >
                         {queueAction === `${queue.name}:failed:retry` ? "Retrying..." : "Retry failed"}
                       </button>
@@ -441,7 +441,7 @@ export default function PlatformHealthPage() {
                         type="button"
                         onClick={() => void cleanQueue(queue, "completed")}
                         disabled={queue.completed === 0 || queueControlsBusy}
-                        className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                       >
                         {queueAction === `${queue.name}:completed:clean`
                           ? "Cleaning..."
@@ -479,7 +479,7 @@ export default function PlatformHealthPage() {
               type="button"
               onClick={() => setFailedJobs(null)}
               disabled={Boolean(queueAction || failedJobsLoading)}
-              className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-white"
+              className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
             >
               Close
             </button>
@@ -509,7 +509,7 @@ export default function PlatformHealthPage() {
                     type="button"
                     onClick={() => void manageFailedJob(job, "retry")}
                     disabled={queueControlsBusy}
-                    className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                   >
                     {queueAction === `${failedJobs.queue}:${job.id}:retry`
                       ? "Retrying..."

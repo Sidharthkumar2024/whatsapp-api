@@ -119,7 +119,7 @@ function MediaPreview({ step }: { step: Step }) {
   const url = mediaLink(step.url);
   return (
     <>
-      <div className="flex min-w-0 items-center gap-2 rounded-lg border border-[var(--nx-control-selected-border)] bg-[var(--nx-surface)] p-2">
+      <div className="flex min-w-0 items-center gap-2 rounded-xl border border-[var(--nx-control-selected-border)] bg-[var(--nx-surface)] p-2">
         <Icon aria-hidden="true" className="size-5 shrink-0 text-[var(--ag-green-strong)]" />
         <div className="min-w-0">
           <p className="font-semibold">{name}</p>

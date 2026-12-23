@@ -20,7 +20,7 @@ interface Label {
 const endpoint = "/api/v1/labels";
 const swatches = ["#64748b", "#ef4444", "#f59e0b", "#10b981", "#3b82f6", "#8b5cf6", "#ec4899"];
 const empty = { name: "", color: "#64748b", description: "", parentId: "" };
-const button = "nx-workspace-button min-h-11";
+const button = "nx-workspace-button min-h-10";
 const primary = button + " nx-workspace-button-primary";
 const labelClass = "grid min-w-0 gap-1 text-sm font-medium text-[var(--nx-text)]";
 const field = "nx-workspace-field min-h-11 w-full min-w-0 font-normal";
@@ -37,7 +37,7 @@ export default function LabelsSettingsPage() {
       <header className="mb-4">
         <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Labels</h1>
         <p className="mt-1 text-sm text-[var(--nx-muted)]">Group related chat labels under an optional parent label.</p>
-        {canManage && <Link href="/settings/automation#automatic-labels" className="nx-workspace-button mt-3 min-h-11">Set up automatic labels</Link>}
+        {canManage && <Link href="/settings/automation#automatic-labels" className="nx-workspace-button mt-3 min-h-10">Set up automatic labels</Link>}
       </header>
       {canManage
         ? <LabelsWorkspace key={user.tenantId + ":" + user.id} showBoard={features?.crm !== false} />

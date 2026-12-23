@@ -197,18 +197,18 @@ export default function CallAssistantsPage() {
               setErr(null);
               setForm({ ...BLANK, session: captureBrowserSession() });
             }}
-            className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4"
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4"
           >
             + New assistant
           </button>
         )}
       </header>
 
-      <p className="mb-6 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-sm text-[var(--nx-text)]">
+      <p className="mb-6 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-sm text-[var(--nx-text)]">
         <strong>Browser voice preview.</strong> Live AI calling and recording are currently unavailable.
       </p>
 
-      {err && <div role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>}
+      {err && <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>}
 
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
@@ -217,7 +217,7 @@ export default function CallAssistantsPage() {
           ["Drafts", stats.draft],
           ["Paused", stats.paused],
         ].map(([label, value]) => (
-          <div key={label} className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+          <div key={label} className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
             <p className="text-xs uppercase tracking-wide text-[var(--nx-muted)]">{label}</p>
             <p className="mt-1 text-2xl font-semibold text-[var(--nx-text)]">{value}</p>
           </div>
@@ -226,7 +226,7 @@ export default function CallAssistantsPage() {
 
       {form && (
         <form onSubmit={(event) => { event.preventDefault(); void create(); }} aria-busy={busy}
-          className="mb-6 space-y-5 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 text-[var(--nx-text)]">
+          className="mb-6 space-y-5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 text-[var(--nx-text)]">
           <h2 className="text-lg font-semibold">New assistant</h2>
 
           <section>
@@ -294,7 +294,7 @@ export default function CallAssistantsPage() {
           </section>
 
           <section>
-            <label className="flex min-h-11 items-center gap-2 text-sm">
+            <label className="flex min-h-10 items-center gap-2 text-sm">
               <input type="checkbox" checked={form.recordCalls} onChange={(e) => patch({ recordCalls: e.target.checked })}
                 className="rounded border-slate-300" />
               Recording preference
@@ -303,10 +303,10 @@ export default function CallAssistantsPage() {
 
           <div className="flex items-center gap-2 border-t border-[var(--nx-border)] pt-4">
             <button type="submit" disabled={busy}
-              className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4 disabled:opacity-60">
+              className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4 disabled:opacity-60">
               Create assistant
             </button>
-            <button type="button" disabled={busy} onClick={() => { setForm(null); setErr(null); }} className="nx-workspace-button min-h-11 px-3">Cancel</button>
+            <button type="button" disabled={busy} onClick={() => { setForm(null); setErr(null); }} className="nx-workspace-button min-h-10 px-3">Cancel</button>
           </div>
         </form>
       )}
@@ -348,7 +348,7 @@ export default function CallAssistantsPage() {
                     aria-label={`Test voice for ${a.name}`}
                     aria-expanded={previewAssistant?.id === a.id}
                     aria-controls={previewAssistant?.id === a.id ? "assistant-voice-preview" : undefined}
-                    className="nx-workspace-button mt-2 min-h-11 whitespace-nowrap px-3"
+                    className="nx-workspace-button mt-2 min-h-10 whitespace-nowrap px-3"
                     onClick={(event) => {
                       if (previewAssistant?.id === a.id) {
                         setPreview(null);

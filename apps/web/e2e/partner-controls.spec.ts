@@ -4,7 +4,8 @@ type Reply = { data?: unknown; status?: number; error?: string };
 
 async function expectReadableHeading(heading: Locator) {
   await expect(heading).toBeVisible();
-  const contrast = await heading.evaluate(element => {
+  // Colours fade for a moment after the theme changes, so read them until they settle.
+  await expect.poll(() => heading.evaluate(element => {
     let background = "rgb(255, 255, 255)";
     let parent: Element | null = element;
     while (parent) {
@@ -25,8 +26,7 @@ async function expectReadableHeading(heading: Locator) {
     const text = luminance(getComputedStyle(element).color);
     const surface = luminance(background);
     return (Math.max(text, surface) + 0.05) / (Math.min(text, surface) + 0.05);
-  });
-  expect(contrast).toBeGreaterThanOrEqual(4.5);
+  })).toBeGreaterThanOrEqual(4.5);
 }
 
 async function partnerFixture(page: Page, baseURL: string, handle: (path: string, request: Request) => Reply) {

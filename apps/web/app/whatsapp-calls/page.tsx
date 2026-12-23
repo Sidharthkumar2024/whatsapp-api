@@ -14,7 +14,7 @@ import { platformAppHref } from "../../src/lib/platformOrigins";
 const endpoint = "/api/v1/whatsapp-calls";
 const empty: WhatsAppHistoryFilters = { numberId: "", status: "", from: "", to: "" };
 const field = "nx-workspace-field mt-1.5 min-h-11 w-full min-w-0 px-3 text-sm";
-const button = "nx-workspace-button min-h-11 px-3 text-sm";
+const button = "nx-workspace-button min-h-10 px-3 text-sm";
 
 export default function WhatsAppCallsPage() {
   const { user, features, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "TEAM_LEAD", "AGENT"] });

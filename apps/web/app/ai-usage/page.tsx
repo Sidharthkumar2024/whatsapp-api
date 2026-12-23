@@ -32,6 +32,8 @@ interface Report {
 }
 interface Limits {
   monthlyCapCents: number | null;
+  dailyCapCents: number | null;
+  todayCents: number;
   chatReplyCap: number | null;
   monthToDateCents: number;
   monthStart: string;
@@ -52,6 +54,7 @@ export default function AiUsagePage() {
   const [report, setReport] = useState<Report | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [limits, setLimits] = useState<Limits | null>(null);
+  const [dayInput, setDayInput] = useState("");
   const [capInput, setCapInput] = useState("");
   const [chatInput, setChatInput] = useState("");
   const [saving, setSaving] = useState(false);
@@ -71,6 +74,7 @@ export default function AiUsagePage() {
     api.get<Limits>("/api/v1/ai-usage/limits").then((l) => {
       setLimits(l);
       setCapInput(l.monthlyCapCents == null ? "" : (l.monthlyCapCents / 100).toFixed(2));
+      setDayInput(l.dailyCapCents == null ? "" : (l.dailyCapCents / 100).toFixed(2));
       setChatInput(l.chatReplyCap == null ? "" : String(l.chatReplyCap));
     }).catch(() => setLimits(null));
   }, [user]);
@@ -89,10 +93,12 @@ export default function AiUsagePage() {
     setSaving(true); setErr(null); setNotice(null);
     try {
       const cap = capInput.trim() === "" ? null : Math.round(Number(capInput) * 100);
+      const day = dayInput.trim() === "" ? null : Math.round(Number(dayInput) * 100);
+      if (day != null && (!Number.isFinite(day) || day < 0)) throw new Error("Enter the daily limit in dollars, or leave it empty for no limit.");
       const chat = chatInput.trim() === "" ? null : Math.floor(Number(chatInput));
       if (cap != null && (!Number.isFinite(cap) || cap < 0)) throw new Error("Enter the monthly limit in dollars, or leave it empty for no limit.");
       if (chat != null && (!Number.isFinite(chat) || chat < 1)) throw new Error("Enter at least 1 reply per chat, or leave it empty for no limit.");
-      setLimits(await api.put<Limits>("/api/v1/ai-usage/limits", { monthlyCapCents: cap, chatReplyCap: chat }));
+      setLimits(await api.put<Limits>("/api/v1/ai-usage/limits", { monthlyCapCents: cap, dailyCapCents: day, chatReplyCap: chat }));
       setNotice("AI limits saved.");
     } catch (e2) {
       setErr(e2 instanceof ApiClientError || e2 instanceof Error ? e2.message : "Unable to save limits.");
@@ -184,7 +190,11 @@ export default function AiUsagePage() {
             <p className="mt-1 text-sm text-[var(--nx-muted)]">
               This month so far: <strong className="text-[var(--nx-text)]">{usd(limits.monthToDateCents)}</strong>
               {cap != null ? <> of {usd(cap)} ({pct}%)</> : " · no monthly limit"}
+              <br />
+              Today: <strong className="text-[var(--nx-text)]">{usd(limits.todayCents)}</strong>
+              {limits.dailyCapCents != null ? ` of ${usd(limits.dailyCapCents)}` : " · no daily limit"}
             </p>
+            {limits.dailyCapCents != null && limits.todayCents >= limits.dailyCapCents && <p className="nx-action-danger mt-2 text-sm font-semibold">Today&apos;s limit is reached: AI features are paused until tomorrow or until you raise the limit.</p>}
             {cap != null && (
               <div className="mt-2 h-2 w-full max-w-md overflow-hidden rounded-full bg-[var(--nx-surface-raised)]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Monthly AI spending used">
                 <div className={`h-full rounded-full ${reached ? "bg-red-600" : pct >= 80 ? "bg-amber-500" : "bg-emerald-600"}`} style={{ width: `${pct}%` }} />
@@ -194,15 +204,20 @@ export default function AiUsagePage() {
             <form onSubmit={saveLimits} className="mt-4 grid max-w-2xl gap-3 sm:grid-cols-2">
               <label className="block text-xs font-semibold text-[var(--nx-muted)]">
                 Monthly AI spending limit (USD)
-                <input inputMode="decimal" value={capInput} onChange={(e) => setCapInput(e.target.value)} placeholder="No limit" className="nx-workspace-field mt-1.5 block min-h-11 w-full rounded-xl" />
+                <input inputMode="decimal" value={capInput} onChange={(e) => setCapInput(e.target.value)} placeholder="No limit" className="nx-workspace-field mt-1.5 block min-h-10 w-full rounded-xl" />
                 <span className="mt-1 block font-normal text-[var(--nx-muted)]">When reached, every AI feature stops until next month. You get one alert.</span>
               </label>
               <label className="block text-xs font-semibold text-[var(--nx-muted)]">
+                Daily AI spending limit (USD)
+                <input inputMode="decimal" value={dayInput} onChange={(e) => setDayInput(e.target.value)} placeholder="No limit" className="nx-workspace-field mt-1.5 block min-h-10 w-full rounded-xl" />
+                <span className="mt-1 block font-normal text-[var(--nx-muted)]">When reached, every AI feature stops until the next day (UTC).</span>
+              </label>
+              <label className="block text-xs font-semibold text-[var(--nx-muted)]">
                 AI replies per chat in 24 hours
-                <input inputMode="numeric" value={chatInput} onChange={(e) => setChatInput(e.target.value)} placeholder="No limit" className="nx-workspace-field mt-1.5 block min-h-11 w-full rounded-xl" />
+                <input inputMode="numeric" value={chatInput} onChange={(e) => setChatInput(e.target.value)} placeholder="No limit" className="nx-workspace-field mt-1.5 block min-h-10 w-full rounded-xl" />
                 <span className="mt-1 block font-normal text-[var(--nx-muted)]">After this many, the AI bot hands the chat to your team and you are alerted.</span>
               </label>
-              <div><button type="submit" disabled={saving} className="nx-workspace-button nx-workspace-button-primary min-h-11 rounded-xl">{saving ? "Saving…" : "Save limits"}</button></div>
+              <div><button type="submit" disabled={saving} className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl">{saving ? "Saving…" : "Save limits"}</button></div>
             </form>
           </section>
         );
@@ -210,7 +225,7 @@ export default function AiUsagePage() {
 
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {cards.map(([label, value]) => (
-          <div key={label} className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+          <div key={label} className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
             <p className="text-xs uppercase tracking-wide text-[var(--nx-muted)]">{label}</p>
             <p className="mt-1 text-xl font-semibold text-[var(--nx-text)]">{value}</p>
           </div>

@@ -751,7 +751,7 @@ describe("executeFlowRun — conversation sender scope", () => {
     await executeFlowRun(run.id);
 
     expect(mocks.getTemplate).toHaveBeenCalledWith({
-      where: { tenantId: "t1", name: "welcome", language: "en_US" }, select: { headerType: true },
+      where: { tenantId: "t1", name: "welcome", language: "en_US" }, select: { id: true, bodyText: true, headerType: true },
     });
     expect(mocks.sendTemplate).not.toHaveBeenCalled();
     expect(JSON.parse(run.trail).at(-1).result).toEqual({ error: expect.stringMatching(/require/i) });
@@ -784,7 +784,7 @@ describe("executeFlowRun — conversation sender scope", () => {
 
     expect(mocks.getTemplate.mock.calls).toEqual([[{
       where: { tenantId: "t1", status: "APPROVED", id: "starter-template-1" },
-      select: { name: true, language: true, headerType: true },
+      select: { id: true, bodyText: true, name: true, language: true, headerType: true },
     }]]);
     expect(mocks.sendTemplate).not.toHaveBeenCalled();
   });

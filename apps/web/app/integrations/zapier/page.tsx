@@ -94,7 +94,7 @@ export default function ZapierIntegrationPage() {
               {secrets.map((secret) => <option key={secret.id} value={secret.id}>{secret.label}</option>)}
             </select>
           </label>
-          <button type="submit" disabled={working || !label.trim() || !secretId} className="rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Save hook</button>
+          <button type="submit" disabled={working || !label.trim() || !secretId} className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">Save hook</button>
         </form>
         <ul className="mt-4 divide-y divide-slate-100">
           {connections.map((connection) => (

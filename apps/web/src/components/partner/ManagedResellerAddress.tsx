@@ -76,17 +76,17 @@ export function ManagedResellerAddress() {
       )}
       <div className="flex flex-wrap gap-2">
         {address?.status === "NOT_RESERVED" && (
-          <button type="button" disabled={Boolean(busy)} onClick={() => void updateAddress("reserve")} className="nx-workspace-button nx-workspace-button-primary min-h-11 px-3">
+          <button type="button" disabled={Boolean(busy)} onClick={() => void updateAddress("reserve")} className="nx-workspace-button nx-workspace-button-primary min-h-10 px-3">
             {busy === "reserve" ? "Reserving…" : "Reserve address"}
           </button>
         )}
         {(progressing || (!address && error) || busy === "refresh") && (
-          <button type="button" disabled={Boolean(busy)} onClick={() => void updateAddress("refresh")} className="nx-workspace-button min-h-11 px-3">
+          <button type="button" disabled={Boolean(busy)} onClick={() => void updateAddress("refresh")} className="nx-workspace-button min-h-10 px-3">
             {busy === "refresh" ? "Checking…" : "Check status"}
           </button>
         )}
         {loginUrl && (
-          <a href={loginUrl} target="_blank" rel="noopener noreferrer" className="nx-workspace-button min-h-11 px-3">
+          <a href={loginUrl} target="_blank" rel="noopener noreferrer" className="nx-workspace-button min-h-10 px-3">
             {resellerLogin ? "Open reseller sign-in" : "Open Nexadly sign-in"}
           </a>
         )}

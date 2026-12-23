@@ -149,7 +149,7 @@ export default function TeamPerformancePage() {
             type="button"
             onClick={() => void load(windowDays)}
             disabled={busy}
-            className="rounded-xl bg-[#17171f] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#292934] disabled:opacity-50"
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
           >
             {busy ? "Refreshing…" : "Refresh"}
           </button>
@@ -157,7 +157,7 @@ export default function TeamPerformancePage() {
       </div>
 
       {err && (
-        <div className="mb-6 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+        <div className="mb-6 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
           {err}
         </div>
       )}

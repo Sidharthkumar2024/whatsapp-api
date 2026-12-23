@@ -18,7 +18,7 @@ export function ChairManagePacks({ kinds }: { kinds: CommerceStarter["kind"][] }
         <span className="rounded-full border border-[var(--nx-border)] px-2.5 py-1 text-xs font-medium text-[var(--nx-text)]">Setup required</span></div>
       <p className="mt-2 text-sm text-[var(--nx-muted)]">{variant.description}</p>
       <div className="mt-3 flex flex-wrap gap-2"><CommerceStarterPack provider={variant.provider} providerName={variant.title} kinds={kinds} />
-        <a href={variant.href} target="_blank" rel="noopener noreferrer" className="nx-workspace-button min-h-11">Open Chair Manage</a></div>
+        <a href={variant.href} target="_blank" rel="noopener noreferrer" className="nx-workspace-button min-h-10">Open Chair Manage</a></div>
       <details className="mt-3 border-t border-[var(--nx-border)] pt-1"><summary className="flex min-h-11 cursor-pointer items-center font-medium text-[var(--nx-text)]">Connection and activation steps</summary>
         <ol className="list-decimal space-y-2 pl-5 text-sm text-[var(--nx-muted)]">
           <li>In <Link href="/developer" className="text-[var(--nx-text)] underline underline-offset-2">Developer</Link>, create an API key for the verified primary WhatsApp number. Copy the key once and its number ID.</li>

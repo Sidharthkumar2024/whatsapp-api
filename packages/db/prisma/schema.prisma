@@ -84,7 +84,8 @@ enum DomainStatus {
 }
 
 model Tenant {
-  contactImports ContactImport[]
+  aiAppConnections            AiAppConnection[]
+  contactImports              ContactImport[]
   whatsAppCallingPolicies WhatsAppCallingPolicy[]
   whatsAppCallRingPreferences WhatsAppCallRingPreference[]
   whatsAppCallSessions WhatsAppCallSession[]
@@ -173,6 +174,8 @@ model Tenant {
   aiAgentAutoReply Boolean @default(false)
   // AI limits (ADR-077). Null = no limit. Cost is in the same cents as AiUsage.costInCents.
   aiMonthlyCapCents   Int?
+  aiDailyCapCents     Int? // per calendar day, UTC
+  aiDailyCapAlertedOn String? // "YYYY-MM-DD" of the last daily-limit alert
   aiChatReplyCap      Int? // AI auto-replies per chat per 24 hours, then hand to the team
   aiCapAlertedMonth   String? // "YYYY-MM" of the last monthly-limit alert, so it is sent once
 
@@ -2148,6 +2151,8 @@ model Conversation {
   pendingSince    DateTime?
   /// Last built-in away message on this conversation (throttles InboxAutoReply.awayEveryHours).
   lastAwayReplyAt DateTime?
+  // When the chatbot fallback message last went out (ADR-110).
+  lastFallbackReplyAt DateTime?
 
   // V2 §3.3.5: tag conversations (Urgent, Follow-up, Closed, …)
   labels String[] @default([])
@@ -2179,6 +2184,7 @@ model Conversation {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([tenantId, id])
   @@index([tenantId])
   @@index([contactId])
   @@index([teamId])
@@ -2190,7 +2196,6 @@ model Conversation {
   @@index([tenantId, wabaNumberId])
   @@index([tenantId, channel])
   @@index([tenantId, channel, createdAt])
-  @@unique([tenantId, id])
 }
 
 model Message {
@@ -3586,6 +3591,8 @@ model ApiKey {
   /// ADR-088 "Sends from": the only WhatsApp number this key may use.
   /// null = any number in the account, the main number by default.
   wabaNumberId String?
+  /// May only read: every request that changes something is refused.
+  readOnly     Boolean @default(false)
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -3814,7 +3821,6 @@ model AiAgent {
   channelBindings AiAgentChannelBinding[]
 
   @@unique([tenantId, id])
-
   @@index([tenantId, status])
   @@index([tenantId, updatedAt])
   // Composite index for the inbound fallback lookup
@@ -4347,11 +4353,11 @@ model FlowRun {
   resumeAt    DateTime? // when WAITING due to a delay
   completedAt DateTime?
 
+  @@unique([tenantId, id])
   @@index([tenantId])
   @@index([flowId])
   @@index([conversationId])
   @@index([status, resumeAt])
-  @@unique([tenantId, id])
   @@index([tenantId, conversationId, channel, status])
 }
 
@@ -7518,6 +7524,7 @@ model WhatsAppCallSession {
   endRequestedAt    DateTime?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
+
   @@index([tenantId, createdAt])
   @@index([tenantId, status])
   @@index([status, heartbeatAt])
@@ -7546,6 +7553,7 @@ model WhatsAppCallingPolicy {
   updatedById String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
   @@index([tenantId])
 }
 
@@ -7561,10 +7569,10 @@ model WhatsAppCallRingPreference {
   ringEnabled Boolean @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
   @@unique([wabaNumberId, userId])
   @@index([tenantId, userId])
 }
-
 
 // Telegram uses a verified bot identity and observed chats. It never borrows a
 // WhatsApp number, Meta service window, or paid-broadcast credit line.
@@ -7811,18 +7819,18 @@ model YouTubeLiveChatReceipt {
 
 /// Private URL that receives leads from a portal, directory or form (ADR-107).
 model LeadSource {
-  id              String    @id @default(cuid())
+  id              String            @id @default(cuid())
   tenantId        String
   kind            String // see LEAD_SOURCE_KINDS
   name            String
   wabaNumberId    String? // null = the main number
-  enabled         Boolean   @default(true)
-  tokenHash       String    @unique
+  enabled         Boolean           @default(true)
+  tokenHash       String            @unique
   tokenEnc        String // encrypted, so an admin can copy the URL again
-  fieldPaths      Json      @default("{}")
-  actions         Json      @default("{}")
-  dedupeDays      Int       @default(7)
-  consent         Boolean   @default(false) // the form asks for WhatsApp consent
+  fieldPaths      Json              @default("{}")
+  actions         Json              @default("{}")
+  dedupeDays      Int               @default(7)
+  consent         Boolean           @default(false) // the form asks for WhatsApp consent
   lastLeadAt      DateTime?
   /// IndiaMART CRM key used to fetch leads the push missed.
   pullKeyEnc      String?
@@ -7831,8 +7839,8 @@ model LeadSource {
   pullCursorAt    DateTime?
   pullNextAt      DateTime?
   createdByUserId String?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
   leads           LeadSourceEvent[]
 
   @@index([tenantId])
@@ -7887,4 +7895,71 @@ model ContactImport {
 
   @@unique([tenantId, importKey])
   @@index([tenantId, createdAt])
+}
+
+/// ADR-112. An AI app (Claude, ChatGPT…) that registered itself to connect.
+/// Holds no secret and no access; a business admin must approve a connection.
+model AiAppClient {
+  id           String   @id
+  name         String
+  redirectUris String[]
+  createdAt    DateTime @default(now())
+
+  connections AiAppConnection[]
+
+  @@index([createdAt])
+}
+
+/// One approved link between a business account and an AI app. Only token
+/// hashes are stored. Access ends when it is revoked or the approver leaves.
+model AiAppConnection {
+  id       String      @id @default(cuid())
+  tenantId String
+  tenant   Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId   String
+  clientId String
+  client   AiAppClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  appName  String
+  scopes   String[]
+
+  // One-time sign-in code (PKCE), cleared when exchanged.
+  codeHash        String?   @unique
+  codeChallenge   String?
+  codeRedirectUri String?
+  codeExpiresAt   DateTime?
+
+  accessHash       String?   @unique
+  accessExpiresAt  DateTime?
+  refreshHash      String?   @unique
+  refreshExpiresAt DateTime?
+  previousRefresh  String?   @unique
+  refreshedAt      DateTime?
+
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+
+  sends AiAppSend[]
+
+  @@index([tenantId, revokedAt])
+  @@index([clientId])
+}
+
+/// A message an AI app prepared. It is sent only by a second call naming it.
+model AiAppSend {
+  id           String          @id @default(cuid())
+  tenantId     String
+  connectionId String
+  connection   AiAppConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  contactId    String
+  templateId   String
+  bodyParams   String[]
+  status       String          @default("PREPARED") // PREPARED | SENDING | SENT | FAILED
+  messageId    String?
+  createdAt    DateTime        @default(now())
+  expiresAt    DateTime
+  claimedAt    DateTime?
+
+  @@index([tenantId, claimedAt])
+  @@index([connectionId])
 }

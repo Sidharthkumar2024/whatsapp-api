@@ -6,7 +6,7 @@ import { adResultsQuery, defaultAdFilters, whatsappAdsCsv, whatsappAdsError, wha
   type WhatsAppAdFilters, type WhatsAppAdQuery, type WhatsAppAdReport, type WhatsAppAdsOptions } from "../../src/lib/whatsappAds";
 
 const field = "nx-workspace-field mt-1 block min-h-11 w-full text-base";
-const button = "nx-workspace-button inline-flex min-h-11 items-center justify-center rounded-lg border px-4 py-2 text-sm disabled:opacity-60";
+const button = "nx-workspace-button inline-flex min-h-10 items-center justify-center rounded-xl border px-4 py-2 text-sm disabled:opacity-60";
 const formatDay = (value: string, exclusiveEnd = false) => new Date(new Date(value).getTime() - (exclusiveEnd ? 1 : 0)).toLocaleDateString();
 
 export function WhatsAppAdResultsPanel({ options, session, active }: { options: WhatsAppAdsOptions; session: BrowserSessionSnapshot; active: boolean }) {

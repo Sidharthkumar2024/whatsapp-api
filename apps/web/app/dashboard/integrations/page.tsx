@@ -445,23 +445,23 @@ export default function IntegrationsPage() {
             Connect your store, spreadsheets, calendars and automation tools. Manage each connection and its sync history here.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <Link href="/incoming-webhooks" className="nx-workspace-button min-h-11">Incoming webhooks <ArrowUpRight size={14} aria-hidden="true" /></Link>
-            <Link href="/razorpay-payment-links" className="nx-workspace-button min-h-11">Razorpay payment links <ArrowUpRight size={14} aria-hidden="true" /></Link>
-            <Link href="/sheet-rows" className="nx-workspace-button min-h-11">Google Sheets row messages <ArrowUpRight size={14} aria-hidden="true" /></Link>
+            <Link href="/incoming-webhooks" className="nx-workspace-button min-h-10">Incoming webhooks <ArrowUpRight size={14} aria-hidden="true" /></Link>
+            <Link href="/razorpay-payment-links" className="nx-workspace-button min-h-10">Razorpay payment links <ArrowUpRight size={14} aria-hidden="true" /></Link>
+            <Link href="/sheet-rows" className="nx-workspace-button min-h-10">Google Sheets row messages <ArrowUpRight size={14} aria-hidden="true" /></Link>
             {features?.aiStudio !== false && can(Permissions.AI_PROVIDER_MANAGE) && (
-              <Link href="/ai-providers" className="nx-workspace-button min-h-11">AI creative providers <ArrowUpRight size={14} aria-hidden="true" /></Link>
+              <Link href="/ai-providers" className="nx-workspace-button min-h-10">AI creative providers <ArrowUpRight size={14} aria-hidden="true" /></Link>
             )}
           </div>
         </div>
       </header>
 
       {notice && (
-        <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800">
+        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800">
           {notice}
         </div>
       )}
       {error && !connectingProvider && (
-        <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-800">
+        <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-800">
           {error}
         </div>
       )}
@@ -471,7 +471,7 @@ export default function IntegrationsPage() {
       {connectors === null ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="h-40 animate-pulse rounded-lg border border-slate-200 bg-slate-50" />
+            <div key={i} className="h-40 animate-pulse rounded-xl border border-slate-200 bg-slate-50" />
           ))}
         </div>
       ) : (
@@ -497,7 +497,7 @@ export default function IntegrationsPage() {
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          {brand ? <span className="mb-2 inline-flex h-10 items-center rounded-lg border border-[var(--nx-border)] bg-white px-2"><Image {...brand} alt="" unoptimized /></span> : connector.provider === "CUSTOM_WEBHOOK" && <span className="mb-2 inline-grid size-10 place-items-center rounded-lg bg-[var(--nx-control-selected)] text-[var(--nx-text)]"><Webhook size={20} aria-hidden="true" /></span>}
+                          {brand ? <span className="mb-2 inline-flex h-10 items-center rounded-xl border border-[var(--nx-border)] bg-white px-2"><Image {...brand} alt="" unoptimized /></span> : connector.provider === "CUSTOM_WEBHOOK" && <span className="mb-2 inline-grid size-10 place-items-center rounded-xl bg-[var(--nx-control-selected)] text-[var(--nx-text)]"><Webhook size={20} aria-hidden="true" /></span>}
                           <h3 className="break-words text-base font-semibold text-[var(--nx-text)]">{connector.name}</h3>
                         </div>
                         {connected.length > 0 ? (
@@ -513,7 +513,7 @@ export default function IntegrationsPage() {
                           ? "Use signed order events to start a chatbot flow for a consenting customer."
                           : connector.description}
                       </p>
-                      {connector.provider === "SHOPIFY" && <Link href="/integrations/shopify" className="nx-workspace-button mt-3 min-h-11 self-start">Open Shopify hub <ArrowUpRight size={14} aria-hidden="true" /></Link>}
+                      {connector.provider === "SHOPIFY" && <Link href="/integrations/shopify" className="nx-workspace-button mt-3 min-h-10 self-start">Open Shopify hub <ArrowUpRight size={14} aria-hidden="true" /></Link>}
                       {commerceEvents && (
                         <div className="mt-3 space-y-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-xs">
                           <p className="font-semibold text-[var(--nx-text)]">{commerceEvents.heading}</p>
@@ -536,7 +536,7 @@ export default function IntegrationsPage() {
                       )}
                       {commerceSetup && <div className="mt-3 text-xs text-[var(--nx-muted)]">
                         <p>{commerceSetup.detail}</p>
-                        <Link href={commerceSetup.href} className="nx-workspace-button nx-workspace-button-primary mt-2 min-h-11 gap-2">{commerceSetup.label} <ArrowUpRight aria-hidden="true" size={13} /></Link>
+                        <Link href={commerceSetup.href} className="nx-workspace-button nx-workspace-button-primary mt-2 min-h-10 gap-2">{commerceSetup.label} <ArrowUpRight aria-hidden="true" size={13} /></Link>
                       </div>}
                       {commerceEvents && (
                         <div className="mt-3 flex flex-wrap items-start gap-2 rounded-xl border border-[var(--nx-border)] p-3">
@@ -544,14 +544,14 @@ export default function IntegrationsPage() {
                             <CommerceStarterPack provider={starterProvider} providerName={connector.name} kinds={starterKinds} />
                           )}
                           <details className="min-w-0">
-                            <summary className="nx-workspace-button min-h-11 cursor-pointer">Set up automation</summary>
+                            <summary className="nx-workspace-button min-h-10 cursor-pointer">Set up automation</summary>
                             <div className="mt-3 flex flex-wrap gap-2">
-                              <Link href="/chatbot" className="nx-workspace-button min-h-11">Chatbot library</Link>
-                              <Link href="/dashboard/templates" className="nx-workspace-button min-h-11">WhatsApp templates</Link>
-                              <Link href="/whatsapp-forms" className="nx-workspace-button min-h-11">WhatsApp forms</Link>
-                              <Link href="/settings/auto-replies" className="nx-workspace-button min-h-11">Welcome &amp; away replies</Link>
-                              <Link href="/settings/automation" className="nx-workspace-button min-h-11">Inbox rules</Link>
-                              <Link href={connector.provider === "SHOPIFY" ? "/auto-reminders?recipe=abandoned-cart" : "/auto-reminders"} className="nx-workspace-button min-h-11">Auto reminders</Link>
+                              <Link href="/chatbot" className="nx-workspace-button min-h-10">Chatbot library</Link>
+                              <Link href="/dashboard/templates" className="nx-workspace-button min-h-10">WhatsApp templates</Link>
+                              <Link href="/whatsapp-forms" className="nx-workspace-button min-h-10">WhatsApp forms</Link>
+                              <Link href="/settings/auto-replies" className="nx-workspace-button min-h-10">Welcome &amp; away replies</Link>
+                              <Link href="/settings/automation" className="nx-workspace-button min-h-10">Inbox rules</Link>
+                              <Link href={connector.provider === "SHOPIFY" ? "/auto-reminders?recipe=abandoned-cart" : "/auto-reminders"} className="nx-workspace-button min-h-10">Auto reminders</Link>
                             </div>
                           </details>
                         </div>
@@ -574,7 +574,7 @@ export default function IntegrationsPage() {
                           {connected.map((integration) => (
                             <li
                               key={integration.id}
-                              className="rounded-md border border-slate-100 bg-slate-50 px-3 py-2 text-xs"
+                              className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs"
                             >
                               <div className="flex items-center justify-between gap-2">
                                 <span className="truncate font-medium text-slate-700">
@@ -591,7 +591,7 @@ export default function IntegrationsPage() {
                                 </p>
                               )}
                               {INBOUND_WEBHOOK_PATH[connector.provider] && (
-                                <div className="mt-2 rounded-md border border-slate-200 bg-white p-2">
+                                <div className="mt-2 rounded-xl border border-slate-200 bg-white p-2">
                                   <p className="font-medium text-slate-600">Signed inbound webhook</p>
                                   <input
                                     readOnly
@@ -624,7 +624,7 @@ export default function IntegrationsPage() {
                                     key={direction}
                                     onClick={() => void syncNow(integration.id, direction)}
                                     disabled={busyId === integration.id}
-                                    className="rounded-md border border-slate-300 px-2 py-1 font-medium text-slate-600 hover:bg-white disabled:opacity-50"
+                                    className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                                   >
                                     {busyId === integration.id ? "Working…" : direction === "IMPORT" ? "Import" : "Export"}
                                   </button>
@@ -684,7 +684,7 @@ export default function IntegrationsPage() {
 
                       <div className="mt-auto pt-4">
                         {connector.provider === "ZAPIER" ? (
-                          <Link href="/integrations/zapier" className="inline-flex rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-700">
+                          <Link href="/integrations/zapier" className="nx-workspace-button nx-workspace-button-primary min-h-8 rounded-xl px-3 text-xs">
                             Set up Zapier
                           </Link>
                         ) : <button

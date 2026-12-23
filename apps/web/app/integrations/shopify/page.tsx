@@ -16,7 +16,7 @@ interface StoreConnection {
   status: "CONNECTED" | "DISABLED" | "ERROR"; authMethod: string; error: string | null;
 }
 
-const button = "nx-workspace-button min-h-11 px-4";
+const button = "nx-workspace-button min-h-10 px-4";
 
 function ShopifyHub({ canManage, starterKinds, canAutomate, canCommerce }: {
   canManage: boolean; starterKinds: CommerceStarter["kind"][]; canAutomate: boolean; canCommerce: boolean;

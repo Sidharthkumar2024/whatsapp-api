@@ -18,7 +18,7 @@ type Platform = "META" | "GOOGLE";
 type Creative = { headline: string; primaryText: string; description: string; callToAction: string; imageUrl: string | null; meta?: MetaDraft };
 type Plan = { id: string; platform: Platform; name: string; objective: string; businessName: string; audience: string; destinationUrl: string | null; currency: string; dailyBudgetMinor: number | null; durationDays: number; countries: string[]; creative: Creative; keywords: string[]; revision: number; status: "DRAFT" | "READY_FOR_REVIEW"; readinessIssues: string[]; plannedSpendMinor: number | null; publication: { available: false; reason: string } };
 type Form = Omit<Plan, "id" | "platform" | "revision" | "status" | "readinessIssues" | "plannedSpendMinor" | "publication" | "dailyBudgetMinor" | "countries" | "keywords"> & { budget: string; countries: string; keywords: string };
-const button = "nx-workspace-button min-h-11 px-4";
+const button = "nx-workspace-button min-h-10 px-4";
 const field = "nx-workspace-field min-h-11 w-full";
 const adBrands = {
   META: { name: "Meta Ads", icon: "/integrations/meta.svg" },

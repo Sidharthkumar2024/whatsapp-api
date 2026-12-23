@@ -88,7 +88,7 @@ export default function DashboardSettingsPage() {
         {error && <p role="alert" className="rounded-xl border border-red-300 p-4 text-sm text-red-800 dark:border-red-800 dark:text-red-300">{error}</p>}
         {saved && <p role="status" className="rounded-xl border border-emerald-300 p-4 text-sm text-emerald-800 dark:border-emerald-800 dark:text-emerald-300">Profile saved.</p>}
         {!profile ? (
-          error ? <button type="button" className="nx-workspace-button min-h-11" onClick={() => { setError(""); setReload(count => count + 1); }}>Retry loading profile</button>
+          error ? <button type="button" className="nx-workspace-button min-h-10" onClick={() => { setError(""); setReload(count => count + 1); }}>Retry loading profile</button>
             : <p role="status" className="text-sm text-[var(--nx-muted)]">Loading profile…</p>
         ) : (
           <form onSubmit={save} className="space-y-5">
@@ -122,7 +122,7 @@ export default function DashboardSettingsPage() {
                 </label>
               </section>
             )}
-            <button type="submit" disabled={saving} className="nx-workspace-button nx-workspace-button-primary min-h-12">{saving ? "Saving…" : "Save changes"}</button>
+            <button type="submit" disabled={saving} className="nx-workspace-button nx-workspace-button-primary min-h-10">{saving ? "Saving…" : "Save changes"}</button>
           </form>
         )}
       </div>

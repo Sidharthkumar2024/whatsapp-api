@@ -198,7 +198,7 @@ export default function QrCodesPage() {
       {feedback && <p role="status" className="mb-3 text-sm text-[var(--nx-muted)]">{feedback}</p>}
 
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>
+        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</div>
       )}
 
       {showForm && (
@@ -212,7 +212,7 @@ export default function QrCodesPage() {
               value={form.name}
               onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
               placeholder="e.g. Menu QR, Storefront poster"
-              className="nx-workspace-field mt-1.5 block min-h-11 w-full"
+              className="nx-workspace-field mt-1.5 block min-h-10 w-full"
             />
           </div>
           <GrowthNumberField value={form.phoneNumber} onChange={(value) => setForm((current) => ({ ...current, phoneNumber: value }))} />
@@ -222,10 +222,10 @@ export default function QrCodesPage() {
               value={form.prefilledMessage}
               onChange={(e) => setForm((f) => ({ ...f, prefilledMessage: e.target.value }))}
               placeholder="e.g. Hi! I'd like to see the menu"
-              className="nx-workspace-field mt-1.5 block min-h-11 w-full"
+              className="nx-workspace-field mt-1.5 block min-h-10 w-full"
             />
           </div>
-          <div className="rounded-md border border-[var(--nx-border)] p-3">
+          <div className="rounded-xl border border-[var(--nx-border)] p-3">
             <label className="flex items-center gap-2 text-sm font-medium text-[var(--nx-text)]">
               <input type="checkbox" className="size-5 shrink-0 accent-emerald-600" checked={form.optIn} onChange={(e) => setForm((f) => ({ ...f, optIn: e.target.checked }))} />
               Record opt-in from this code
@@ -237,7 +237,7 @@ export default function QrCodesPage() {
               <label className="mt-2 block text-xs text-[var(--nx-muted)]">Reference (shows in reports)
                 <input value={form.optInRef} maxLength={40} placeholder={slug(form.name) || "poster"}
                   onChange={(e) => setForm((f) => ({ ...f, optInRef: e.target.value }))}
-                  className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm" />
+                  className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-1.5 text-sm" />
               </label>
             )}
           </div>
@@ -261,7 +261,7 @@ export default function QrCodesPage() {
             </div>
             {draftQr?.url === previewUrl && <div className="grid justify-items-center gap-3">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img className="rounded-lg bg-white p-2" alt="WhatsApp QR preview" width={224} height={224} src={`data:image/svg+xml,${encodeURIComponent(draftQr.svg)}`} />
+              <img className="rounded-xl bg-white p-2" alt="WhatsApp QR preview" width={224} height={224} src={`data:image/svg+xml,${encodeURIComponent(draftQr.svg)}`} />
               <div className="flex flex-wrap items-end justify-center gap-3">
               <label className="grid gap-1.5 text-sm font-medium">Preview PNG size
                 <select value={pngSize} onChange={(event) => setPngSize(Number(event.target.value))} className="nx-workspace-field nx-workspace-select min-h-10">

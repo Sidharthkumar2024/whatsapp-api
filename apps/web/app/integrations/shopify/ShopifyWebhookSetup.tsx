@@ -13,7 +13,7 @@ interface WebhookReadiness {
   grantedScopes: string[];
 }
 
-const button = "nx-workspace-button min-h-11 px-4";
+const button = "nx-workspace-button min-h-10 px-4";
 const topicLabels: Record<TopicStatus, string> = {
   READY: "Registered", CREATED: "Created", MISSING: "Not registered", MISSING_SCOPE: "Permission needed",
   UNVERIFIED: "Not verified", ERROR: "Setup failed", THROTTLED: "Try again later", SKIPPED: "Not available",

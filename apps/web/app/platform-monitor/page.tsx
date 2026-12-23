@@ -281,7 +281,7 @@ function PlatformMonitorWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }
             type="button"
             onClick={() => void handleSummarize()}
             disabled={!canManage || summarizing || busy}
-            className="rounded-md border border-indigo-200 bg-white px-3 py-1.5 text-sm font-medium text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
+            className="text-indigo-700 nx-workspace-button min-h-10 rounded-xl px-4"
           >
             {summarizing ? "Summarizing…" : "✦ Daily summary"}
           </button>
@@ -289,7 +289,7 @@ function PlatformMonitorWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }
             type="button"
             onClick={() => void handleSendNow()}
             disabled={!canManage || sendingNow}
-            className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            className="nx-workspace-button min-h-10 rounded-xl px-4"
             title="Manually trigger the scheduled morning-briefing push for verifying FCM setup"
           >
             {sendingNow ? "Sending…" : "📲 Send me one now"}
@@ -298,7 +298,7 @@ function PlatformMonitorWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }
             type="button"
             onClick={() => void handleRefresh()}
             disabled={!canManage || refreshing || busy}
-            className="rounded-md bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
           >
             {refreshing ? "Scanning…" : "Refresh now"}
           </button>
@@ -330,7 +330,7 @@ function PlatformMonitorWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }
       )}
 
       {summary && (
-        <section className="mb-6 rounded-lg border border-indigo-200 bg-indigo-50/60 p-5">
+        <section className="mb-6 rounded-xl border border-indigo-200 bg-indigo-50/60 p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="max-w-2xl">
               <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-700">
@@ -381,7 +381,7 @@ function PlatformMonitorWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }
       )}
 
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
           {err} <button type="button" onClick={() => void load()} disabled={busy} className="ml-3 underline">Retry items</button>
         </div>
       )}

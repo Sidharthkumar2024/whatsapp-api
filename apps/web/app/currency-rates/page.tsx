@@ -205,14 +205,14 @@ function CurrencyRatesPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth>
             setNotice(null);
             setErr(null);
           }}
-          className="shrink-0 rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
+          className="shrink-0 nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
         >
           {showForm ? "Close" : "Add rate"}
         </button>
       </div>
 
       {canWrite && showForm && (
-        <section className="mb-6 rounded-lg border border-slate-200 bg-white p-5"><fieldset disabled={!canMutate || saving} className="min-w-0">
+        <section className="mb-6 rounded-xl border border-slate-200 bg-white p-5"><fieldset disabled={!canMutate || saving} className="min-w-0">
           <h2 className="mb-4 text-sm font-semibold text-slate-900">New currency rate</h2>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <label className="text-sm">
@@ -222,7 +222,7 @@ function CurrencyRatesPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth>
                 onChange={(e) => update("baseCurrency", e.target.value.toUpperCase())}
                 placeholder="USD"
                 maxLength={3}
-                className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+                className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-sm"
               />
             </label>
             <label className="text-sm">
@@ -232,7 +232,7 @@ function CurrencyRatesPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth>
                 onChange={(e) => update("quoteCurrency", e.target.value.toUpperCase())}
                 placeholder="INR"
                 maxLength={3}
-                className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+                className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-sm"
               />
             </label>
             <label className="text-sm">
@@ -244,7 +244,7 @@ function CurrencyRatesPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth>
                 onChange={(e) => update("rate", e.target.value)}
                 placeholder="83.25"
                 inputMode="decimal"
-                className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+                className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-sm"
               />
             </label>
             <label className="text-sm">
@@ -253,7 +253,7 @@ function CurrencyRatesPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth>
                 value={form.source}
                 onChange={(e) => update("source", e.target.value)}
                 placeholder="manual"
-                className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+                className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-sm"
               />
             </label>
             <label className="text-sm">
@@ -262,7 +262,7 @@ function CurrencyRatesPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth>
                 type="datetime-local"
                 value={form.effectiveFrom}
                 onChange={(e) => update("effectiveFrom", e.target.value)}
-                className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+                className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-sm"
               />
             </label>
             <label className="text-sm">
@@ -271,7 +271,7 @@ function CurrencyRatesPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth>
                 type="datetime-local"
                 value={form.effectiveTo}
                 onChange={(e) => update("effectiveTo", e.target.value)}
-                className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+                className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-sm"
               />
             </label>
             <label className="text-sm sm:col-span-2 lg:col-span-3">
@@ -280,7 +280,7 @@ function CurrencyRatesPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth>
                 value={form.notes}
                 onChange={(e) => update("notes", e.target.value)}
                 placeholder="optional"
-                className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+                className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-sm"
               />
             </label>
           </div>
@@ -296,7 +296,7 @@ function CurrencyRatesPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth>
             <button
               onClick={() => void submitCreate()}
               disabled={!canMutate || saving}
-              className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+              className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
             >
               {saving ? "Saving…" : "Create rate"}
             </button>
@@ -310,14 +310,14 @@ function CurrencyRatesPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth>
           onChange={(e) => setBase(e.target.value.toUpperCase())}
           placeholder="Base (USD)"
           maxLength={3}
-          className="w-32 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
+          className="w-32 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm"
         />
         <input
           value={quote}
           onChange={(e) => setQuote(e.target.value.toUpperCase())}
           placeholder="Quote (INR)"
           maxLength={3}
-          className="w-32 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
+          className="w-32 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm"
         />
         <label className="flex items-center gap-2 text-sm text-slate-600">
           <input
@@ -330,7 +330,7 @@ function CurrencyRatesPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth>
         <button
           onClick={() => void load()}
           disabled={busy}
-          className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+          className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
         >
           {busy ? "Refreshing…" : "Refresh"}
         </button>
@@ -340,19 +340,19 @@ function CurrencyRatesPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth>
       </div>
 
       {!canWrite && <p role="status" className="nx-surface mb-4 p-3 text-sm">Your role has read-only access. Changes require Owner or Finance.</p>}
-      {!readReady && err && <button type="button" className="nx-workspace-button mb-4 min-h-11 px-4" onClick={() => void load()}>Retry page data</button>}
+      {!readReady && err && <button type="button" className="nx-workspace-button mb-4 min-h-10 px-4" onClick={() => void load()}>Retry page data</button>}
       {err && (
-        <div className="mb-4 rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+        <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
           {err}
         </div>
       )}
       {notice && (
-        <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
           {notice}
         </div>
       )}
 
-      <section className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+      <section className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
             <tr>
@@ -395,7 +395,7 @@ function CurrencyRatesPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth>
                     <button
                       onClick={() => void deactivate(r.id)}
                       disabled={!canMutate}
-                      className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                     >
                       Deactivate
                     </button>

@@ -30,6 +30,7 @@ import { checkConversationReplyEligibility, sendConversationReply } from "./conv
 import { conversationAssignmentScope, type ChatAccess } from "./conversationAccess";
 import { createOrder, getOrder, type OrderDetail } from "./order.service";
 import { MAX_RUNS_PER_EVENT } from "./flow/flowTrigger.service";
+import { paymentWaitMarker } from "./flow/paymentLinkNode";
 
 interface TenantRazorpayCreds {
   keyId: string;
@@ -234,6 +235,11 @@ async function queueOrderFlows(
   },
 ) {
   const { tenantId, contactId, conversationId, order, orderStatus, liveCapture, liveFailure } = args;
+  // A chatbot waiting for this payment carries on now instead of at its deadline.
+  await tx.flowRun.updateMany({
+    where: { tenantId, contactId, status: "WAITING", context: { contains: paymentWaitMarker(order.id) } },
+    data: { resumeAt: new Date() },
+  });
   const scope = { tenantId, isActive: true };
   const select = { id: true };
   const limit = { take: MAX_RUNS_PER_EVENT, orderBy: { id: "asc" as const }, select };

@@ -6,7 +6,7 @@ import { ApiClientError, browserSessionIsCurrent, type BrowserSessionSnapshot } 
 import { adPhoneTest, whatsappAdsError, whatsappAdsRequest, type WhatsAppAdsOptions, type WhatsAppAdSetup, type WhatsAppAdSetupList } from "../../src/lib/whatsappAds";
 
 const field = "nx-workspace-field mt-1 block min-h-11 w-full text-base";
-const button = "nx-workspace-button inline-flex min-h-11 items-center justify-center rounded-lg border px-4 py-2 text-sm disabled:opacity-60";
+const button = "nx-workspace-button inline-flex min-h-10 items-center justify-center rounded-xl border px-4 py-2 text-sm disabled:opacity-60";
 const NEW_FLOW = "__new-draft";
 const suggestions = ["Hi! I would like to learn more about your services.", "Hello! Can you help me choose the right option?", "Hi! Please share the details and the next steps."];
 type Draft = { phoneNumberId: string; adName: string; businessName: string; prefill: string; flowId: string };

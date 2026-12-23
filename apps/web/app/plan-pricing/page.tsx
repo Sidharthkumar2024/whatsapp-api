@@ -154,28 +154,28 @@ function PlanPricingWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
         <section className="nx-surface flex flex-col p-5">
           <h2 className="font-semibold text-[var(--nx-text)]">Direct customer plans</h2>
           <p className="mb-5 mt-2 flex-1 text-sm leading-6 text-[var(--nx-muted)]">Software plans sold by Nexadly. These prices appear on public Pricing and in direct customer Billing and checkout.</p>
-          <Link href="/billing" className="nx-workspace-button nx-workspace-button-primary min-h-12 px-4">Manage customer plans</Link>
+          <Link href="/billing" className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4">Manage customer plans</Link>
         </section>
         <section className="nx-surface flex flex-col p-5">
           <h2 className="font-semibold text-[var(--nx-text)]">Partner subscriptions and wholesale</h2>
           <p className="mb-5 mt-2 flex-1 text-sm leading-6 text-[var(--nx-muted)]">Set the partner subscription fee, term and the customer account charges paid by that partner.</p>
-          <Link href="/partner-tiers" className="nx-workspace-button min-h-12 px-4">Manage partner tiers</Link>
+          <Link href="/partner-tiers" className="nx-workspace-button min-h-10 px-4">Manage partner tiers</Link>
         </section>
         <section className="nx-surface flex flex-col p-5">
           <h2 className="font-semibold text-[var(--nx-text)]">White-label customer prices</h2>
           <p className="mb-5 mt-2 flex-1 text-sm leading-6 text-[var(--nx-muted)]">White-label owners publish their own customer prices from Customer pricing. Those offers do not change Nexadly plans or wholesale charges.</p>
-          <Link href="/partners" className="nx-workspace-button min-h-12 px-4">View partner accounts</Link>
+          <Link href="/partners" className="nx-workspace-button min-h-10 px-4">View partner accounts</Link>
         </section>
       </div>
 
       {!canWrite && <p role="status" className="nx-surface mb-4 p-3 text-sm">Your role can read planning prices. Changes require Owner or Finance.</p>}
-      {err && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}{!readReady && <button type="button" onClick={() => void load(scope)} className="nx-workspace-button ms-3 min-h-11 px-4">Retry planning data</button>}</div>}
-      {notice && <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
+      {err && <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}{!readReady && <button type="button" onClick={() => void load(scope)} className="nx-workspace-button ms-3 min-h-10 px-4">Retry planning data</button>}</div>}
+      {notice && <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
 
       <details className="nx-surface p-5">
         <summary className="cursor-pointer text-base font-semibold text-[var(--nx-text)]">Legacy planning defaults</summary>
         <p className="mb-5 mt-3 max-w-4xl text-sm leading-6 text-[var(--nx-muted)]">This saved matrix is for planning. Saving it does not change published customer prices, partner fees, wholesale charges or retail offers. Use the catalog controls above to change effective prices.</p>
-      <div className="mb-4 inline-flex rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1 shadow-sm">
+      <div className="mb-4 inline-flex rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1 shadow-sm">
         {(["PARTNER", "SELF"] as Scope[]).map((s) => (
           <button
             key={s}
@@ -243,14 +243,14 @@ function PlanPricingWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
         <button
           onClick={() => { if (canWrite && readReady && !busy && isCurrent()) setRows((prev) => [...prev, { planName: "", monthly: "", quarterly: "", yearly: "", addMonthly: "", addQuarterly: "", addYearly: "" }]); }}
           disabled={!canWrite || !readReady || busy || loadingRows}
-          className="nx-workspace-button min-h-12 px-4"
+          className="nx-workspace-button min-h-10 px-4"
         >
           + Add plan
         </button>
         <button
           onClick={() => void save()}
           disabled={!canWrite || !readReady || busy || loadingRows}
-          className="nx-workspace-button nx-workspace-button-primary min-h-12 px-4"
+          className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4"
         >
           {busy ? "Saving..." : "Save planning defaults"}
         </button>

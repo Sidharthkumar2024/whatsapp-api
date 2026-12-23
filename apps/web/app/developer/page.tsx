@@ -19,6 +19,7 @@ interface ApiKeyItem {
   rateLimit: number;
   /** ADR-088: the only number this key sends from; null = any (main by default). */
   wabaNumberId?: string | null;
+  readOnly?: boolean;
   lastUsedAt: string | null;
   expiresAt: string | null;
   createdAt: string;
@@ -70,6 +71,7 @@ export default function DeveloperPage() {
   const [name, setName] = useState("");
   const [rateLimit, setRateLimit] = useState(String(DEFAULT_API_KEY_RATE_LIMIT));
   const [numbers, setNumbers] = useState<WaNumber[]>([]);
+  const [readOnly, setReadOnly] = useState(false);
   const [keyNumberId, setKeyNumberId] = useState("");
   const [expiresAt, setExpiresAt] = useState("");
   const [busy, setBusy] = useState(false);
@@ -156,6 +158,7 @@ export default function DeveloperPage() {
         rateLimit: limit,
         expiresAt: expiry?.toISOString() ?? null,
         wabaNumberId: keyNumberId || null,
+        readOnly,
       });
       setCreatedSecret(created);
       setName("");
@@ -206,7 +209,7 @@ export default function DeveloperPage() {
           <h1 className="text-2xl font-semibold text-[var(--nx-text)]">API keys</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-xs text-[var(--nx-muted)]">
+          <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-xs text-[var(--nx-muted)]">
             {activeKeys} active {activeKeys === 1 ? "key" : "keys"}
           </div>
           <a href="#api-explorer-heading" className="nx-workspace-button min-h-10">Explore API</a>
@@ -226,7 +229,7 @@ export default function DeveloperPage() {
       </nav>
 
       {err && (
-        <div role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {err}
         </div>
       )}
@@ -249,7 +252,7 @@ export default function DeveloperPage() {
               minLength={2}
               maxLength={80}
               required
-              className="nx-workspace-field mt-1.5 min-h-12 w-full"
+              className="nx-workspace-field mt-1.5 min-h-10 w-full"
             />
           </label>
           <label className="mt-4 block text-sm font-medium text-[var(--nx-text)]">
@@ -261,8 +264,15 @@ export default function DeveloperPage() {
               min={60}
               max={10000}
               required
-              className="nx-workspace-field mt-1.5 min-h-12 w-full"
+              className="nx-workspace-field mt-1.5 min-h-10 w-full"
             />
+          </label>
+          <label className="mt-4 block text-sm font-medium text-[var(--nx-text)]">
+            Access
+            <select value={readOnly ? "read" : "write"} onChange={(e) => setReadOnly(e.target.value === "read")} className="nx-workspace-field nx-workspace-select mt-1.5 min-h-10 w-full">
+              <option value="write">Read and send</option>
+              <option value="read">Read only</option>
+            </select>
           </label>
           <label className="mt-4 block text-sm font-medium text-[var(--nx-text)]">
             WhatsApp number scope
@@ -270,14 +280,14 @@ export default function DeveloperPage() {
               value={keyNumberId}
               onChange={(e) => setKeyNumberId(e.target.value)}
               aria-describedby="developer-number-scope"
-              className="nx-workspace-field nx-workspace-select mt-1.5 min-h-12 w-full"
+              className="nx-workspace-field nx-workspace-select mt-1.5 min-h-10 w-full"
             >
               <option value="">Any connected number</option>
               {numbers.map((n) => <option key={n.id} value={n.id}>{numberName(n)}</option>)}
             </select>
           </label>
-          <p id="developer-number-scope" className="mt-2 rounded-lg bg-[var(--nx-surface-raised)] p-3 text-xs leading-relaxed text-[var(--nx-muted)]">
-            {selectedNumber ? `Can send messages and read chats for ${numberName(selectedNumber)} only. ` : "Can access all connected numbers. Sends use the main number unless the request names another. "}
+          <p id="developer-number-scope" className="mt-2 rounded-xl bg-[var(--nx-surface-raised)] p-3 text-xs leading-relaxed text-[var(--nx-muted)]">
+            {readOnly ? "A read-only key can't send messages or change anything. " : ""}{selectedNumber ? `${readOnly ? "Can read chats" : "Can send messages and read chats"} for ${numberName(selectedNumber)} only. ` : readOnly ? "Can read all connected numbers. " : "Can access all connected numbers. Sends use the main number unless the request names another. "}
             This scope limits WhatsApp messaging and chats. CRM access is workspace-wide.
           </p>
           <label className="mt-4 block text-sm font-medium text-[var(--nx-text)]">
@@ -287,7 +297,7 @@ export default function DeveloperPage() {
               value={expiresAt}
               onChange={(e) => setExpiresAt(e.target.value)}
               aria-describedby="developer-key-expiry"
-              className="nx-workspace-field mt-1.5 min-h-12 w-full"
+              className="nx-workspace-field mt-1.5 min-h-10 w-full"
             />
           </label>
           <p id="developer-key-expiry" className="mt-1.5 text-xs text-[var(--nx-muted)]">Your local time. Leave blank for no expiry.</p>
@@ -295,14 +305,14 @@ export default function DeveloperPage() {
           <button
             type="submit"
             disabled={busy || Boolean(createdSecret)}
-            className="nx-workspace-button nx-workspace-button-primary mt-5 min-h-12 w-full font-semibold"
+            className="nx-workspace-button nx-workspace-button-primary mt-5 min-h-10 w-full font-semibold"
           >
             {busy ? "Creating..." : "Create API key"}
           </button>
-          {createdSecret && <div className="mt-4 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
+          {createdSecret && <div className="mt-4 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
             <p role="status" className="text-sm font-semibold text-[var(--nx-text)]">New key created: {createdSecret.name}</p>
             <p className="mt-1 text-xs text-[var(--nx-muted)]">Save the secret now. It is shown once.</p>
-            <code className="mt-3 block select-all break-all rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 text-xs text-[var(--nx-text)]">{createdSecret.secret}</code>
+            <code className="mt-3 block select-all break-all rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 text-xs text-[var(--nx-text)]">{createdSecret.secret}</code>
             <div className="mt-3 flex flex-wrap gap-2">
               <CopyButton value={createdSecret.secret} label="Copy new key" />
               <button type="button" className="nx-workspace-button min-h-10" onClick={() => setCreatedSecret(null)}>Dismiss</button>
@@ -339,6 +349,7 @@ export default function DeveloperPage() {
                     <tr key={item.id} className="align-top">
                       <td className="px-4 py-3">
                         <div className="font-medium text-[var(--nx-text)]">{item.name}</div>
+                        {item.readOnly && <div className="mt-1 text-xs text-[var(--nx-muted)]">Read only</div>}
                         {item.user && (
                           <div className="mt-1 text-xs text-[var(--nx-muted)]">
                             {item.user.name} - {item.user.email}
@@ -366,7 +377,7 @@ export default function DeveloperPage() {
                       <td className="sticky right-0 border-l border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-3 text-right">
                         <div className="flex flex-col items-stretch gap-1.5">
                           <button type="button" aria-controls="developer-recent-api-calls" onClick={() => { setSelectedKeyId(item.id); setErrorsOnly(false); }} className="nx-workspace-button min-h-9 text-xs">Logs</button>
-                          <button type="button" onClick={() => void revoke(item)} className="min-h-9 rounded-md border border-red-200 px-3 text-xs font-semibold text-red-700 hover:bg-red-50 dark:border-red-400/40 dark:text-red-300 dark:hover:bg-red-950">Revoke</button>
+                          <button type="button" onClick={() => void revoke(item)} className="min-h-9 rounded-xl border border-red-200 px-3 text-xs font-semibold text-red-700 hover:bg-red-50 dark:border-red-400/40 dark:text-red-300 dark:hover:bg-red-950">Revoke</button>
                         </div>
                       </td>
                     </tr>
@@ -378,7 +389,7 @@ export default function DeveloperPage() {
         </section>
       </div>
 
-      <section id="developer-recent-api-calls" className="mt-6 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-sm">
+      <section id="developer-recent-api-calls" className="mt-6 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--nx-border)] px-4 py-3">
           <div>
             <h2 className="text-base font-semibold text-[var(--nx-text)]">Recent API calls</h2>

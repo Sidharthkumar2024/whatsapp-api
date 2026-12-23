@@ -82,8 +82,8 @@ export default function PartnerWalletPage() {
             <p className="mt-1.5 text-sm leading-6 text-[var(--nx-muted)]">Credits for your partner plan and additional customer accounts.</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Link href="/partner/plan" className="nx-workspace-button min-h-11 px-4">Partner plan</Link>
-            <Link href="/partner/customers" className="nx-workspace-button min-h-11 px-4">Customers</Link>
+            <Link href="/partner/plan" className="nx-workspace-button min-h-10 px-4">Partner plan</Link>
+            <Link href="/partner/customers" className="nx-workspace-button min-h-10 px-4">Customers</Link>
           </div>
         </header>
 

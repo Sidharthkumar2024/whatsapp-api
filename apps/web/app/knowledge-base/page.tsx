@@ -339,7 +339,7 @@ export default function KnowledgeBasePage() {
             Organize the sources AI can use to answer customers.
           </p>
         </div>
-        {!currentBase && <button type="button" className="nx-workspace-button nx-workspace-button-primary min-h-11 rounded-xl" onClick={() => openBaseDialog()}>+ Knowledge base</button>}
+        {!currentBase && <button type="button" className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl" onClick={() => openBaseDialog()}>+ Knowledge base</button>}
       </header>
 
       {currentBase && (
@@ -355,7 +355,7 @@ export default function KnowledgeBasePage() {
             </div>
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => { newEntry(); sourceDialog.current?.showModal(); }} disabled={importing}
-                className="nx-workspace-button nx-workspace-button-primary min-h-11">+ Add source</button>
+                className="nx-workspace-button nx-workspace-button-primary min-h-10">+ Add source</button>
             </div>
           </div>
           <KnowledgeTestSearch knowledgeBaseId={currentBase.id} className="mt-4" />
@@ -367,7 +367,7 @@ export default function KnowledgeBasePage() {
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {bases.map(base => (
               <article key={base.id} className="grid min-h-28 gap-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
-                <button type="button" className="grid gap-1 rounded-lg text-left hover:bg-[var(--nx-surface-raised)]"
+                <button type="button" className="grid gap-1 rounded-xl text-left hover:bg-[var(--nx-surface-raised)]"
                   onClick={() => { setBaseId(base.id); newEntry(); }}>
                   <span className="font-semibold">{base.name}</span>
                   {base.description && <span className="text-sm text-[var(--nx-muted)]">{base.description}</span>}
@@ -531,7 +531,7 @@ export default function KnowledgeBasePage() {
                       type="button"
                       onClick={() => void lifecycle("publish")}
                       disabled={busy}
-                      className="rounded-md border border-emerald-300 px-3 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-60"
+                      className="text-emerald-700 nx-workspace-button min-h-10 rounded-xl px-4"
                     >
                       Publish
                     </button>
@@ -716,7 +716,7 @@ export default function KnowledgeBasePage() {
               <button
                 type="submit"
                 disabled={busy || importing || !draft.title.trim() || !draft.content.trim()}
-                className="rounded-md bg-emerald-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+                className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
               >
                 {busy ? "Saving..." : selected ? "Save changes" : "Add"}
               </button>

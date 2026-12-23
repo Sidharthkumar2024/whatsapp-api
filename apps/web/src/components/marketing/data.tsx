@@ -102,9 +102,9 @@ const completeFeaturePages = {
     workflow: ["Read the docs", "Create a key", "Connect a contact", "Send an event", "Inspect the result"],
   },
   "claude-mcp": {
-    title: "Claude and MCP — Coming soon", intro: "A planned way to connect AI assistants to explicitly scoped workspace tools. This connector is not available yet.", icon: Code2,
-    bullets: ["Planned tool scopes for workspace data and permitted actions.", "Planned review of the connected assistant and requested access.", "Human approval will remain necessary for consequential actions.", "Use the existing developer API and signed webhooks today; no hosted MCP endpoint is provisioned."],
-    workflow: ["Proposed connection", "Review scopes", "Choose tools", "Review actions", "Track outcomes"],
+    title: "Claude and ChatGPT connector", intro: "Connect an AI app to your WhatsApp account and ask about campaigns, contacts and chatbots in plain words. You decide whether it may send messages.", icon: Code2,
+    bullets: ["Connect with one address and your own sign-in; no key to copy.", "Ask for campaign results, chatbot runs, templates and contacts.", "Chats, email addresses and full phone numbers are never shared.", "Sending is optional: the exact text is prepared first, with a limit of 25 messages a day."],
+    workflow: ["Copy the address", "Add it to your AI app", "Sign in and approve", "Ask a question", "Review what it did"],
   },
   inbox: {
     title: "Shared WhatsApp Inbox",

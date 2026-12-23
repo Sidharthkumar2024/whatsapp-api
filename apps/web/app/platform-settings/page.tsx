@@ -443,7 +443,7 @@ export default function PlatformSettingsPage() {
                 !overview?.readiness.appSecretConfigured ||
                 !overview?.readiness.appIdConfigured
               }
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+              className="shrink-0 nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
             >
               <KeyRound className="h-4 w-4" />
               {appTestBusy ? "Testing…" : "Test saved app"}
@@ -567,7 +567,7 @@ export default function PlatformSettingsPage() {
 
         <button
           type="submit"
-          className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50"
+          className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
         >
           {busy ? "Saving…" : "Save settings"}
         </button>

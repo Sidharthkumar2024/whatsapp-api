@@ -1,3 +1,4 @@
+import { paymentLinkHandler } from "./paymentLinkNode";
 import { createHash } from "node:crypto";
 import { prisma } from "@nexaflow/db";
 import { LeadStatus, UserRole, UserStatus } from "@nexaflow/shared";
@@ -436,6 +437,7 @@ export const actionFlowNodeHandlers: Record<string, NodeHandler> = {
   SET_CHAT_STATUS: setChatStatusHandler,
   MOVE_DEAL_STAGE: moveDealStageHandler,
   LOOKUP_ORDER: orderLookupHandler,
+  PAYMENT_LINK: paymentLinkHandler,
 };
 
 /** Simulator preview for the steps above; null when the type is not one of them. */
@@ -444,6 +446,8 @@ export function previewActionNode(
   vars: Record<string, unknown>,
 ): { nextNodeId: string | null; detail?: string; paused?: boolean; vars?: Record<string, unknown> } | null {
   switch (node.type) {
+    case "PAYMENT_LINK":
+      return { nextNodeId: node.branches?.paid ?? node.next ?? null, paused: true, detail: "Sends a Razorpay payment link and waits. A paid order follows Paid." };
     case "LOOKUP_ORDER":
       return { nextNodeId: null, paused: true, detail: "A live run looks up an order linked to this WhatsApp contact." };
     case "GO_TO_STEP": {

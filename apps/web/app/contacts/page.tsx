@@ -684,7 +684,7 @@ function CreateContactForm({ onSaved }: { onSaved: () => void }) {
   return (
     <form
       onSubmit={submit}
-      className="mb-6 grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-white p-4 md:grid-cols-4"
+      className="mb-6 grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 md:grid-cols-4"
     >
       <input
         placeholder="+919876543210"
@@ -692,44 +692,44 @@ function CreateContactForm({ onSaved }: { onSaved: () => void }) {
         pattern="^\+?[1-9]\d{6,14}$"
         value={phone}
         onChange={(e) => setPhone(e.target.value)}
-        className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+        className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
       />
       <input
         placeholder="Full name"
         required
         value={name}
         onChange={(e) => setName(e.target.value)}
-        className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+        className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
       />
       <input
         placeholder="Email (optional)"
         type="email"
         value={email}
         onChange={(e) => setEmail(e.target.value)}
-        className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+        className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
       />
       <input
         placeholder="Tags (comma)"
         value={tagsInput}
         onChange={(e) => setTagsInput(e.target.value)}
-        className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+        className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
       />
       <select aria-label="Opt-in source" value={optInSource} onChange={(e) => setOptInSource(e.target.value)}
-        className="rounded-md border border-slate-300 px-3 py-2 text-sm">
+        className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
         <option value="">Opt-in: not recorded</option>
         {MANUAL_OPT_IN.map((k) => <option key={k} value={k}>Opt-in: {OPT_IN_LABELS[k]}</option>)}
       </select>
       <input type="date" aria-label="Opt-in date" value={optedInAt} max={today()} disabled={!optInSource}
-        onChange={(e) => setOptedInAt(e.target.value)} className="rounded-md border border-slate-300 px-3 py-2 text-sm disabled:opacity-50" />
+        onChange={(e) => setOptedInAt(e.target.value)} className="rounded-xl border border-slate-300 px-3 py-2 text-sm disabled:opacity-50" />
       <button
         type="submit"
         disabled={busy}
-        className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+        className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
       >
         {busy ? "Saving…" : "Save"}
       </button>
       {err && (
-        <div className="md:col-span-4 rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-700">
+        <div className="md:col-span-4 rounded-xl border border-red-200 bg-red-50 p-2 text-xs text-red-700">
           {err}
         </div>
       )}

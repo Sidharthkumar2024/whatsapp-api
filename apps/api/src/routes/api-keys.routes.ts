@@ -47,6 +47,7 @@ const createSchema = z.object({
   rateLimit: z.number().int().min(60).max(10_000).optional(),
   expiresAt: z.string().datetime().nullable().optional(),
   wabaNumberId: keyNumberSchema,
+  readOnly: z.boolean().optional(),
 });
 
 const updateSchema = z.object({
@@ -138,6 +139,7 @@ router.post(
         rateLimit: body.rateLimit,
         expiresAt: body.expiresAt ? new Date(body.expiresAt) : null,
         wabaNumberId: body.wabaNumberId ?? null,
+        readOnly: body.readOnly,
       });
       await logAudit({
         tenantId: req.tenantId!,
@@ -150,6 +152,7 @@ router.post(
           rateLimit: created.apiKey.rateLimit,
           expiresAt: created.apiKey.expiresAt,
           wabaNumberId: created.apiKey.wabaNumberId,
+          readOnly: created.apiKey.readOnly,
         },
         ...extractRequestMeta(req),
       });

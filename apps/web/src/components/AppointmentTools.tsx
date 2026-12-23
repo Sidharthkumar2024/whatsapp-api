@@ -209,7 +209,7 @@ export function AvailabilityDialog({ open, onClose, onSaved, services }: {
               </select>
             </label>
           </fieldset>
-          <label className="flex min-h-11 items-center gap-2 rounded-xl border border-[var(--nx-border)] px-3 text-sm">
+          <label className="flex min-h-10 items-center gap-2 rounded-xl border border-[var(--nx-border)] px-3 text-sm">
             <input type="checkbox" className="size-4 shrink-0 accent-emerald-600" checked={form.selfBookingEnabled} onChange={(e) => setForm({ ...form, selfBookingEnabled: e.target.checked })} />
             Allow customers to book from WhatsApp and the booking page
           </label>
@@ -269,7 +269,7 @@ export function BlockTimeDialog({ open, onClose, onSaved, timezone, people = [] 
   return (
     <Dialog open={open} title="Block time" onClose={onClose}>
       <p className="mb-3 text-sm text-slate-600">Block a holiday or a busy hour in {timezone}. Existing bookings stay on the calendar.</p>
-      {err && <p role="alert" className="mb-3 rounded-md bg-red-50 p-2 text-sm text-red-700">{err}</p>}
+      {err && <p role="alert" className="mb-3 rounded-xl bg-red-50 p-2 text-sm text-red-700">{err}</p>}
       <div className="space-y-3">
         {people.length > 0 && (
           <label className="block text-xs font-medium text-slate-600">Who
@@ -304,8 +304,8 @@ export function BlockTimeDialog({ open, onClose, onSaved, timezone, people = [] 
           <input value={reason} maxLength={120} onChange={(e) => setReason(e.target.value)} placeholder="Diwali, staff training…" className={field} />
         </label>
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm">Cancel</button>
-          <button type="button" disabled={busy} onClick={save} className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-60">
+          <button type="button" onClick={onClose} className="nx-workspace-button min-h-10 rounded-xl px-4">Cancel</button>
+          <button type="button" disabled={busy} onClick={save} className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">
             {busy ? "Saving…" : "Block"}
           </button>
         </div>

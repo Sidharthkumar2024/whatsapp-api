@@ -733,11 +733,11 @@ export default function WhatsAppSettingsPage() {
                     : "Paste a permanent Meta system-user token"
                 }
                 type="password"
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
               />
             </label>
 
-            {config?.hasAccessToken && <label className="mt-4 flex items-start gap-2 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm">
+            {config?.hasAccessToken && <label className="mt-4 flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
               <input
                 type="checkbox"
                 checked={clearToken}
@@ -758,7 +758,7 @@ export default function WhatsAppSettingsPage() {
             <div className="mt-5 flex flex-wrap gap-2">
               <button
                 disabled={busy || signupAction !== null}
-                className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+                className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
               >
                 {busy ? "Saving..." : "Save settings"}
               </button>
@@ -784,7 +784,7 @@ export default function WhatsAppSettingsPage() {
               type="button"
               onClick={() => void syncBusinessProfile()}
               disabled={syncingProfile || !config?.hasAccessToken}
-              className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+              className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
             >
               {syncingProfile ? "Syncing..." : "Sync from Meta"}
             </button>
@@ -812,7 +812,7 @@ export default function WhatsAppSettingsPage() {
             <button
               type="submit"
               disabled={savingProfile || !config?.hasAccessToken}
-              className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+              className="nx-workspace-button nx-workspace-button-primary min-h-8 rounded-lg px-3 text-xs"
             >
               {savingProfile ? "Saving…" : "Save to Meta"}
             </button>

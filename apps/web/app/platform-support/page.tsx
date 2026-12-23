@@ -229,7 +229,7 @@ export default function PlatformSupportPage() {
       </div>
 
       {listErr && (
-        <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           <p>{listErr}</p>
           <button type="button" disabled={busy} onClick={refreshList} className="nx-workspace-button min-h-9 px-3">Retry tickets</button>
         </div>
@@ -237,10 +237,10 @@ export default function PlatformSupportPage() {
 
       {/* Filters */}
       <section aria-label="Support workspace filter" className="mb-3 grid gap-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 sm:grid-cols-2">
-        <label className="grid gap-1 text-sm text-[var(--nx-text)]">Find workspace<input type="search" maxLength={120} className="nx-workspace-field min-h-11" value={workspaceSearch} onChange={event => setWorkspaceSearch(event.target.value)} placeholder="Search ticket-owning workspaces" /></label>
-        <label className="grid gap-1 text-sm text-[var(--nx-text)]">Workspace<select aria-label="Filter support workspace" className="nx-workspace-field nx-workspace-select min-h-11" value={workspaceId} onChange={event => { setWorkspaceId(event.target.value); setPage(1); }}><option value="">All workspaces</option>{workspaceId && !workspaces.some(item => item.id === workspaceId) && <option value={workspaceId}>Selected workspace</option>}{workspaces.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        <label className="grid gap-1 text-sm text-[var(--nx-text)]">Find workspace<input type="search" maxLength={120} className="nx-workspace-field min-h-10" value={workspaceSearch} onChange={event => setWorkspaceSearch(event.target.value)} placeholder="Search ticket-owning workspaces" /></label>
+        <label className="grid gap-1 text-sm text-[var(--nx-text)]">Workspace<select aria-label="Filter support workspace" className="nx-workspace-field nx-workspace-select min-h-10" value={workspaceId} onChange={event => { setWorkspaceId(event.target.value); setPage(1); }}><option value="">All workspaces</option>{workspaceId && !workspaces.some(item => item.id === workspaceId) && <option value={workspaceId}>Selected workspace</option>}{workspaces.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
         {workspaceMore && <p className="text-xs text-[var(--nx-muted)]">Showing the first 100 workspaces. Narrow the name search to find another.</p>}
-        {workspaceError && <p role="status" className="text-sm text-[var(--nx-muted)]">Workspace options could not load. Ticket filters remain available.<button type="button" className="nx-workspace-button ml-2 min-h-11 px-3" onClick={() => setWorkspaceRetry(value => value + 1)}>Retry workspaces</button></p>}
+        {workspaceError && <p role="status" className="text-sm text-[var(--nx-muted)]">Workspace options could not load. Ticket filters remain available.<button type="button" className="nx-workspace-button ml-2 min-h-10 px-3" onClick={() => setWorkspaceRetry(value => value + 1)}>Retry workspaces</button></p>}
       </section>
       <section aria-label="Ticket filters" className="mb-5 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <form
@@ -536,12 +536,12 @@ function TicketConversation({
       </div>
 
       {detailErr && (
-        <div role="alert" className="mx-4 mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+        <div role="alert" className="mx-4 mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
           {detailErr}
           {loadError && <button type="button" onClick={() => setThreadRevision(value => value + 1)} className="ml-2 underline">Retry conversation</button>}
         </div>
       )}
-      {notice && <p role="status" className="mx-4 mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</p>}
+      {notice && <p role="status" className="mx-4 mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</p>}
 
       <div ref={stream} onScroll={rememberScroll} role="log" aria-label="Ticket conversation" className="max-h-[28rem] flex-1 space-y-3 overflow-y-auto px-4 py-4">
         {detail.messages.map((m) => {

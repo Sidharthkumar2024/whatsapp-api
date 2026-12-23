@@ -106,7 +106,7 @@ function PartnerApplicationsWorkspace({ user, signOut }: { user: NonNullable<Ret
         </p>
       </header>
       {!canRevealPlatformSecrets(user.platformRole) && <p role="status" className="mb-4 text-sm text-slate-500">Only a platform owner can approve or reject partner applications.</p>}
-      <button type="button" disabled={busy !== null} onClick={() => void load()} className="mb-4 rounded-md border border-slate-300 px-3 py-2 text-sm">Refresh applications</button>
+      <button type="button" disabled={busy !== null} onClick={() => void load()} className="mb-4 nx-workspace-button min-h-10 rounded-xl px-4">Refresh applications</button>
       <div role="tablist" className="mb-4 flex gap-2">
         {TABS.map((s) => (
           <button key={s} role="tab" aria-selected={tab === s} type="button" disabled={busy !== null} onClick={() => { setTab(s); setApproved(null); }}
@@ -122,7 +122,7 @@ function PartnerApplicationsWorkspace({ user, signOut }: { user: NonNullable<Ret
           <p className="mt-1">{approved.emailed ? "We emailed them the set-password link." : "The email could not be sent. Share this link with them:"}</p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <code className="max-w-full break-all rounded bg-white px-2 py-1 text-xs">{approved.inviteUrl}</code>
-            <button type="button" className="rounded-md border border-emerald-300 px-2 py-1 text-xs font-semibold" onClick={() => { if (isCurrent()) void navigator.clipboard?.writeText(approved.inviteUrl); }}>Copy</button>
+            <button type="button" className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs" onClick={() => { if (isCurrent()) void navigator.clipboard?.writeText(approved.inviteUrl); }}>Copy</button>
           </div>
           <p className="mt-1 text-xs">The link works once and expires in 72 hours.</p>
         </div>
@@ -146,26 +146,26 @@ function PartnerApplicationsWorkspace({ user, signOut }: { user: NonNullable<Ret
                   </div>
                   <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">Asked for: {tierName(a.tierCode)}</span>
                 </div>
-                {a.message && <p className="mt-2 whitespace-pre-wrap rounded-md bg-slate-50 p-2 text-sm text-slate-700">{a.message}</p>}
+                {a.message && <p className="mt-2 whitespace-pre-wrap rounded-xl bg-slate-50 p-2 text-sm text-slate-700">{a.message}</p>}
                 {a.status === "PENDING" ? (
                   <fieldset disabled={!canReview || busy !== null} className="mt-3 grid min-w-0 gap-2 sm:grid-cols-[1fr_1fr_1.5fr_auto]">
                     <label className="text-xs font-semibold text-slate-600">Tier
-                      <select value={c.tierCode} onChange={(e) => setPick(a, { tierCode: e.target.value })} className="mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                      <select value={c.tierCode} onChange={(e) => setPick(a, { tierCode: e.target.value })} className="mt-1 block w-full rounded-xl border border-slate-300 px-2 py-1.5 text-sm">
                         <option value="">No tier yet</option>
                         {tiers.filter((t) => t.isActive).map((t) => <option key={t.code} value={t.code}>{t.name}</option>)}
                       </select>
                     </label>
                     <label className="text-xs font-semibold text-slate-600">WhatsApp setup
-                      <select value={c.partnerModel} onChange={(e) => setPick(a, { partnerModel: e.target.value })} className="mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                      <select value={c.partnerModel} onChange={(e) => setPick(a, { partnerModel: e.target.value })} className="mt-1 block w-full rounded-xl border border-slate-300 px-2 py-1.5 text-sm">
                         {MODELS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
                       </select>
                     </label>
                     <label className="text-xs font-semibold text-slate-600">Note (internal)
-                      <input value={c.note} maxLength={500} onChange={(e) => setPick(a, { note: e.target.value })} className="mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
+                      <input value={c.note} maxLength={500} onChange={(e) => setPick(a, { note: e.target.value })} className="mt-1 block w-full rounded-xl border border-slate-300 px-2 py-1.5 text-sm" />
                     </label>
                     <div className="flex items-end gap-2">
-                      <button type="button" disabled={busy === a.id} onClick={() => void review(a, "approve")} className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-60">Approve</button>
-                      <button type="button" disabled={busy === a.id} onClick={() => void review(a, "reject")} className="rounded-md border border-red-300 px-3 py-1.5 text-sm font-semibold text-red-700 disabled:opacity-60">Reject</button>
+                      <button type="button" disabled={busy === a.id} onClick={() => void review(a, "approve")} className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">Approve</button>
+                      <button type="button" disabled={busy === a.id} onClick={() => void review(a, "reject")} className="rounded-xl border border-red-300 px-3 py-1.5 text-sm font-semibold text-red-700 disabled:opacity-60">Reject</button>
                     </div>
                   </fieldset>
                 ) : (

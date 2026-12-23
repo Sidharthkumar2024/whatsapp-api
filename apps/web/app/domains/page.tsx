@@ -212,12 +212,12 @@ function DomainsWorkspace({ user, features, signOut, canEdit }: { user: AuthUser
       </header>
 
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
           {err}
         </div>
       )}
       {notice && (
-        <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
+        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
           {notice}
         </div>
       )}
@@ -226,7 +226,7 @@ function DomainsWorkspace({ user, features, signOut, canEdit }: { user: AuthUser
       <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
         <form
           onSubmit={createDomain}
-          className="self-start rounded-lg border border-slate-200 bg-white p-5"
+          className="self-start rounded-xl border border-slate-200 bg-white p-5"
         >
           <h2 className="text-sm font-semibold">Add domain</h2>
 
@@ -240,7 +240,7 @@ function DomainsWorkspace({ user, features, signOut, canEdit }: { user: AuthUser
                 value={tenantId}
                 onChange={(event) => setTenantId(event.target.value)}
                 required
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
               >
                 <option value="">Select tenant</option>
                 {tenants.map((tenant) => (
@@ -260,7 +260,7 @@ function DomainsWorkspace({ user, features, signOut, canEdit }: { user: AuthUser
             <select
               value={portalType}
               onChange={(event) => setPortalType(event.target.value as PortalType)}
-              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
             >
               {PORTAL_TYPES.map((item) => (
                 <option key={item.value} value={item.value}>
@@ -279,11 +279,11 @@ function DomainsWorkspace({ user, features, signOut, canEdit }: { user: AuthUser
               onChange={(event) => setDomain(event.target.value)}
               placeholder={selectedPortal?.hint}
               required
-              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
             />
           </label>
 
-          <label className="mt-4 flex items-start gap-2 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm">
+          <label className="mt-4 flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
             <input
               type="checkbox"
               checked={isPrimary}
@@ -300,7 +300,7 @@ function DomainsWorkspace({ user, features, signOut, canEdit }: { user: AuthUser
 
           <button
             disabled={busy}
-            className="mt-5 w-full rounded-md bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+            className="mt-5 w-full nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
           >
             {busy ? "Adding..." : "Generate DNS records"}
           </button>
@@ -309,13 +309,13 @@ function DomainsWorkspace({ user, features, signOut, canEdit }: { user: AuthUser
 
         <section className="space-y-4">
           {domains.length === 0 && (
-            <div className="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
+            <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
               No domains connected yet.
             </div>
           )}
 
           {domains.map((item) => (
-            <article key={item.id} className="rounded-lg border border-slate-200 bg-white p-5">
+            <article key={item.id} className="rounded-xl border border-slate-200 bg-white p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -341,7 +341,7 @@ function DomainsWorkspace({ user, features, signOut, canEdit }: { user: AuthUser
                   <button
                     type="button"
                     onClick={() => void refreshDomain(item.id)}
-                    className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-50"
+                    className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                   >
                     Verify DNS
                   </button>
@@ -349,7 +349,7 @@ function DomainsWorkspace({ user, features, signOut, canEdit }: { user: AuthUser
                     <button
                       type="button"
                       onClick={() => void patchDomain(item.id, { isPrimary: true })}
-                      className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-50"
+                      className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                     >
                       Make primary
                     </button>
@@ -358,7 +358,7 @@ function DomainsWorkspace({ user, features, signOut, canEdit }: { user: AuthUser
                     <button
                       type="button"
                       onClick={() => void patchDomain(item.id, { status: "LIVE" })}
-                      className="rounded-md border border-emerald-200 px-3 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-50"
+                      className="text-emerald-700 nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                     >
                       Mark live
                     </button>

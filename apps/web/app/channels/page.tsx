@@ -26,7 +26,7 @@ interface SocialAccount { platform: string; handle: string; externalId: string |
 interface ChannelAccess { whatsapp: boolean; instagram: boolean; facebook: boolean }
 interface Access extends ChannelAccess { integrations: boolean; commerce: boolean; inbox: boolean; telegram: boolean; outreach: boolean; calling: boolean; publishing: boolean; ads: boolean; visible: Record<ChannelKey | "webchat" | "telegram", boolean> }
 
-const action = "nx-workspace-button min-h-11 px-3";
+const action = "nx-workspace-button min-h-10 px-3";
 const apiBase = resolveApiBase();
 const labels: Record<ChannelState["status"], string> = {
   loading: "Checking settings", saved: "Settings saved", setup: "Setup needed",

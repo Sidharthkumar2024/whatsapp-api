@@ -458,7 +458,11 @@ router.delete(
       if (!existing) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Flow not found.");
       }
-      await prisma.chatbotFlow.delete({ where: { id: existing.id } });
+      await prisma.chatbotFlow.delete({ where: { id: existing.id, tenantId: req.tenantId! } });
+      await logAudit({
+        tenantId: req.tenantId!, userId: req.actorUserId ?? req.userId!, action: "DELETE", resource: "ChatbotFlow", resourceId: existing.id,
+        oldValues: { name: existing.name, isActive: existing.isActive }, ...extractRequestMeta(req),
+      });
       res.json({ success: true, data: null });
     } catch (err) {
       next(err);

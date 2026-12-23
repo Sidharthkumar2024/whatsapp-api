@@ -95,7 +95,7 @@ export function CatalogPreferences() {
       {numbers?.length === 0 && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <p className="text-sm text-[var(--nx-muted)]">Connect a WhatsApp number to manage profile and cart settings.</p>
-          <Link href="/whatsapp-settings" className="nx-workspace-button min-h-11">Connect a WhatsApp number</Link>
+          <Link href="/whatsapp-settings" className="nx-workspace-button min-h-10">Connect a WhatsApp number</Link>
         </div>
       )}
       {!draft && !error && (selected || numbers === null) && <p role="status" className="mt-3 text-sm text-[var(--nx-muted)]">Loading commerce settings…</p>}
@@ -113,17 +113,17 @@ export function CatalogPreferences() {
         </label>)}
       </div>}
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        {draft && <button type="button" className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4" disabled={!dirty || saving} onClick={() => void save()}>{saving ? "Saving…" : "Save commerce settings"}</button>}
+        {draft && <button type="button" className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4" disabled={!dirty || saving} onClick={() => void save()}>{saving ? "Saving…" : "Save commerce settings"}</button>}
         {error && (
           <>
             {error === numberConnectionError ? (
-              <Link href="/whatsapp-settings" className="nx-workspace-button nx-workspace-button-primary min-h-11">
+              <Link href="/whatsapp-settings" className="nx-workspace-button nx-workspace-button-primary min-h-10">
                 Select a connected WhatsApp number
               </Link>
             ) : (
               <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>
             )}
-            <button type="button" className="nx-workspace-button min-h-11" onClick={() => { reset(); setAttempt((value) => value + 1); }}>
+            <button type="button" className="nx-workspace-button min-h-10" onClick={() => { reset(); setAttempt((value) => value + 1); }}>
               Reload from Meta
             </button>
           </>

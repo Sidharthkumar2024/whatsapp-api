@@ -204,7 +204,7 @@ export default function CompliancePage() {
       </section>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,420px)_1fr]">
-        <section className="rounded-lg border border-slate-200 bg-white p-4">
+        <section className="rounded-xl border border-slate-200 bg-white p-4">
           <h2 className="text-sm font-semibold text-slate-900">{t("compliance.manualCheck")}</h2>
           <form className="mt-4 space-y-4" onSubmit={submitCheck}>
             <label className="block text-sm">
@@ -212,7 +212,7 @@ export default function CompliancePage() {
               <select
                 value={scope}
                 onChange={(e) => setScope(e.target.value as ComplianceScope)}
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2"
               >
                 {SCOPES.map((s) => (
                   <option key={s} value={s}>
@@ -227,7 +227,7 @@ export default function CompliancePage() {
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
                 rows={8}
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2"
                 placeholder={t("compliance.contentPlaceholder")}
               />
             </label>
@@ -242,14 +242,14 @@ export default function CompliancePage() {
             <button
               type="submit"
               disabled={checking || !content.trim()}
-              className="w-full rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+              className="w-full nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
             >
               {checking ? t("compliance.checking") : t("compliance.runCheck")}
             </button>
           </form>
 
           {latest && (
-            <div className="mt-4 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm">
+            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
               <div className="flex items-center justify-between">
                 <span className={verdictClass(latest.check.verdict)}>
                   {latest.check.verdict}
@@ -268,13 +268,13 @@ export default function CompliancePage() {
           )}
         </section>
 
-        <section className="rounded-lg border border-slate-200 bg-white">
+        <section className="rounded-xl border border-slate-200 bg-white">
           <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
             <h2 className="text-sm font-semibold text-slate-900">{t("compliance.recentChecks")}</h2>
             <button
               type="button"
               onClick={() => void load()}
-              className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="nx-workspace-button min-h-8 rounded-xl px-3 text-xs"
             >
               {t("compliance.refresh")}
             </button>

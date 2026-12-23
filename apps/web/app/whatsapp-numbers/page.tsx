@@ -279,7 +279,7 @@ export default function WhatsAppNumbersPage() {
         </div>
         {Boolean(numbers?.length) && <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => void refreshHealth()} disabled={refreshing || activeNumbers.length === 0} className="nx-workspace-button min-h-10 sm:min-h-9"><RefreshCw size={16} aria-hidden="true" /> {refreshing ? "Refreshing…" : "Refresh from Meta"}</button>
-          {atLimit ? <button type="button" disabled className="inline-flex min-h-10 cursor-not-allowed items-center gap-2 rounded-lg bg-[#9bc6b5] px-3 text-sm font-medium text-[#173a2d] dark:bg-[var(--nx-control-selected)] dark:text-[var(--nx-muted)] sm:min-h-9"><Plus size={16} aria-hidden="true" /> Plan limit reached</button>
+          {atLimit ? <button type="button" disabled className="inline-flex min-h-10 cursor-not-allowed items-center gap-2 rounded-xl bg-[#9bc6b5] px-3 text-sm font-medium text-[#173a2d] dark:bg-[var(--nx-control-selected)] dark:text-[var(--nx-muted)] sm:min-h-9"><Plus size={16} aria-hidden="true" /> Plan limit reached</button>
             : !numbers?.some(number => number.isPrimary && number.status === "ACTIVE") && <Link href="/whatsapp-settings#number-setup-options" className="nx-workspace-button nx-workspace-button-primary min-h-10 sm:min-h-9"><Plus size={16} aria-hidden="true" /> Add number</Link>}
           {!atLimit && numbers?.some((number) => number.isPrimary && number.status === "ACTIVE") && <SecondaryNumberSignup triggerLabel="Add number" onConnected={({ id, webhookSubscribed, registered }) => {
             setRetry((value) => value + 1);
@@ -295,7 +295,7 @@ export default function WhatsAppNumbersPage() {
         {atLimit && <Link href="/dashboard/billing" className="rounded text-sm font-medium underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)]">Add more numbers</Link>}
       </div>}
       {err && <div className="mb-3 flex flex-wrap items-center gap-3"><p role="alert" className="text-sm text-red-700 dark:text-red-300">{err}</p><button type="button" className="nx-workspace-button" onClick={() => setRetry((n) => n + 1)}>Retry loading numbers</button></div>}
-      {(attentionCount > 0 || attentionOnly) && <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
+      {(attentionCount > 0 || attentionOnly) && <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
         <span>{attentionCount} {attentionCount === 1 ? "number needs" : "numbers need"} attention</span>
         <button type="button" aria-pressed={attentionOnly} className="nx-workspace-button" onClick={() => setAttentionOnly(value => !value)}>
           {attentionOnly ? "Show all" : "Show them"}
@@ -307,7 +307,7 @@ export default function WhatsAppNumbersPage() {
           <span className="grid size-12 place-items-center rounded-xl bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]"><Smartphone size={24} aria-hidden="true" /></span>
           <h2 className="text-lg font-semibold text-[var(--nx-text)]">Connect a WhatsApp number</h2>
           <p className="max-w-sm text-sm text-[var(--nx-muted)]">Sign in with Facebook to connect your WhatsApp Business number.</p>
-          <Link href="/whatsapp-settings#number-setup-options" className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4">Connect a number</Link>
+          <Link href="/whatsapp-settings#number-setup-options" className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4">Connect a number</Link>
         </section>
       ) : (
         <section className="nx-surface border-[var(--nx-border)] p-4 sm:p-6">
@@ -319,10 +319,10 @@ export default function WhatsAppNumbersPage() {
           <select aria-label="Sort" value={sort} onChange={(event) => {
             const selected = NUMBER_SORTS.find(([value]) => value === event.target.value);
             if (selected) setSort(selected[0]);
-          }} className="nx-workspace-field nx-workspace-select min-h-12 max-w-full bg-[var(--nx-surface-raised)] text-base">
+          }} className="nx-workspace-field nx-workspace-select min-h-10 max-w-full bg-[var(--nx-surface-raised)] text-base">
             {NUMBER_SORTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
-            <div role="group" aria-label="Number view" className="flex rounded-lg border border-[var(--nx-border)] p-0.5">
+            <div role="group" aria-label="Number view" className="flex rounded-xl border border-[var(--nx-border)] p-0.5">
               {([["grid", "Grid view", LayoutGrid], ["list", "List view", List]] as const).map(([mode, label, Icon]) => (
                 <button key={mode} type="button" aria-label={label} title={label} aria-pressed={view === mode}
                   className={`${iconAction} ${view === mode ? "bg-[var(--nx-surface-raised)] dark:bg-[var(--nx-control-selected)]" : ""}`}
@@ -351,7 +351,7 @@ export default function WhatsAppNumbersPage() {
                     <details className="relative" open={openMenuId === n.id} ref={openMenuId === n.id ? openMenuRef : null}>
                       <summary onClick={event => { event.preventDefault(); setOpenMenuId(current => current === n.id ? null : n.id); }} className={`${iconAction} cursor-pointer list-none [&::-webkit-details-marker]:hidden`} aria-label={`More actions for ${n.label ?? n.displayPhoneNumber ?? "number"}`}><MoreVertical size={17} aria-hidden="true" /></summary>
                       <div onClick={event => { if (event.target instanceof Element && event.target.closest("a")) setOpenMenuId(null); }} className="fixed inset-x-4 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 grid max-h-[min(65dvh,32rem)] gap-1.5 overflow-y-auto overscroll-contain rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 shadow-lg md:absolute md:inset-x-auto md:end-0 md:bottom-auto md:mt-2 md:w-72 md:max-w-[calc(100vw-3rem)]">
-                        <Link href={detail} className="nx-workspace-button min-h-11 justify-start">Open this number <ChevronRight size={16} className="ml-auto" aria-hidden="true" /></Link>
+                        <Link href={detail} className="nx-workspace-button min-h-10 justify-start">Open this number <ChevronRight size={16} className="ml-auto" aria-hidden="true" /></Link>
                         <Link href={`${detail}?tab=settings&section=pin#two-step-pin`} className="nx-workspace-button justify-start">Two-step verification (PIN)</Link>
                         <button type="button" disabled={!active || refreshing} onClick={() => void inspectNumber(n, "Health check")} className="nx-workspace-button justify-start">Health check</button>
                         <button type="button" onClick={() => void inspectNumber(n, "Business verification status")} className="nx-workspace-button justify-start">Business verification status</button>

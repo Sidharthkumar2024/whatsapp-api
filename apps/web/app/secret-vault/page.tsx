@@ -159,28 +159,28 @@ function SecretVaultWorkspace({ user, features, signOut, canEdit, canReveal }: {
 
       {!canEdit && <p role="status" className="nx-surface mb-4 p-3 text-sm">Your platform role is read-only. Secret hints remain visible; changes and tests require Owner or Operations. Plaintext reveal is Owner-only.</p>}
       <div className={`grid gap-6 ${canEdit ? "lg:grid-cols-[340px,1fr]" : ""}`}>
-        {canEdit && <form onSubmit={addSecret} className="h-fit rounded-md border border-slate-200 bg-white p-4 shadow-sm">
+        {canEdit && <form onSubmit={addSecret} className="h-fit rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <h2 className="text-base font-semibold text-slate-950">Add secret</h2>
           <label className="mt-4 block text-sm font-medium text-slate-700">
             Provider
-            <select value={provider} onChange={(e) => setProvider(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+            <select value={provider} onChange={(e) => setProvider(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
               {PROVIDERS.map((p) => <option key={p} value={p}>{p}</option>)}
             </select>
           </label>
           <label className="mt-3 block text-sm font-medium text-slate-700">
             Label
-            <input value={label} onChange={(e) => setLabel(e.target.value)} required maxLength={120} placeholder="e.g. Production OpenAI" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            <input value={label} onChange={(e) => setLabel(e.target.value)} required maxLength={120} placeholder="e.g. Production OpenAI" className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
           </label>
           <label className="mt-3 block text-sm font-medium text-slate-700">
             Secret value
-            <textarea value={value} onChange={(e) => setValue(e.target.value)} required rows={3} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-xs" />
+            <textarea value={value} onChange={(e) => setValue(e.target.value)} required rows={3} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs" />
           </label>
-          <button type="submit" disabled={busy} className="mt-5 w-full rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+          <button type="submit" disabled={busy} className="mt-5 w-full nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">
             {busy ? "Storing..." : "Store secret"}
           </button>
         </form>}
 
-        <section className="rounded-md border border-slate-200 bg-white shadow-sm">
+        <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
           {items.length === 0 ? (
             <div className="p-8 text-center text-sm text-slate-500">No secrets stored yet.</div>
           ) : (
@@ -210,9 +210,9 @@ function SecretVaultWorkspace({ user, features, signOut, canEdit, canReveal }: {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
-                        {canEdit && <><button onClick={() => void test(s.id)} className="mr-2 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">Test</button>
-                        <button onClick={() => void rotate(s.id)} className="mr-2 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">Rotate</button>
-                        </>}{canReveal && <button onClick={() => void reveal(s.id)} className="mr-2 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">Reveal</button>}
+                        {canEdit && <><button onClick={() => void test(s.id)} className="mr-2 nx-workspace-button min-h-8 rounded-lg px-3 text-xs">Test</button>
+                        <button onClick={() => void rotate(s.id)} className="mr-2 nx-workspace-button min-h-8 rounded-lg px-3 text-xs">Rotate</button>
+                        </>}{canReveal && <button onClick={() => void reveal(s.id)} className="mr-2 nx-workspace-button min-h-8 rounded-lg px-3 text-xs">Reveal</button>}
                         {canEdit && <button onClick={() => void remove(s.id)} className="rounded-md border border-red-200 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-50">Delete</button>}
                       </td>
                     </tr>

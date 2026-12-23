@@ -54,7 +54,7 @@ function OpenWorkspace({ tenant, basePath }: { tenant: Tenant; basePath: string 
     <Link
       href={`${basePath}/${encodeURIComponent(tenant.id)}`}
       aria-label={`Open workspace: ${tenant.name}`}
-      className="nx-workspace-button inline-flex min-h-11 items-center gap-2 whitespace-nowrap px-3"
+      className="nx-workspace-button inline-flex min-h-10 items-center gap-2 whitespace-nowrap px-3"
     >
       Open workspace
       <ArrowRight aria-hidden="true" className="h-4 w-4" />
@@ -155,7 +155,7 @@ export function PlatformCustomerDirectory({ scope }: { scope: "direct" | "white-
           <p className="mt-1 text-sm leading-6 text-[var(--nx-muted)]">{whiteLabel ? "Manage workspaces onboarded by white-label partners." : "Manage customer access, plans and WhatsApp setup."}</p>
         </div>
         {!whiteLabel && (
-          <Link href="/tenants/new" className="nx-workspace-button nx-workspace-button-primary inline-flex min-h-11 items-center gap-2 px-4">
+          <Link href="/tenants/new" className="nx-workspace-button nx-workspace-button-primary inline-flex min-h-10 items-center gap-2 px-4">
             <Plus aria-hidden="true" className="h-4 w-4" />
             New workspace
           </Link>
@@ -169,7 +169,7 @@ export function PlatformCustomerDirectory({ scope }: { scope: "direct" | "white-
             <div className="flex gap-2">
               <input id="customer-search" type="search" value={searchInput} onChange={(event) => setSearchInput(event.target.value)}
                 maxLength={80} placeholder="Name or domain" className={`${filterControl} min-w-0`} />
-              <button type="submit" className="nx-workspace-button inline-flex min-h-11 items-center gap-2 px-3">
+              <button type="submit" className="nx-workspace-button inline-flex min-h-10 items-center gap-2 px-3">
                 <Search aria-hidden="true" className="h-4 w-4" />
                 Search
               </button>
@@ -191,7 +191,7 @@ export function PlatformCustomerDirectory({ scope }: { scope: "direct" | "white-
               </select>
             </div>
           )}
-          <button type="button" onClick={clearFilters} disabled={!filterQuery && !searchInput} className="nx-workspace-button min-h-11 justify-self-start px-3 disabled:opacity-50">
+          <button type="button" onClick={clearFilters} disabled={!filterQuery && !searchInput} className="nx-workspace-button min-h-10 justify-self-start px-3 disabled:opacity-50">
             Clear filters
           </button>
         </div>
@@ -199,7 +199,7 @@ export function PlatformCustomerDirectory({ scope }: { scope: "direct" | "white-
         {error && (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-3 border-b border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
             <span>{error}</span>
-            <button type="button" onClick={() => setRevision((value) => value + 1)} className="nx-workspace-button min-h-11 px-3">Retry</button>
+            <button type="button" onClick={() => setRevision((value) => value + 1)} className="nx-workspace-button min-h-10 px-3">Retry</button>
           </div>
         )}
         {!currentResult && <p role="status" className="p-6 text-sm text-[var(--nx-muted)]">Loading workspaces…</p>}
@@ -260,10 +260,10 @@ export function PlatformCustomerDirectory({ scope }: { scope: "direct" | "white-
             </p>
             {(page > 1 || rows.hasNext) && (
               <nav aria-label="Customer directory pagination" className="flex gap-2">
-                <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className="nx-workspace-button min-h-11 px-3 disabled:opacity-50">
+                <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className="nx-workspace-button min-h-10 px-3 disabled:opacity-50">
                   Previous
                 </button>
-                <button type="button" disabled={!rows.hasNext} onClick={() => setPage(page + 1)} className="nx-workspace-button min-h-11 px-3 disabled:opacity-50">
+                <button type="button" disabled={!rows.hasNext} onClick={() => setPage(page + 1)} className="nx-workspace-button min-h-10 px-3 disabled:opacity-50">
                   Next
                 </button>
               </nav>

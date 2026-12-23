@@ -156,14 +156,14 @@ export default function PartnerAuditPage() {
               <button
                 onClick={() => setOffset(Math.max(0, offset - limit))}
                 disabled={offset === 0}
-                className="rounded-md border border-[var(--nx-border)] px-3 py-2 text-sm font-medium text-[var(--nx-text)] disabled:opacity-50 hover:bg-[var(--nx-surface-raised)]"
+                className="nx-workspace-button min-h-10 rounded-xl px-4"
               >
                 Previous
               </button>
               <button
                 onClick={() => setOffset(offset + limit)}
                 disabled={!hasMore}
-                className="rounded-md border border-[var(--nx-border)] px-3 py-2 text-sm font-medium text-[var(--nx-text)] disabled:opacity-50 hover:bg-[var(--nx-surface-raised)]"
+                className="nx-workspace-button min-h-10 rounded-xl px-4"
               >
                 Next
               </button>

@@ -9,6 +9,7 @@ import { z } from "zod";
 import { Permissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
+import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
   createKeywordBot,
   deleteBot,
@@ -19,6 +20,12 @@ import {
 
 const router = Router();
 router.use(requireAuth, requireTenantScope);
+
+function audit(req: RequestWithAuth, action: "CREATE" | "UPDATE" | "DELETE", resourceId: string, newValues?: Record<string, unknown>) {
+  return logAudit({
+    tenantId: req.tenantId!, userId: req.actorUserId ?? req.userId!, action, resource: "ChatbotFlow", resourceId, newValues, ...extractRequestMeta(req),
+  });
+}
 
 const createSchema = z.object({
   name: z.string().trim().min(1).max(120),
@@ -68,7 +75,9 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = createSchema.parse(req.body);
-      res.status(201).json({ success: true, data: await createKeywordBot(req.tenantId!, body) });
+      const bot = await createKeywordBot(req.tenantId!, body);
+      await audit(req, "CREATE", bot.id, { name: bot.name, keywords: bot.triggerKeywords });
+      res.status(201).json({ success: true, data: bot });
     } catch (err) {
       next(err);
     }
@@ -81,7 +90,9 @@ router.patch(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = updateSchema.parse(req.body);
-      res.json({ success: true, data: await updateBot(req.tenantId!, req.params.id, body, req.actorUserId ?? req.userId) });
+      const bot = await updateBot(req.tenantId!, req.params.id, body, req.actorUserId ?? req.userId);
+      await audit(req, "UPDATE", bot.id, { changed: Object.keys(body), isActive: bot.isActive, isPublished: bot.isPublished });
+      res.json({ success: true, data: bot });
     } catch (err) {
       next(err);
     }
@@ -94,6 +105,7 @@ router.delete(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       await deleteBot(req.tenantId!, req.params.id);
+      await audit(req, "DELETE", req.params.id);
       res.json({ success: true, data: null });
     } catch (err) {
       next(err);

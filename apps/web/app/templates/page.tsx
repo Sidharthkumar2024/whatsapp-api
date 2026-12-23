@@ -7,6 +7,7 @@
 
 import { FormEvent, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { languageName, TEMPLATE_LANGUAGES } from "@/lib/templateLanguages";
 import { useRouter, useSearchParams } from "next/navigation";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { BarChart3, Eye, Languages, LayoutTemplate, MoreHorizontal, Pencil, Plus, RefreshCw, Search, Sparkles, Trash2, X } from "lucide-react";
@@ -90,17 +91,8 @@ const FORMAT_LABELS: Record<(typeof TYPE_FILTERS)[number], string> = {
   ALL: "All formats", CUSTOM: "Default", CATALOGUE: "Catalogue", FLOWS: "Flows", ORDER_DETAILS: "Order Details",
   CAROUSEL: "Carousel", OTP: "One-time passcode", LIMITED_TIME_OFFER: "Limited-time offer",
 };
-const LANGUAGES = [
-  ["en_US", "English (US)"], ["en_GB", "English (UK)"], ["hi", "Hindi"], ["gu", "Gujarati"],
-  ["es_ES", "Spanish (Spain)"], ["es", "Spanish"], ["pt_BR", "Portuguese (Brazil)"],
-  ["ar", "Arabic"], ["fr", "French"], ["de", "German"], ["id", "Indonesian"], ["ms", "Malay"], ["ta", "Tamil"],
-] as const;
 const AWAITING_META = "Meta submission is awaiting confirmation. Sync from Meta before retrying.";
 const ACTION_ITEM = "nx-popover-item flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-[var(--nx-text)] outline-none data-[highlighted]:bg-[var(--nx-control-selected)]";
-
-function languageName(code: string) {
-  return LANGUAGES.find(([value]) => value === code)?.[1] ?? code;
-}
 
 function templateFormat(template: Template) {
   return FORMAT_LABELS[(template.templateType ?? "CUSTOM") as keyof typeof FORMAT_LABELS] ?? template.templateType;
@@ -980,7 +972,7 @@ function TemplatesWorkspace() {
             <select value={copyLanguage} onChange={(event) => setCopyLanguage(event.target.value)} disabled={busy}
               className="nx-workspace-field nx-workspace-select min-h-10">
               <option value="">Choose a language</option>
-              {LANGUAGES.filter(([code]) => code !== copySource.language).map(([code, label]) => (
+              {TEMPLATE_LANGUAGES.filter(([code]) => code !== copySource.language).map(([code, label]) => (
                 <option key={code} value={code} disabled={templates.some((template) => template.name === copySource.name && template.language === code)}>{label}</option>
               ))}
             </select>

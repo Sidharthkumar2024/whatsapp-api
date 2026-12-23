@@ -767,13 +767,13 @@ export default function MetaAdsPage() {
       <header className="nx-surface mb-6 flex flex-wrap items-start justify-between gap-3 p-5 sm:p-6">
         <div>
           <h1 className="flex items-center gap-3 text-2xl font-semibold tracking-tight text-[var(--nx-text)]">
-            <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-[var(--nx-border)] bg-white"><Image unoptimized src="/integrations/meta.svg" alt="" width={25} height={25} /></span>
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-[var(--nx-border)] bg-white"><Image unoptimized src="/integrations/meta.svg" alt="" width={25} height={25} /></span>
             Meta Ads
           </h1>
           <p className="mt-1 text-sm text-slate-600">
             Connect your Facebook and Instagram ad account to review performance, lead forms and audiences. Reporting and manual ad preparation do not require an AI provider.
           </p>
-          <div className="mt-3 flex flex-wrap gap-2"><Link href="/ads-planner" className="nx-workspace-button min-h-11 px-4">Plan an ad</Link><Link href="/whatsapp-ads" className="nx-workspace-button min-h-11 px-4">WhatsApp ad setup & results</Link></div>
+          <div className="mt-3 flex flex-wrap gap-2"><Link href="/ads-planner" className="nx-workspace-button min-h-10 px-4">Plan an ad</Link><Link href="/whatsapp-ads" className="nx-workspace-button min-h-10 px-4">WhatsApp ad setup & results</Link></div>
           <p className="mt-3 max-w-3xl text-sm text-[var(--nx-muted)]">Meta Ads covers the connected advertising account. WhatsApp Ads prepares the customer’s opening message and reports saved WhatsApp conversation attribution. Budgets, review and payment stay with Meta.</p>
         </div>
         {conn && (
@@ -782,7 +782,7 @@ export default function MetaAdsPage() {
               aria-label="Campaign date range"
               value={datePreset}
               onChange={(e) => setDatePreset(e.target.value as DatePreset)}
-              className="rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+              className="rounded-xl border border-slate-300 px-3 py-1.5 text-sm"
             >
               {DATE_PRESETS.map((p) => (
                 <option key={p.value} value={p.value}>
@@ -794,7 +794,7 @@ export default function MetaAdsPage() {
               type="button"
               onClick={() => void loadCampaigns(datePreset)}
               disabled={campaignsBusy}
-              className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+              className="nx-workspace-button min-h-10 rounded-xl px-4"
             >
               {campaignsBusy ? "Refreshing…" : "Refresh"}
             </button>
@@ -813,7 +813,7 @@ export default function MetaAdsPage() {
       {approvalPending && <p role="status" className="nx-surface mb-4 p-3 text-sm text-[var(--nx-text)]">{META_APPROVAL_PENDING_MESSAGE}</p>}
       {/* Connection card */}
       {!connBusy && !connErr && !conn && !showForm && (
-        <section className="mb-6 rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center shadow-sm">
+        <section className="mb-6 rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center shadow-sm">
           <h2 className="nx-action-danger text-lg font-semibold">
             Meta Ads account is not connected
           </h2>
@@ -824,7 +824,7 @@ export default function MetaAdsPage() {
           {canConnect ? <button
             type="button"
             onClick={() => setShowForm(true)}
-            className="mt-4 rounded-md bg-emerald-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700"
+            className="mt-4 nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
           >
             Connect ad account
           </button> : <p className="mt-4 text-sm font-medium text-slate-700">Ask your account admin to connect it.</p>}
@@ -832,7 +832,7 @@ export default function MetaAdsPage() {
       )}
 
       {showForm && (
-        <section className="mb-6 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+        <section className="mb-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="mb-3 flex items-start justify-between">
             <h2 className="text-base font-semibold text-slate-900">
               {conn ? "Replace connection" : "Connect Meta Ads"}
@@ -860,7 +860,7 @@ export default function MetaAdsPage() {
               required
               value={adAccountId}
               onChange={(e) => setAdAccountId(e.target.value)}
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm"
+              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm"
               placeholder="act_1234567890"
             />
           </label>
@@ -868,7 +868,7 @@ export default function MetaAdsPage() {
             type="button"
             onClick={() => void handleOAuthConnect()}
             disabled={approvalPending || saving || oauthReady !== true}
-            className="mb-4 w-full rounded-md bg-blue-600 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50"
+            className="mb-4 w-full rounded-xl bg-blue-600 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50"
           >
             {approvalPending ? "Coming soon" : oauthReady === false ? "Meta OAuth not configured" : saving ? "Opening Meta…" : "Continue with Meta"}
           </button>
@@ -890,7 +890,7 @@ export default function MetaAdsPage() {
             then exchange it for a long-lived token.
           </div>
           {saveErr && (
-            <div role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+            <div role="alert" className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
               {saveErr}
             </div>
           )}
@@ -902,7 +902,7 @@ export default function MetaAdsPage() {
                 value={accessToken}
                 onChange={(e) => setAccessToken(e.target.value)}
                 rows={3}
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-xs focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                 placeholder="EAAB..."
               />
             </label>
@@ -911,14 +911,14 @@ export default function MetaAdsPage() {
                 type="button"
                 onClick={() => setShowForm(false)}
                 disabled={saving}
-                className="rounded-md border border-slate-300 px-4 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+                className="nx-workspace-button min-h-10 rounded-xl px-4"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="rounded-md bg-emerald-600 px-5 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+                className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
               >
                 {saving ? "Verifying…" : "Save & verify"}
               </button>
@@ -929,7 +929,7 @@ export default function MetaAdsPage() {
 
       {conn && (
         <section className="mb-6 grid gap-3 sm:grid-cols-[1fr_auto]">
-          <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div>
                 <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -968,14 +968,14 @@ export default function MetaAdsPage() {
             <button
               type="button"
               onClick={() => setShowForm(true)}
-              className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+              className="nx-workspace-button min-h-10 rounded-xl px-4"
             >
               Replace
             </button>
             <button
               type="button"
               onClick={() => void handleDisconnect()}
-              className="rounded-md border border-red-200 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50"
+              className="rounded-xl border border-red-200 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50"
             >
               Disconnect
             </button>
@@ -991,7 +991,7 @@ export default function MetaAdsPage() {
       {/* AI optimizer panel (slice 5) — sits above the campaign table so
           operators see findings in context with the raw numbers. */}
       {conn && (
-        <section className="mb-4 rounded-lg border border-slate-200 bg-white shadow-sm">
+        <section className="mb-4 rounded-xl border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 px-4 py-3">
             <div>
               <h2 className="text-base font-semibold text-slate-900">
@@ -1005,7 +1005,7 @@ export default function MetaAdsPage() {
               type="button"
               onClick={() => void handleRunOptimizer()}
               disabled={optimizerBusy || !optimizerAi.available}
-              className="rounded-md bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+              className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
             >
               {optimizerBusy ? "Analyzing…" : "Run optimizer"}
             </button>
@@ -1027,7 +1027,7 @@ export default function MetaAdsPage() {
 
           {optimizerResult && (
             <div className="px-4 py-4 space-y-3">
-              <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
                 <p>{optimizerResult.summary}</p>
                 <p className="mt-1 text-[10px] text-slate-500">
                   {optimizerResult.analyzedCampaignCount} campaigns analyzed ·{" "}
@@ -1180,7 +1180,7 @@ export default function MetaAdsPage() {
 
       {/* Lead Ads section (slice 2) */}
       {conn && (
-        <section className="mt-6 rounded-lg border border-slate-200 bg-white shadow-sm">
+        <section className="mt-6 rounded-xl border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 px-4 py-3">
             <div>
               <h2 className="text-base font-semibold text-slate-900">
@@ -1197,14 +1197,14 @@ export default function MetaAdsPage() {
                 setShowDiscover((v) => !v);
                 if (!showDiscover && discovered === null) void handleDiscover();
               }}
-              className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+              className="nx-workspace-button min-h-10 rounded-xl px-4"
             >
               {showDiscover ? "Hide forms" : "Browse forms"}
             </button>
           </div>
 
           {leadFormsErr && (
-            <div className="m-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            <div className="m-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
               {leadFormsErr}
             </div>
           )}
@@ -1278,7 +1278,7 @@ export default function MetaAdsPage() {
                         <button
                           type="button"
                           onClick={() => void handleUnsubscribe(f.id)}
-                          className="rounded-md border border-red-200 px-2 py-1 text-[11px] font-medium text-red-700 hover:bg-red-50"
+                          className="rounded-xl border border-red-200 px-2 py-1 text-[11px] font-medium text-red-700 hover:bg-red-50"
                         >
                           Unsubscribe
                         </button>
@@ -1299,7 +1299,7 @@ export default function MetaAdsPage() {
                     value={pendingImportTag}
                     onChange={(e) => setPendingImportTag(e.target.value)}
                     maxLength={80}
-                    className="mt-1 w-48 rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+                    className="mt-1 w-48 rounded-xl border border-slate-300 px-3 py-1.5 text-sm"
                     placeholder="meta-lead"
                   />
                 </label>
@@ -1307,20 +1307,20 @@ export default function MetaAdsPage() {
                   type="button"
                   onClick={() => void handleDiscover()}
                   disabled={discoverBusy}
-                  className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                  className="nx-workspace-button min-h-10 rounded-xl px-4"
                 >
                   {discoverBusy ? "Listing…" : "Refresh list"}
                 </button>
               </div>
 
               {discoverErr && (
-                <div className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                <div className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
                   {discoverErr}
                 </div>
               )}
 
               {discovered && discovered.length === 0 && !discoverBusy && (
-                <div className="rounded-md border border-dashed border-slate-300 bg-white px-3 py-6 text-center text-xs text-slate-500">
+                <div className="rounded-xl border border-dashed border-slate-300 bg-white px-3 py-6 text-center text-xs text-slate-500">
                   No lead forms found on the pages this ad account can read.
                   Check that the access token has the
                   <code className="ml-1 font-mono">leads_retrieval</code> +
@@ -1336,7 +1336,7 @@ export default function MetaAdsPage() {
                     return (
                       <li
                         key={f.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
                       >
                         <div className="min-w-0">
                           <div className="truncate font-medium text-slate-900">
@@ -1364,7 +1364,7 @@ export default function MetaAdsPage() {
                           <button
                             type="button"
                             onClick={() => void handleSubscribe(f)}
-                            className="rounded-md bg-emerald-600 px-3 py-1 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700"
+                            className="nx-workspace-button nx-workspace-button-primary min-h-8 rounded-xl px-3 text-xs"
                           >
                             Subscribe
                           </button>
@@ -1381,7 +1381,7 @@ export default function MetaAdsPage() {
 
       {/* Audience export section (slice 3) */}
       {conn && (
-        <section className="mt-6 rounded-lg border border-slate-200 bg-white shadow-sm">
+        <section className="mt-6 rounded-xl border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 px-4 py-3">
             <div>
               <h2 className="text-base font-semibold text-slate-900">
@@ -1397,14 +1397,14 @@ export default function MetaAdsPage() {
             <button
               type="button"
               onClick={() => setShowAudienceForm((v) => !v)}
-              className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+              className="nx-workspace-button min-h-10 rounded-xl px-4"
             >
               {showAudienceForm ? "Cancel" : "+ New audience"}
             </button>
           </div>
 
           {audiencesErr && (
-            <div className="m-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            <div className="m-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
               {audiencesErr}
             </div>
           )}
@@ -1422,7 +1422,7 @@ export default function MetaAdsPage() {
                     value={audienceName}
                     onChange={(e) => setAudienceName(e.target.value)}
                     maxLength={120}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-1.5 text-sm"
                     placeholder="Win-back salon regulars"
                   />
                 </label>
@@ -1432,7 +1432,7 @@ export default function MetaAdsPage() {
                     value={audienceDescription}
                     onChange={(e) => setAudienceDescription(e.target.value)}
                     maxLength={800}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-1.5 text-sm"
                     placeholder="Contacts tagged 'regular' who haven't visited in 30d"
                   />
                 </label>
@@ -1444,7 +1444,7 @@ export default function MetaAdsPage() {
                   <input
                     value={audienceTagsAny}
                     onChange={(e) => setAudienceTagsAny(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm font-mono"
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-1.5 text-sm font-mono"
                     placeholder="regular, vip"
                   />
                 </label>
@@ -1457,14 +1457,14 @@ export default function MetaAdsPage() {
                     min={0}
                     max={1}
                     step="0.05"
-                    className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-1.5 text-sm"
                     placeholder="0.50"
                   />
                 </label>
               </div>
 
               {audiencePreview && (
-                <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
                   <strong>{audiencePreview.contactCount.toLocaleString()}</strong>{" "}
                   contacts match this filter ·{" "}
                   <strong>{audiencePreview.hashableCount.toLocaleString()}</strong>{" "}
@@ -1473,7 +1473,7 @@ export default function MetaAdsPage() {
               )}
 
               {audienceSaveErr && (
-                <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
                   {audienceSaveErr}
                 </div>
               )}
@@ -1483,14 +1483,14 @@ export default function MetaAdsPage() {
                   type="button"
                   onClick={() => void handleAudiencePreview()}
                   disabled={audiencePreviewBusy}
-                  className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                  className="nx-workspace-button min-h-10 rounded-xl px-4"
                 >
                   {audiencePreviewBusy ? "Counting…" : "Preview size"}
                 </button>
                 <button
                   type="submit"
                   disabled={audienceSaving || !audienceName.trim()}
-                  className="rounded-md bg-emerald-600 px-5 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+                  className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
                 >
                   {audienceSaving ? "Uploading…" : "Create + upload"}
                 </button>
@@ -1584,14 +1584,14 @@ export default function MetaAdsPage() {
                             disabled={
                               a.status === "REFRESHING" || a.status === "CREATING"
                             }
-                            className="rounded-md border border-slate-300 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                            className="nx-workspace-button min-h-8 rounded-xl px-3 text-xs"
                           >
                             Refresh
                           </button>
                           <button
                             type="button"
                             onClick={() => void handleDeleteAudience(a.id)}
-                            className="rounded-md border border-red-200 px-2 py-1 text-[11px] font-medium text-red-700 hover:bg-red-50"
+                            className="rounded-xl border border-red-200 px-2 py-1 text-[11px] font-medium text-red-700 hover:bg-red-50"
                           >
                             Remove
                           </button>
@@ -1608,7 +1608,7 @@ export default function MetaAdsPage() {
 
       {/* Click-to-WhatsApp ad drafts (slice 4) */}
       {conn && (
-        <section className="mt-6 rounded-lg border border-slate-200 bg-white shadow-sm">
+        <section className="mt-6 rounded-xl border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 px-4 py-3">
             <div>
               <h2 className="text-base font-semibold text-slate-900">
@@ -1628,7 +1628,7 @@ export default function MetaAdsPage() {
                 setCtwaErr(null);
                 if (!showCtwaForm && ctwaPages.length === 0) void loadCtwaPages();
               }}
-              className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+              className="nx-workspace-button min-h-10 rounded-xl px-4"
             >
               {showCtwaForm ? "Cancel" : "+ New CTWA draft"}
             </button>
@@ -1644,7 +1644,7 @@ export default function MetaAdsPage() {
                     value={ctwaPageId}
                     onChange={(e) => setCtwaPageId(e.target.value)}
                     disabled={ctwaPagesBusy || ctwaPages.length === 0}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-1.5 text-sm"
                   >
                     {ctwaPagesBusy && <option>Loading pages…</option>}
                     {!ctwaPagesBusy && ctwaPages.length === 0 && (
@@ -1664,7 +1664,7 @@ export default function MetaAdsPage() {
                     value={ctwaName}
                     onChange={(e) => setCtwaName(e.target.value)}
                     maxLength={200}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-1.5 text-sm"
                     placeholder="Salon launch — WhatsApp"
                   />
                 </label>
@@ -1680,7 +1680,7 @@ export default function MetaAdsPage() {
                     step="1"
                     value={ctwaDailyBudget}
                     onChange={(e) => setCtwaDailyBudget(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-1.5 text-sm"
                     placeholder="500"
                   />
                 </label>
@@ -1689,14 +1689,14 @@ export default function MetaAdsPage() {
                   <input
                     value={ctwaGeoCsv}
                     onChange={(e) => setCtwaGeoCsv(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm font-mono"
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-1.5 text-sm font-mono"
                     placeholder="IN, AE"
                   />
                 </label>
               </div>
 
               {ctwaErr && (
-                <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
                   {ctwaErr}
                 </div>
               )}
@@ -1710,7 +1710,7 @@ export default function MetaAdsPage() {
                     !ctwaName.trim() ||
                     !ctwaDailyBudget
                   }
-                  className="rounded-md bg-emerald-600 px-5 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+                  className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
                 >
                   {ctwaSaving ? "Creating on Meta…" : "Create paused draft"}
                 </button>
@@ -1733,7 +1733,7 @@ export default function MetaAdsPage() {
                 href={ctwaResult.adsManagerUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="mt-3 inline-block rounded-md bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700"
+                className="mt-3 inline-block nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
               >
                 Open in Meta Ads Manager →
               </a>

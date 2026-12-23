@@ -646,7 +646,7 @@ export function PartnerShell({
               <button
                 type="button"
                 onClick={signOut}
-                className="nx-workspace-button nx-button-danger mt-3 min-h-11 w-full"
+                className="nx-workspace-button nx-button-danger mt-3 min-h-10 w-full"
               >
                 Sign out
               </button>
@@ -730,7 +730,7 @@ export function PartnerShell({
             <button
               type="button"
               onClick={signOut}
-              className="nx-workspace-button nx-button-danger mt-3 min-h-11 w-full"
+              className="nx-workspace-button nx-button-danger mt-3 min-h-10 w-full"
             >
               Sign out
             </button>

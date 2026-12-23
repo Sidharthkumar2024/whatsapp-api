@@ -166,7 +166,7 @@ export default function PartnerDashboardPage() {
             aria-label="Usage period"
             value={selectedPeriod}
             onChange={(e) => setSelectedPeriod(e.target.value as UsagePeriod)}
-            className="nx-workspace-field min-h-12 flex-1 sm:flex-none"
+            className="nx-workspace-field min-h-10 flex-1 sm:flex-none"
           >
             <option value="7d">{USAGE_PERIOD_LABELS["7d"]}</option>
             <option value="30d">{USAGE_PERIOD_LABELS["30d"]}</option>
@@ -174,13 +174,13 @@ export default function PartnerDashboardPage() {
           </select>
           <Link
             href="/partner/customers"
-            className="nx-workspace-button nx-workspace-button-primary min-h-12 flex-1 px-4 sm:flex-none"
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 flex-1 px-4 sm:flex-none"
           >
             + Onboard Client
           </Link>
           {presentation.reviewRequests && <Link
             href="/partner/review-requests"
-            className="nx-workspace-button min-h-12 flex-1 px-4 sm:flex-none"
+            className="nx-workspace-button min-h-10 flex-1 px-4 sm:flex-none"
           >
             Review usage
           </Link>}
@@ -190,7 +190,7 @@ export default function PartnerDashboardPage() {
       {dashboard?.error && (
         <div role="alert" className="mb-6 flex flex-wrap items-center gap-3 rounded-xl border border-[var(--nx-warning)]/30 bg-[var(--nx-warning-soft)] p-4 text-sm text-[var(--nx-warning)]">
           <p>{dashboard.error}</p>
-          <button type="button" className="nx-workspace-button min-h-11 px-4" onClick={() => setRetry((value) => value + 1)}>
+          <button type="button" className="nx-workspace-button min-h-10 px-4" onClick={() => setRetry((value) => value + 1)}>
             Retry dashboard
           </button>
         </div>
@@ -251,7 +251,7 @@ export default function PartnerDashboardPage() {
             type="button"
             onClick={refreshAssistantSummary}
             disabled={assistantLoading}
-            className="nx-workspace-button min-h-12 w-full px-4 sm:w-auto disabled:cursor-not-allowed"
+            className="nx-workspace-button min-h-10 w-full px-4 sm:w-auto disabled:cursor-not-allowed"
           >
             {assistantLoading ? "Refreshing…" : "Refresh assistant"}
           </button>
@@ -260,7 +260,7 @@ export default function PartnerDashboardPage() {
         <div className="mt-5 grid gap-4 lg:grid-cols-[0.8fr_1.2fr]">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-2">
             {(["THRIVING", "HEALTHY", "AT_RISK", "CHURNING"] as const).map((tier) => (
-              <div key={tier} className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3">
+              <div key={tier} className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3">
                 <div className="flex items-center justify-between gap-2">
                   <TierBadge tier={tier} />
                   <span className="text-xl font-semibold text-[var(--nx-text)]">
@@ -357,14 +357,14 @@ export default function PartnerDashboardPage() {
           <h2 className="text-base font-bold text-[var(--nx-text)]">Client activity</h2>
           <p className="text-xs text-[var(--nx-muted)]">Usage across your client accounts</p>
           <dl className="mt-5 grid gap-4 sm:grid-cols-2">
-            <div className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
+            <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
               <dt className="text-xs font-semibold text-[var(--nx-muted)]">Recorded AI cost</dt>
               <dd className="mt-2 text-xl font-bold text-[var(--nx-text)]">
                 {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(data.usage.aiCostInCents / 100)}
                 <span className="mt-1 block text-xs font-normal text-[var(--nx-muted)]">{USAGE_PERIOD_LABELS[data.usage.period]}</span>
               </dd>
             </div>
-            <div className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
+            <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
               <dt className="text-xs font-semibold text-[var(--nx-muted)]">Total client contacts</dt>
               <dd className="mt-2 text-xl font-bold text-[var(--nx-text)]">
                 {data.contacts.toLocaleString()}
@@ -372,7 +372,7 @@ export default function PartnerDashboardPage() {
               </dd>
             </div>
           </dl>
-          <Link href="/partner/demos" className="nx-workspace-button mt-5 min-h-11 px-4">
+          <Link href="/partner/demos" className="nx-workspace-button mt-5 min-h-10 px-4">
             Manage demos
           </Link>
         </section>

@@ -27,7 +27,7 @@ interface Column {
 interface LabelGroup { root: Column; children: Column[] }
 
 const endpoint = "/api/v1/kanban/board";
-const button = "nx-workspace-button min-h-11";
+const button = "nx-workspace-button min-h-10";
 const unlabeled = "__unlabeled__";
 
 function columnKey(column: Column) {

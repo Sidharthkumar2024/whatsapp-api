@@ -178,20 +178,20 @@ function AiPromptsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) 
       </div>
 
       {!canWrite && <p role="status" className="nx-surface mb-4 p-3 text-sm">Your role has read-only access. Changes require Owner or Operations.</p>}
-      {!readReady && err && <button type="button" className="nx-workspace-button mb-4 min-h-11 px-4" onClick={() => void refresh()}>Retry page data</button>}
-      {err && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>}
-      {notice && <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
+      {!readReady && err && <button type="button" className="nx-workspace-button mb-4 min-h-10 px-4" onClick={() => void refresh()}>Retry page data</button>}
+      {err && <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>}
+      {notice && <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
 
       <div className="grid gap-6 lg:grid-cols-[340px,1fr]">
-        <form onSubmit={create} className="h-fit rounded-md border border-slate-200 bg-white p-4 shadow-sm"><fieldset disabled={!canMutate || creating} className="min-w-0">
+        <form onSubmit={create} className="h-fit rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><fieldset disabled={!canMutate || creating} className="min-w-0">
           <h2 className="text-base font-semibold text-slate-950">New template</h2>
           <label className="mt-3 block text-sm font-medium text-slate-700">
             Key
-            <input value={key} onChange={(e) => setKey(e.target.value)} required placeholder="whatsapp.reply_suggestion" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            <input value={key} onChange={(e) => setKey(e.target.value)} required placeholder="whatsapp.reply_suggestion" className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
           </label>
           <label className="mt-3 block text-sm font-medium text-slate-700">
             Name
-            <input value={name} onChange={(e) => setName(e.target.value)} required className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            <input value={name} onChange={(e) => setName(e.target.value)} required className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
           </label>
           <div className="mt-3 grid grid-cols-2 gap-3">
             <label className="block text-sm font-medium text-slate-700">
@@ -201,7 +201,7 @@ function AiPromptsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) 
                 onChange={(e) => setCategory(e.target.value)}
                 list="ai-template-categories"
                 placeholder={categoryOptions.length ? "Pick or type…" : "optional"}
-                className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                className="mt-1 w-full rounded-xl border border-slate-300 px-2 py-1.5 text-sm"
               />
               <datalist id="ai-template-categories">
                 {categoryOptions.map((c) => (
@@ -211,20 +211,20 @@ function AiPromptsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) 
             </label>
             <label className="block text-sm font-medium text-slate-700">
               Model
-              <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="optional" className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
+              <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="optional" className="mt-1 w-full rounded-xl border border-slate-300 px-2 py-1.5 text-sm" />
             </label>
           </div>
           <label className="mt-3 block text-sm font-medium text-slate-700">
             Template
-            <textarea value={template} onChange={(e) => setTemplate(e.target.value)} required rows={5} placeholder="Reply to {{author}} about their {{rating}}-star review…" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            <textarea value={template} onChange={(e) => setTemplate(e.target.value)} required rows={5} placeholder="Reply to {{author}} about their {{rating}}-star review…" className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
           </label>
-          <button type="submit" className="mt-4 w-full rounded-md bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700">Create template</button>
+          <button type="submit" className="mt-4 w-full nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">Create template</button>
         </fieldset></form>
 
         <div className="space-y-3">
           {items.length === 0 && <p className="text-sm text-slate-500">No templates yet.</p>}
           {items.map((t) => (
-            <div key={t.id} className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
+            <div key={t.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <div className="flex items-center justify-between">
                 <div>
                   <span className="text-sm font-medium text-slate-800">{t.name}</span>
@@ -242,8 +242,8 @@ function AiPromptsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) 
                 <div className="mt-3">
                   <textarea value={editText} onChange={(e) => setEditText(e.target.value)} rows={5} className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm font-mono" />
                   <div className="mt-2 flex gap-2">
-                    <button onClick={() => void saveEdit(t.id)} disabled={!canMutate} className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700">Save</button>
-                    <button onClick={() => setEditId(null)} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">Cancel</button>
+                    <button onClick={() => void saveEdit(t.id)} disabled={!canMutate} className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">Save</button>
+                    <button onClick={() => setEditId(null)} className="nx-workspace-button min-h-10 rounded-xl px-4">Cancel</button>
                   </div>
                 </div>
               ) : (
@@ -255,8 +255,8 @@ function AiPromptsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) 
               )}
 
               <div className="mt-3 flex flex-wrap gap-2">
-                <button onClick={() => { setEditId(t.id); setEditText(t.template); }} disabled={!canMutate} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">Edit</button>
-                <button onClick={() => { setPreviewId(previewId === t.id ? null : t.id); setPreviewResult(null); }} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">Preview</button>
+                <button onClick={() => { setEditId(t.id); setEditText(t.template); }} disabled={!canMutate} className="nx-workspace-button min-h-10 rounded-xl px-4">Edit</button>
+                <button onClick={() => { setPreviewId(previewId === t.id ? null : t.id); setPreviewResult(null); }} className="nx-workspace-button min-h-10 rounded-xl px-4">Preview</button>
               </div>
 
               {previewId === t.id && (
@@ -266,7 +266,7 @@ function AiPromptsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) 
                     <textarea value={previewVars} onChange={(e) => setPreviewVars(e.target.value)} rows={2} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 font-mono text-xs" />
                   </label>
                   <div className="mt-2 flex gap-2">
-                    <button onClick={() => void runPreview(t.id)} disabled={!canMutate} className="rounded-md bg-slate-800 px-3 py-1.5 text-sm font-semibold text-white hover:bg-slate-900">Render</button>
+                    <button onClick={() => void runPreview(t.id)} disabled={!canMutate} className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">Render</button>
                   </div>
                   {previewResult && (
                     <div className="mt-2">

@@ -511,10 +511,10 @@ function ProviderSetup({ customerWorkspace, canEdit }: { customerWorkspace: bool
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
                         {canEdit && <><button onClick={() => openSetup(it.provider, it)} className="nx-workspace-button mr-2 rounded-lg px-2.5 text-xs">Edit</button>
-                        <button onClick={() => void testProvider(it.id)} className="mr-2 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">Test</button>
-                        </>}<button onClick={() => void loadActivity(it)} className="mr-2 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">Activity</button>
+                        <button onClick={() => void testProvider(it.id)} className="mr-2 nx-workspace-button min-h-8 rounded-lg px-3 text-xs">Test</button>
+                        </>}<button onClick={() => void loadActivity(it)} className="mr-2 nx-workspace-button min-h-8 rounded-lg px-3 text-xs">Activity</button>
                         {canEdit && !it.isDefault && (
-                          <button onClick={() => void setDefault(it.id)} className="mr-2 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">Set default</button>
+                          <button onClick={() => void setDefault(it.id)} className="mr-2 nx-workspace-button min-h-8 rounded-lg px-3 text-xs">Set default</button>
                         )}
                         {canEdit && <AiDeleteButton name={it.label} disabled={busy} onDelete={() => remove(it.id)} />}
                       </td>
@@ -534,7 +534,7 @@ function ProviderSetup({ customerWorkspace, canEdit }: { customerWorkspace: bool
             <p className="text-xs text-[var(--nx-muted)]">When keys were added, changed, tested, used or failed. Keys themselves are never shown or stored here.</p>
           </div>
           {activityFor && (
-            <button onClick={() => void loadActivity(null)} className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+            <button onClick={() => void loadActivity(null)} className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs">
               Showing {activityFor.label} · show all
             </button>
           )}

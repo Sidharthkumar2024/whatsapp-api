@@ -462,6 +462,19 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
   }
 }
 
+/** Run in the background; an unexpected failure is recorded instead of leaving the run RUNNING forever. */
+export async function executeFlowRunSafely(runId: string, tenantId: string): Promise<void> {
+  try {
+    await executeFlowRun(runId);
+  } catch (error) {
+    console.error(`[flow] run ${runId} failed:`, error instanceof Error ? error.message : "Unknown error");
+    await prisma.flowRun.updateMany({
+      where: { id: runId, tenantId, status: "RUNNING" },
+      data: { status: "FAILED", resumeAt: null, completedAt: new Date(), error: "The flow stopped before it finished." },
+    }).catch(() => undefined);
+  }
+}
+
 /**
  * Start a fresh run for a flow against a contact/conversation. Returns the
  * run id; the engine executes immediately (until DELAY or end).
@@ -541,7 +554,7 @@ export async function startFlowRun(args: {
       throw error;
     }
   }
-  else void executeFlowRun(run.id);
+  else void executeFlowRunSafely(run.id, args.tenantId);
   return run.id;
 }
 
@@ -560,6 +573,8 @@ export async function findFlowForInbound(
   const flows = await prisma.chatbotFlow.findMany({
     where: { tenantId, isActive: true, whatsappEnabled: true, trigger: "keyword" },
     select: { id: true, triggerKeywords: true, nodes: true },
+    // Two bots can share a keyword: the older one always answers.
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
   const candidates = flows.flatMap((flow) => {
     const options = storedTriggerOptions(flow.nodes);

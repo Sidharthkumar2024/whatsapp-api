@@ -351,11 +351,11 @@ export default function AutomationPage() {
             {labelPresets.map((preset) => {
               const saved = items.filter((rule) => preset.ruleNames.includes(rule.name));
               return (
-                <article key={preset.key} className="flex flex-col rounded-lg border border-[var(--nx-border)] p-3">
+                <article key={preset.key} className="flex flex-col rounded-xl border border-[var(--nx-border)] p-3">
                   <h3 className="text-sm font-semibold text-[var(--nx-text)]">{preset.label}</h3>
                   <p className="mt-1 flex-1 text-xs leading-5 text-[var(--nx-muted)]">{preset.description}</p>
                   <p className="mt-2 text-xs text-[var(--nx-muted)]">{saved.length ? `${saved.filter((rule) => rule.active).length} of ${preset.ruleNames.length} rules enabled` : "Not installed"}</p>
-                  <button type="button" disabled={presetBusy !== null} aria-busy={presetBusy === preset.key} onClick={() => void addLabelPreset(preset)} className="nx-workspace-button mt-2 min-h-11 justify-center text-sm">
+                  <button type="button" disabled={presetBusy !== null} aria-busy={presetBusy === preset.key} onClick={() => void addLabelPreset(preset)} className="nx-workspace-button mt-2 min-h-10 justify-center text-sm">
                     {presetBusy === preset.key ? "Adding…" : saved.length === preset.ruleNames.length ? "Verify preset" : "Add auto-label"}
                   </button>
                 </article>
@@ -368,7 +368,7 @@ export default function AutomationPage() {
       {presetsUnavailable && <p role="status" className="mb-4 text-sm text-[var(--nx-muted)]">Automatic label presets are temporarily unavailable. Your saved Inbox rules remain available below.</p>}
 
       {err && !showForm && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
           {err}
         </div>
       )}
@@ -378,7 +378,7 @@ export default function AutomationPage() {
         <form onSubmit={submit} className="flex min-h-full flex-col gap-6">
           <header className="flex items-center justify-between gap-3 border-b border-[var(--nx-border)] pb-4">
             <h2 id="rule-dialog-title" className="text-lg font-semibold">{editingId ? "Edit rule" : "New rule"}</h2>
-            <button type="button" disabled={busy} onClick={reset} aria-label="Close rule editor" className="nx-workspace-button size-11 rounded-lg px-0"><X size={16} aria-hidden="true" /></button>
+            <button type="button" disabled={busy} onClick={reset} aria-label="Close rule editor" className="nx-workspace-button size-11 rounded-xl px-0"><X size={16} aria-hidden="true" /></button>
           </header>
           {err && <p role="alert" className="nx-action-danger text-sm">{err}</p>}
           <div className="grid gap-5 md:grid-cols-2">
@@ -391,7 +391,7 @@ export default function AutomationPage() {
                 value={form.name}
                 onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
                 placeholder="e.g. Auto-assign new chats"
-                className="nx-workspace-field min-h-12 w-full min-w-0 rounded-lg"
+                className="nx-workspace-field min-h-10 w-full min-w-0 rounded-xl"
               />
             </div>
             <div>
@@ -400,7 +400,7 @@ export default function AutomationPage() {
                 id="inbox-rule-event"
                 value={form.eventType}
                 onChange={(e) => setForm((f) => ({ ...f, eventType: e.target.value }))}
-                className="nx-workspace-field nx-workspace-select min-h-12 w-full min-w-0 rounded-lg"
+                className="nx-workspace-field nx-workspace-select min-h-10 w-full min-w-0 rounded-xl"
               >
                 {EVENTS.map((ev) => (
                   <option key={ev} value={ev}>
@@ -417,7 +417,7 @@ export default function AutomationPage() {
               value={form.description}
               onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
               placeholder="Optional"
-              className="nx-workspace-field min-h-12 w-full min-w-0 rounded-lg"
+              className="nx-workspace-field min-h-10 w-full min-w-0 rounded-xl"
             />
           </div>
 
@@ -425,7 +425,7 @@ export default function AutomationPage() {
           <div>
             <div className="mb-2 flex items-center justify-between">
               <label className="text-sm font-medium text-[var(--nx-text)]">Conditions (all must match)</label>
-              <button type="button" onClick={addCond} className="nx-workspace-button nx-action-positive min-h-11 rounded-lg">
+              <button type="button" onClick={addCond} className="nx-workspace-button nx-action-positive min-h-10 rounded-xl">
                 + Add condition
               </button>
             </div>
@@ -439,12 +439,12 @@ export default function AutomationPage() {
                     value={c.field}
                     onChange={(e) => setCond(i, { field: e.target.value })}
                     placeholder="Field (e.g. priority)"
-                    className="nx-workspace-field min-h-12 w-full min-w-0 rounded-lg"
+                    className="nx-workspace-field min-h-10 w-full min-w-0 rounded-xl"
                   />
                   <select
                     value={c.operator}
                     onChange={(e) => setCond(i, { operator: e.target.value as Operator })}
-                    className="nx-workspace-field nx-workspace-select min-h-12 w-full min-w-0 rounded-lg"
+                    className="nx-workspace-field nx-workspace-select min-h-10 w-full min-w-0 rounded-xl"
                   >
                     {OPERATORS.map((o) => (
                       <option key={o} value={o}>
@@ -457,13 +457,13 @@ export default function AutomationPage() {
                       value={c.value}
                       onChange={(e) => setCond(i, { value: e.target.value })}
                       placeholder="Value"
-                      className="nx-workspace-field min-h-12 w-full min-w-0 rounded-lg"
+                      className="nx-workspace-field min-h-10 w-full min-w-0 rounded-xl"
                     />
                   )}
                   <button
                     type="button"
                     onClick={() => removeCond(i)}
-                    className="nx-workspace-button nx-action-danger min-h-11 shrink-0 rounded-lg"
+                    className="nx-workspace-button nx-action-danger min-h-10 shrink-0 rounded-xl"
                   >
                     Remove
                   </button>
@@ -476,7 +476,7 @@ export default function AutomationPage() {
           <div>
             <div className="mb-2 flex items-center justify-between">
               <label className="text-sm font-medium text-[var(--nx-text)]">Then run</label>
-              <button type="button" onClick={addAct} className="nx-workspace-button nx-action-positive min-h-11 rounded-lg">
+              <button type="button" onClick={addAct} className="nx-workspace-button nx-action-positive min-h-10 rounded-xl">
                 + Add action
               </button>
             </div>
@@ -487,7 +487,7 @@ export default function AutomationPage() {
                   <select
                     value={a.type}
                     onChange={(e) => setAct(i, { type: e.target.value as ActionType })}
-                    className="nx-workspace-field nx-workspace-select min-h-12 w-full min-w-0 rounded-lg"
+                    className="nx-workspace-field nx-workspace-select min-h-10 w-full min-w-0 rounded-xl"
                   >
                     {ACTION_TYPES.map((t) => (
                       <option key={t} value={t}>
@@ -500,14 +500,14 @@ export default function AutomationPage() {
                       value={a.value}
                       onChange={(e) => setAct(i, { value: e.target.value })}
                       placeholder="Value"
-                      className="nx-workspace-field min-h-12 w-full min-w-0 rounded-lg"
+                      className="nx-workspace-field min-h-10 w-full min-w-0 rounded-xl"
                     />
                   )}
                   <button
                     type="button"
                     onClick={() => removeAct(i)}
                     disabled={form.actions.length === 1}
-                    className="nx-workspace-button nx-action-danger min-h-11 shrink-0 rounded-lg disabled:opacity-40"
+                    className="nx-workspace-button nx-action-danger min-h-10 shrink-0 rounded-xl disabled:opacity-40"
                   >
                     Remove
                   </button>
@@ -516,7 +516,7 @@ export default function AutomationPage() {
             </div>
           </div>
 
-          <label className="flex min-h-11 items-center gap-3 text-sm font-medium text-[var(--nx-text)]">
+          <label className="flex min-h-10 items-center gap-3 text-sm font-medium text-[var(--nx-text)]">
             <input
               type="checkbox"
               className="size-6 shrink-0 accent-emerald-700"
@@ -527,11 +527,11 @@ export default function AutomationPage() {
           </label>
 
           <footer className="mt-auto flex justify-end gap-2 border-t border-[var(--nx-border)] pt-4">
-          <button type="button" disabled={busy} onClick={reset} className="nx-workspace-button min-h-11 rounded-lg">Cancel</button>
+          <button type="button" disabled={busy} onClick={reset} className="nx-workspace-button min-h-10 rounded-xl">Cancel</button>
           <button
             type="submit"
             disabled={busy}
-            className="nx-workspace-button nx-workspace-button-primary min-h-11 rounded-lg"
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl"
           >
             {busy ? "Saving…" : editingId ? "Update rule" : "Create rule"}
           </button>
@@ -544,14 +544,14 @@ export default function AutomationPage() {
         <p className="mt-2 break-words text-sm text-[var(--nx-muted)]">{deleting?.name}</p>
         {deleteError && <p role="alert" className="nx-action-danger mt-2 text-sm">{deleteError}</p>}
         <div className="mt-5 flex justify-end gap-2">
-          <button type="button" disabled={busy} onClick={() => setDeleting(null)} className="nx-workspace-button rounded-lg">Cancel</button>
-          <button type="button" disabled={busy} onClick={() => { if (deleting) void remove(deleting.id); }} className="nx-workspace-button nx-action-danger rounded-lg"><Trash2 size={14} aria-hidden="true" /> Delete rule</button>
+          <button type="button" disabled={busy} onClick={() => setDeleting(null)} className="nx-workspace-button rounded-xl">Cancel</button>
+          <button type="button" disabled={busy} onClick={() => { if (deleting) void remove(deleting.id); }} className="nx-workspace-button nx-action-danger rounded-xl"><Trash2 size={14} aria-hidden="true" /> Delete rule</button>
         </div>
       </dialog>
 
       <div className="space-y-3">
         {items.map((r) => (
-          <div key={r.id} className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+          <div key={r.id} className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">

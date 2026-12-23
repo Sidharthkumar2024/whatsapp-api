@@ -60,10 +60,10 @@ export default function NeedsAttentionPage() {
     <div className="mx-auto w-full max-w-6xl space-y-6 p-4 text-[var(--nx-text)] sm:p-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div><h1 className="text-2xl font-semibold tracking-tight">Needs attention</h1><p className="mt-2 max-w-2xl text-sm text-[var(--nx-muted)]">Review saved activity and account warnings available to your role. Each category keeps its own count.</p></div>
-        <button type="button" onClick={() => setAttempt(value => value + 1)} disabled={busy} className="nx-workspace-button inline-flex min-h-11 items-center gap-2 px-4 disabled:opacity-60"><RefreshCw aria-hidden="true" className={`size-4 ${busy ? "animate-spin motion-reduce:animate-none" : ""}`} />Refresh</button>
+        <button type="button" onClick={() => setAttempt(value => value + 1)} disabled={busy} className="nx-workspace-button inline-flex min-h-10 items-center gap-2 px-4 disabled:opacity-60"><RefreshCw aria-hidden="true" className={`size-4 ${busy ? "animate-spin motion-reduce:animate-none" : ""}`} />Refresh</button>
       </header>
       {busy && <p role="status" className="text-sm text-[var(--nx-muted)]">Checking activity and WhatsApp health…</p>}
-      {current?.error && <div role="alert" className="nx-surface space-y-3 border border-[var(--nx-danger-border)] p-5"><p>{current.error}</p><button type="button" className="nx-workspace-button min-h-11 px-4" onClick={() => setAttempt(value => value + 1)}>Retry</button></div>}
+      {current?.error && <div role="alert" className="nx-surface space-y-3 border border-[var(--nx-danger-border)] p-5"><p>{current.error}</p><button type="button" className="nx-workspace-button min-h-10 px-4" onClick={() => setAttempt(value => value + 1)}>Retry</button></div>}
       {current?.data && <>
         <p className="text-xs text-[var(--nx-muted)]">Updated {new Date(current.data.generatedAt).toLocaleString()}. Campaign attempt period: {new Date(current.data.campaignPeriod.from).toLocaleDateString()} – {new Date(current.data.campaignPeriod.through).toLocaleDateString()}.</p>
         <div className="grid gap-4 md:grid-cols-2" aria-busy={busy}>
@@ -76,9 +76,9 @@ export default function NeedsAttentionPage() {
               {ready ? <p className="text-3xl font-semibold tabular-nums">{section.count}</p> : <p className="font-medium text-[var(--nx-muted)]">{section.status === "error" ? "Could not load" : "Unavailable for this account"}</p>}
               {ready && section.relatedCount !== undefined && <p className="text-sm text-[var(--nx-muted)]">Across {section.relatedCount} campaigns</p>}
               <p role={section.status === "error" ? "alert" : undefined} className="break-words text-sm leading-6 text-[var(--nx-muted)]">{section.note}</p>
-              {section.items.length > 0 && <ul className="space-y-2">{section.items.map((item, index) => <li key={`${item.href}:${index}`}><Link href={item.href} className="block min-h-11 rounded-xl border border-[var(--nx-border)] p-3 hover:bg-[var(--nx-control-selected)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)]"><span className="block break-words text-sm font-medium">{item.label}</span><span className="mt-1 block break-words text-xs text-[var(--nx-muted)]">{item.detail}</span></Link></li>)}</ul>}
+              {section.items.length > 0 && <ul className="space-y-2">{section.items.map((item, index) => <li key={`${item.href}:${index}`}><Link href={item.href} className="block nx-workspace-button min-h-10 rounded-xl px-4"><span className="block break-words text-sm font-medium">{item.label}</span><span className="mt-1 block break-words text-xs text-[var(--nx-muted)]">{item.detail}</span></Link></li>)}</ul>}
               {section.href && ready && <Link href={section.href} className="inline-flex min-h-11 items-center gap-2 rounded-lg text-sm font-medium underline-offset-4 hover:underline">{card.action}<ArrowRight aria-hidden="true" className="size-4 shrink-0" /></Link>}
-              {section.status === "error" && <button type="button" className="nx-workspace-button min-h-11 px-4" onClick={() => setAttempt(value => value + 1)}>Retry {card.title}</button>}
+              {section.status === "error" && <button type="button" className="nx-workspace-button min-h-10 px-4" onClick={() => setAttempt(value => value + 1)}>Retry {card.title}</button>}
             </section>;
           })}
         </div>

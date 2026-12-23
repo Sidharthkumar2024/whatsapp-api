@@ -247,14 +247,14 @@ export default function GoogleAdsPage() {
       <header className="nx-surface mb-6 flex flex-wrap items-start justify-between gap-3 p-5 sm:p-6">
         <div>
           <h1 className="flex items-center gap-3 text-2xl font-semibold tracking-tight text-[var(--nx-text)]">
-            <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-[var(--nx-border)] bg-white"><Image unoptimized src="/integrations/google-ads.png" alt="" width={25} height={25} /></span>
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-[var(--nx-border)] bg-white"><Image unoptimized src="/integrations/google-ads.png" alt="" width={25} height={25} /></span>
             Google Ads
           </h1>
           <p className="mt-1 text-sm text-slate-600">
             Read-only view of your Google Ads campaigns. Connect a customer
             account to see live performance metrics from the Google Ads API. Connection, reporting and manual ad planning do not require an AI provider.
           </p>
-          <Link href="/ads-planner?platform=google" className="nx-workspace-button mt-3 min-h-11 px-4">Plan an ad</Link>
+          <Link href="/ads-planner?platform=google" className="nx-workspace-button mt-3 min-h-10 px-4">Plan an ad</Link>
           <p className="mt-3 max-w-3xl text-sm text-[var(--nx-muted)]">Optional AI text drafts in Ads planner use your own connected text provider with Copywriting enabled. Image variations separately require your tested OpenAI key. This page does not publish ads; manage live budgets and payment in Google Ads.</p>
         </div>
         {conn && (
@@ -262,7 +262,7 @@ export default function GoogleAdsPage() {
             <select
               value={datePreset}
               onChange={(e) => setDatePreset(e.target.value as DatePreset)}
-              className="rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+              className="rounded-xl border border-slate-300 px-3 py-1.5 text-sm"
             >
               {DATE_PRESETS.map((p) => (
                 <option key={p.value} value={p.value}>
@@ -274,7 +274,7 @@ export default function GoogleAdsPage() {
               type="button"
               onClick={() => void loadCampaigns(datePreset)}
               disabled={campaignsBusy}
-              className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+              className="nx-workspace-button min-h-10 rounded-xl px-4"
             >
               {campaignsBusy ? "Refreshing…" : "Refresh"}
             </button>
@@ -290,7 +290,7 @@ export default function GoogleAdsPage() {
       )}
 
       {!connBusy && !connErr && !conn && !showForm && (
-        <section className="mb-6 rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center shadow-sm">
+        <section className="mb-6 rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center shadow-sm">
           <h2 className="nx-action-danger text-lg font-semibold">
             Google Ads account is not connected
           </h2>
@@ -301,7 +301,7 @@ export default function GoogleAdsPage() {
           {canConnect ? <button
             type="button"
             onClick={() => setShowForm(true)}
-            className="mt-4 rounded-md bg-emerald-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700"
+            className="mt-4 nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
           >
             Connect customer account
           </button> : <p className="mt-4 text-sm font-medium text-slate-700">Ask your account admin to connect it.</p>}
@@ -309,7 +309,7 @@ export default function GoogleAdsPage() {
       )}
 
       {showForm && (
-        <section className="mb-6 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
+        <section className="mb-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="mb-3 flex items-start justify-between">
             <h2 className="text-base font-semibold text-slate-900">
               {conn ? "Replace connection" : "Connect Google Ads"}
@@ -331,7 +331,7 @@ export default function GoogleAdsPage() {
             scope. The manual token field below is retained as an operational fallback.
           </p>
           {saveErr && (
-            <div className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+            <div className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
               {saveErr}
             </div>
           )}
@@ -343,7 +343,7 @@ export default function GoogleAdsPage() {
                   required
                   value={customerId}
                   onChange={(e) => setCustomerId(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                   placeholder="123-456-7890"
                 />
               </label>
@@ -352,7 +352,7 @@ export default function GoogleAdsPage() {
                 <input
                   value={loginCustomerId}
                   onChange={(e) => setLoginCustomerId(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
                   placeholder="Optional"
                 />
               </label>
@@ -361,7 +361,7 @@ export default function GoogleAdsPage() {
               type="button"
               onClick={() => void handleOAuthConnect()}
               disabled={saving || oauthReady !== true}
-              className="w-full rounded-md bg-blue-600 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50"
+              className="w-full rounded-xl bg-blue-600 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50"
             >
               {oauthReady === false ? "Google Ads OAuth not configured" : saving ? "Opening Google…" : "Continue with Google"}
             </button>
@@ -373,7 +373,7 @@ export default function GoogleAdsPage() {
                   value={refreshToken}
                   onChange={(e) => setRefreshToken(e.target.value)}
                   rows={3}
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-xs"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs"
                   placeholder="1//0g..."
                 />
               </label>
@@ -383,14 +383,14 @@ export default function GoogleAdsPage() {
                 type="button"
                 onClick={() => setShowForm(false)}
                 disabled={saving}
-                className="rounded-md border border-slate-300 px-4 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+                className="nx-workspace-button min-h-10 rounded-xl px-4"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="rounded-md bg-emerald-600 px-5 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+                className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
               >
                 {saving ? "Verifying…" : "Save & verify"}
               </button>
@@ -401,7 +401,7 @@ export default function GoogleAdsPage() {
 
       {conn && (
         <section className="mb-6 grid gap-3 sm:grid-cols-[1fr_auto]">
-          <div className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div>
                 <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -445,14 +445,14 @@ export default function GoogleAdsPage() {
             <button
               type="button"
               onClick={() => setShowForm(true)}
-              className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+              className="nx-workspace-button min-h-10 rounded-xl px-4"
             >
               Replace
             </button>
             <button
               type="button"
               onClick={() => void handleDisconnect()}
-              className="rounded-md border border-red-200 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50"
+              className="rounded-xl border border-red-200 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50"
             >
               Disconnect
             </button>
@@ -462,9 +462,9 @@ export default function GoogleAdsPage() {
       )}
 
       {conn && (
-        <section className="rounded-lg border border-slate-200 bg-white shadow-sm">
+        <section className="rounded-xl border border-slate-200 bg-white shadow-sm">
           {campaignsErr && (
-            <div className="m-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            <div className="m-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
               {campaignsErr}
             </div>
           )}

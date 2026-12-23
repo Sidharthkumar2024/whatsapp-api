@@ -160,7 +160,7 @@ export function ApiExplorer() {
           </label>
         </div>
         <p className="mb-2 mt-4 text-xs text-[var(--nx-muted)]" role="status">{matches.length} of {operations.length} operations</p>
-        {matches.length > 0 ? <div className="max-h-[28rem] divide-y divide-[var(--nx-border)] overflow-auto rounded-lg border border-[var(--nx-border)]" role="region" aria-label="Public API endpoints" tabIndex={0}>
+        {matches.length > 0 ? <div className="max-h-[28rem] divide-y divide-[var(--nx-border)] overflow-auto rounded-xl border border-[var(--nx-border)]" role="region" aria-label="Public API endpoints" tabIndex={0}>
           {matches.map(({ path, verb, operation }) => <details key={`${verb}-${path}`} className="px-3 py-2">
             <summary className="cursor-pointer rounded-md py-1.5 text-sm text-[var(--nx-text)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]">
               <span className="mx-2 inline-block min-w-12 rounded bg-[var(--nx-surface-raised)] px-1 py-0.5 text-center font-mono text-xs font-semibold">{verb.toUpperCase()}</span>

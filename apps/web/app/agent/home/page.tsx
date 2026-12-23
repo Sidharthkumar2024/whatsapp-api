@@ -108,9 +108,9 @@ function AgentHomeWorkspace({ user, signOut }: { user: NonNullable<ReturnType<ty
           Hi {user.name.split(" ")[0]} — here&apos;s what needs you.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2"><button type="button" disabled={readState === "loading"} onClick={() => setRevision(value => value + 1)} className="nx-workspace-button min-h-11">{readState === "loading" ? "Refreshing…" : "Refresh queue"}</button><Link
+        <div className="flex flex-wrap gap-2"><button type="button" disabled={readState === "loading"} onClick={() => setRevision(value => value + 1)} className="nx-workspace-button min-h-10">{readState === "loading" ? "Refreshing…" : "Refresh queue"}</button><Link
           href="/agent/inbox"
-          className="inline-flex w-fit items-center rounded-xl bg-[#17171f] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#292934]"
+          className="w-fit nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
         >
           Open live inbox →
         </Link></div>
@@ -124,7 +124,7 @@ function AgentHomeWorkspace({ user, signOut }: { user: NonNullable<ReturnType<ty
         <Stat label="Awaiting reply" value={readState === "loaded" ? stats.awaiting : null} tone="amber" />
         <Stat label="SLA breached" value={readState === "loaded" ? stats.breached : null} tone="red" />
       </div>
-      {error && <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-[var(--nx-danger-border)] bg-[var(--nx-danger-surface)] p-4 text-sm text-[var(--nx-danger-text)]"><p>{error}</p><button type="button" onClick={() => setRevision(value => value + 1)} className="nx-workspace-button min-h-11">Retry queue</button></div>}
+      {error && <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-[var(--nx-danger-border)] bg-[var(--nx-danger-surface)] p-4 text-sm text-[var(--nx-danger-text)]"><p>{error}</p><button type="button" onClick={() => setRevision(value => value + 1)} className="nx-workspace-button min-h-10">Retry queue</button></div>}
 
       <div className="overflow-hidden rounded-[18px] border border-[#e4e4eb] bg-white shadow-[0_1px_2px_rgba(18,18,26,.03)]">
         <div className="flex items-center justify-between border-b border-[#ececf1] px-5 py-4">

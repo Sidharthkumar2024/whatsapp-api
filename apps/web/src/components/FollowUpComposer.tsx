@@ -229,14 +229,14 @@ export function FollowUpComposer(props: FollowUpComposerProps) {
           <button
             onClick={onClose}
             disabled={creating}
-            className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            className="nx-workspace-button min-h-10 rounded-xl px-4"
           >
             Cancel
           </button>
           <button
             onClick={() => void create()}
             disabled={creating}
-            className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+            className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4"
           >
             {creating ? "Saving…" : "Create"}
           </button>

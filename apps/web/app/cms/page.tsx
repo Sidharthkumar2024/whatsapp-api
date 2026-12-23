@@ -280,9 +280,9 @@ function CmsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
 
       <CustomerToolAvailabilityEditor canWrite={canWrite} />
       {!canWrite && <p role="status" className="nx-surface mb-4 p-3 text-sm">Your role has read-only access. Changes require Owner or Operations.</p>}
-      {!readReady && err && <button type="button" className="nx-workspace-button mb-4 min-h-11 px-4" onClick={() => void refresh()}>Retry page data</button>}
-      {err && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>}
-      {notice && <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
+      {!readReady && err && <button type="button" className="nx-workspace-button mb-4 min-h-10 px-4" onClick={() => void refresh()}>Retry page data</button>}
+      {err && <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>}
+      {notice && <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
 
       <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <button type="button" disabled={creating} onClick={() => prefillPortalTemplate("privacy")} className="rounded-2xl border border-[#dedcff] bg-[#f6f5ff] p-4 text-left transition hover:border-[#b9b4ef]">
@@ -326,43 +326,43 @@ function CmsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
           </div>
           <label className="mt-3 block text-sm font-medium text-slate-700">
             Type
-            <select disabled={Boolean(editingId)} value={type} onChange={(e) => setType(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm disabled:bg-slate-100">
+            <select disabled={Boolean(editingId)} value={type} onChange={(e) => setType(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-2 py-1.5 text-sm disabled:bg-slate-100">
               {TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
           </label>
           <label className="mt-3 block text-sm font-medium text-slate-700">
             Title
-            <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={240} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={240} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
           </label>
           <div className="mt-3 grid grid-cols-2 gap-3">
             <label className="block text-sm font-medium text-slate-700">
               Slug (optional)
-              <input value={slug} onChange={(e) => setSlug(e.target.value)} placeholder="auto from title" className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
+              <input value={slug} onChange={(e) => setSlug(e.target.value)} placeholder="auto from title" className="mt-1 w-full rounded-xl border border-slate-300 px-2 py-1.5 text-sm" />
             </label>
             <label className="block text-sm font-medium text-slate-700">
               Locale
-              <input value={locale} onChange={(e) => setLocale(e.target.value)} maxLength={10} className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
+              <input value={locale} onChange={(e) => setLocale(e.target.value)} maxLength={10} className="mt-1 w-full rounded-xl border border-slate-300 px-2 py-1.5 text-sm" />
             </label>
           </div>
           <label className="mt-3 block text-sm font-medium text-slate-700">
             Excerpt
-            <input value={excerpt} onChange={(e) => setExcerpt(e.target.value)} maxLength={1000} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            <input value={excerpt} onChange={(e) => setExcerpt(e.target.value)} maxLength={1000} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
           </label>
           <label className="mt-3 block text-sm font-medium text-slate-700">
             Body
-            <textarea value={bodyText} onChange={(e) => setBodyText(e.target.value)} rows={9} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            <textarea value={bodyText} onChange={(e) => setBodyText(e.target.value)} rows={9} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
           </label>
           <label className="mt-3 block text-sm font-medium text-slate-700">
             SEO title
-            <input value={metaTitle} onChange={(e) => setMetaTitle(e.target.value)} maxLength={240} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            <input value={metaTitle} onChange={(e) => setMetaTitle(e.target.value)} maxLength={240} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
           </label>
           <label className="mt-3 block text-sm font-medium text-slate-700">
             SEO description
-            <textarea value={metaDescription} onChange={(e) => setMetaDescription(e.target.value)} maxLength={400} rows={2} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            <textarea value={metaDescription} onChange={(e) => setMetaDescription(e.target.value)} maxLength={400} rows={2} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
           </label>
           <label className="mt-3 block text-sm font-medium text-slate-700">
             Sort order
-            <input type="number" value={sortOrder} onChange={(e) => setSortOrder(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            <input type="number" value={sortOrder} onChange={(e) => setSortOrder(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
           </label>
           <button type="submit" className="nx-button nx-button-primary mt-4 w-full justify-center">{editingId ? "Save changes" : "Create draft"}</button>
         </fieldset></form>
@@ -370,7 +370,7 @@ function CmsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
         <div>
           <div className="mb-3 flex items-center gap-2">
             <label className="text-sm font-medium text-slate-700">Filter type</label>
-            <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+            <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className="rounded-xl border border-slate-300 px-2 py-1.5 text-sm">
               <option value="">All</option>
               {TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
@@ -378,7 +378,7 @@ function CmsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
           <div className="space-y-3">
             {items.length === 0 && <p className="text-sm text-slate-500">No content yet.</p>}
             {items.map((c) => (
-              <div key={c.id} className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
+              <div key={c.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                 <div className="flex items-center justify-between">
                   <div>
                     <span className="text-sm font-medium text-slate-800">{c.title}</span>
@@ -391,15 +391,15 @@ function CmsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
                 </div>
                 {c.excerpt && <p className="mt-1 text-sm text-slate-500">{c.excerpt}</p>}
                 <div className="mt-3 flex gap-2">
-                  <button onClick={() => edit(c)} disabled={!canMutate || creating} className="rounded-md border border-[#dedcff] bg-[#f6f5ff] px-3 py-1.5 text-sm font-semibold text-[#5147c3] hover:bg-[#eeedff]">Edit</button>
+                  <button onClick={() => edit(c)} disabled={!canMutate || creating} className="nx-workspace-button min-h-10 rounded-xl px-4">Edit</button>
                   {c.status !== "PUBLISHED" && (
-                    <button onClick={() => void setStatus(c.id, "PUBLISHED")} disabled={!canMutate} className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700">Publish</button>
+                    <button onClick={() => void setStatus(c.id, "PUBLISHED")} disabled={!canMutate} className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">Publish</button>
                   )}
                   {c.status === "PUBLISHED" && (
-                    <button onClick={() => void setStatus(c.id, "DRAFT")} disabled={!canMutate} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">Unpublish</button>
+                    <button onClick={() => void setStatus(c.id, "DRAFT")} disabled={!canMutate} className="nx-workspace-button min-h-10 rounded-xl px-4">Unpublish</button>
                   )}
                   {c.status !== "ARCHIVED" && (
-                    <button onClick={() => void setStatus(c.id, "ARCHIVED")} disabled={!canMutate} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">Archive</button>
+                    <button onClick={() => void setStatus(c.id, "ARCHIVED")} disabled={!canMutate} className="nx-workspace-button min-h-10 rounded-xl px-4">Archive</button>
                   )}
                 </div>
               </div>

@@ -103,13 +103,13 @@ export function AiAgentChannelBindings({ agentId, agentName, status }: {
         <h2 className="text-base font-semibold">Reply channels</h2>
         <p className="mt-1 break-words text-sm text-[var(--nx-muted)]">Choose where {agentName} answers incoming messages. New connections stay off until you select and save them.</p>
       </div>
-      <button type="button" aria-label="Reload channel connections" disabled={saving || state === "loading"} onClick={() => void load()} className="nx-workspace-button min-h-11 gap-2 px-3"><RefreshCw size={16} aria-hidden="true" />Refresh</button>
+      <button type="button" aria-label="Reload channel connections" disabled={saving || state === "loading"} onClick={() => void load()} className="nx-workspace-button min-h-10 gap-2 px-3"><RefreshCw size={16} aria-hidden="true" />Refresh</button>
     </div>
     <p className="mt-2 text-xs text-[var(--nx-muted)]">Instagram, Messenger and Website chat support AI answers from your knowledge base and handoff to your team. Assign visual chatbot channels separately in Automation.</p>
     {rows.some(row => row.channel === "TELEGRAM") && <p className="mt-2 text-xs text-[var(--nx-muted)]">Telegram supports plain-text AI answers in observed private bot chats, with the same human handoff controls. Media, groups and channels are unavailable. Selecting a bot here does not send a message.</p>}
-    {status !== "ACTIVE" && <p className="mt-3 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-sm">This bot is {status.toLowerCase()}. Publish it before enabling reply channels. You can remove existing assignments.</p>}
-    {error && <p role="alert" className="nx-status-danger mt-3 rounded-lg border p-3 text-sm">{error}</p>}
-    {notice && <p role="status" className="mt-3 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-live-soft)] p-3 text-sm text-[var(--nx-text)]">{notice}</p>}
+    {status !== "ACTIVE" && <p className="mt-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-sm">This bot is {status.toLowerCase()}. Publish it before enabling reply channels. You can remove existing assignments.</p>}
+    {error && <p role="alert" className="nx-status-danger mt-3 rounded-xl border p-3 text-sm">{error}</p>}
+    {notice && <p role="status" className="mt-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-live-soft)] p-3 text-sm text-[var(--nx-text)]">{notice}</p>}
     {state === "loading" && <p role="status" className="mt-4 text-sm text-[var(--nx-muted)]">Loading reply channels…</p>}
     {state === "ready" && <>
       <fieldset disabled={saving} className="mt-4 min-w-0 space-y-2">
@@ -118,7 +118,7 @@ export function AiAgentChannelBindings({ agentId, agentName, status }: {
           const key = keyFor(row), checked = selected.includes(key);
           const ownedElsewhere = Boolean(row.boundAgentId && row.boundAgentId !== agentId);
           const unavailable = !row.available || ownedElsewhere || status !== "ACTIVE";
-          return <label key={key} className="flex min-w-0 items-start gap-3 rounded-lg border border-[var(--nx-border)] p-3">
+          return <label key={key} className="flex min-w-0 items-start gap-3 rounded-xl border border-[var(--nx-border)] p-3">
             <input type="checkbox" className="mt-1 size-4 shrink-0 accent-emerald-700" aria-label={`${LABELS[row.channel]} — ${row.label}`} checked={checked} disabled={unavailable && !checked} onChange={event => {
               setSelected(current => event.target.checked ? [...current, key] : current.filter(value => value !== key));
               setError(null); setNotice(null);
@@ -131,8 +131,8 @@ export function AiAgentChannelBindings({ agentId, agentName, status }: {
         {rows.length === 0 && <p className="text-sm text-[var(--nx-muted)]">No supported connections are available yet.</p>}
       </fieldset>
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button type="button" className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4" disabled={saving || !dirty} onClick={() => void save()}>{saving ? "Saving…" : "Save reply channels"}</button>
-        <Link className="nx-workspace-button min-h-11 px-3" href="/channels">Connected channels</Link>
+        <button type="button" className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4" disabled={saving || !dirty} onClick={() => void save()}>{saving ? "Saving…" : "Save reply channels"}</button>
+        <Link className="nx-workspace-button min-h-10 px-3" href="/channels">Connected channels</Link>
         {dirty && <span className="text-xs text-[var(--nx-muted)]">Unsaved changes</span>}
       </div>
     </>}

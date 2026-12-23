@@ -565,7 +565,7 @@ export default function AiAgentsPage() {
         <button
           type="button"
           onClick={() => openEditor(null)}
-          className="nx-workspace-button nx-workspace-button-primary min-h-12 px-5"
+          className="nx-workspace-button nx-workspace-button-primary min-h-10 px-5"
           aria-haspopup="dialog"
           disabled={busy}
         >
@@ -600,12 +600,12 @@ export default function AiAgentsPage() {
           </label>
         </div>
         {autoReply && knownDefault === null && (
-          <p className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
             Set an active bot as the default to start answering messages.
           </p>
         )}
         {inactiveDefault && (
-          <p className="mt-3 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3 py-2 text-xs text-[var(--nx-muted)]">
+          <p className="mt-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3 py-2 text-xs text-[var(--nx-muted)]">
             Your default bot, {inactiveDefault.name}, is {inactiveDefault.status.toLowerCase()}. Publish it or choose another active bot.
           </p>
         )}
@@ -632,11 +632,11 @@ export default function AiAgentsPage() {
             void refreshAgents(selectedId, statusFilter, query);
           }}>
             <div className="min-w-0 flex-1 sm:min-w-48"><label htmlFor="bot-list-search" className="text-sm font-medium">Search bots</label>
-              <input id="bot-list-search" type="search" maxLength={200} value={searchInput} onChange={event => setSearchInput(event.target.value)} disabled={busy} placeholder="Name or description" className="nx-workspace-field mt-1 min-h-11 w-full" />
+              <input id="bot-list-search" type="search" maxLength={200} value={searchInput} onChange={event => setSearchInput(event.target.value)} disabled={busy} placeholder="Name or description" className="nx-workspace-field mt-1 min-h-10 w-full" />
             </div>
-            <button type="submit" disabled={busy} className="nx-workspace-button min-h-11 gap-2"><Search size={16} aria-hidden="true" />Search</button>
+            <button type="submit" disabled={busy} className="nx-workspace-button min-h-10 gap-2"><Search size={16} aria-hidden="true" />Search</button>
             <div><label htmlFor="bot-list-status" className="text-sm font-medium">Status</label>
-            <select id="bot-list-status" className="nx-workspace-field nx-workspace-select mt-1 min-h-11 min-w-[10rem]"
+            <select id="bot-list-status" className="nx-workspace-field nx-workspace-select mt-1 min-h-10 min-w-[10rem]"
               value={statusFilter} disabled={busy}
               onChange={event => {
                 const status = event.target.value as typeof statusFilter;
@@ -648,11 +648,11 @@ export default function AiAgentsPage() {
               </option>)}
             </select>
             </div>
-            <button type="button" disabled={busy || listState === "loading"} onClick={() => void refreshAgents()} className="nx-workspace-button min-h-11 gap-2"><RefreshCw size={16} aria-hidden="true" className={listState === "loading" ? "animate-spin" : ""} />Refresh bots</button>
-            {search && <button type="button" disabled={busy} className="nx-workspace-button min-h-11" onClick={() => { setSearch(""); setSearchInput(""); void refreshAgents(selectedId, statusFilter, ""); }}>Clear search</button>}
+            <button type="button" disabled={busy || listState === "loading"} onClick={() => void refreshAgents()} className="nx-workspace-button min-h-10 gap-2"><RefreshCw size={16} aria-hidden="true" className={listState === "loading" ? "animate-spin" : ""} />Refresh bots</button>
+            {search && <button type="button" disabled={busy} className="nx-workspace-button min-h-10" onClick={() => { setSearch(""); setSearchInput(""); void refreshAgents(selectedId, statusFilter, ""); }}>Clear search</button>}
           </form>
           {listState === "loading" && <p role="status" className="mt-3 text-sm text-[var(--nx-muted)]">Loading bots…</p>}
-          {listState === "error" && <div role="alert" className="nx-status-danger mt-3 rounded-lg border p-3 text-sm"><p>{listError}</p>{agents.length > 0 && <p className="mt-1">The previous list is still shown.</p>}<button type="button" disabled={busy} onClick={() => void refreshAgents()} className="nx-workspace-button mt-2 min-h-10">Retry loading bots</button></div>}
+          {listState === "error" && <div role="alert" className="nx-status-danger mt-3 rounded-xl border p-3 text-sm"><p>{listError}</p>{agents.length > 0 && <p className="mt-1">The previous list is still shown.</p>}<button type="button" disabled={busy} onClick={() => void refreshAgents()} className="nx-workspace-button mt-2 min-h-10">Retry loading bots</button></div>}
           {listState === "ready" && <p className="mt-3 text-xs text-[var(--nx-muted)]">{agents.length < listTotal ? `Showing ${agents.length} of ${listTotal} matching bots. Refine the search to find a bot.` : `${listTotal} ${listTotal === 1 ? "bot" : "bots"}${search || statusFilter !== "ALL" ? " match these filters" : ""}.`}</p>}
           <ul aria-busy={listState === "loading"} className="mt-3 flex max-h-52 flex-wrap gap-2 overflow-y-auto">
             {agents.length === 0 && listState === "ready" && (
@@ -667,7 +667,7 @@ export default function AiAgentsPage() {
                   onClick={() => setSelectedId(a.id)}
                   disabled={busy || listState === "loading"}
                   aria-pressed={selectedId === a.id}
-                  className={`nx-workspace-button min-h-11 max-w-full gap-2 rounded-full px-3 ${selectedId === a.id ? "nx-workspace-button-primary" : ""}`}
+                  className={`nx-workspace-button min-h-10 max-w-full gap-2 rounded-full px-3 ${selectedId === a.id ? "nx-workspace-button-primary" : ""}`}
                 >
                   <Bot size={16} aria-hidden="true" className="shrink-0" />
                   <span className="min-w-0 truncate">{a.name}</span>
@@ -699,7 +699,7 @@ export default function AiAgentsPage() {
           className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-6xl overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] backdrop:bg-slate-950/55">
           <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] px-4 py-3 sm:px-6">
             <h2 id="bot-setup-heading" className="text-lg font-semibold">{editorAgent ? "Edit AI bot" : "New AI bot"}</h2>
-            <button type="button" className="nx-workspace-button min-h-11 min-w-11" aria-label="Close" disabled={busy} onClick={() => botDialog.current?.close()}><X size={18} aria-hidden="true" /></button>
+            <button type="button" className="nx-workspace-button min-h-10 min-w-11" aria-label="Close" disabled={busy} onClick={() => botDialog.current?.close()}><X size={18} aria-hidden="true" /></button>
           </div>
           <form onSubmit={save}>
             <div className="min-w-0 px-4 sm:px-6">
@@ -735,7 +735,7 @@ export default function AiAgentsPage() {
             <p className="text-xs text-[var(--nx-muted)]">Current status: <span className="font-semibold">{editorAgent ? AGENT_STATUS_LABELS[editorAgent.status] : "Draft"}</span>. Saving does not enable reply channels.</p>
             </AgentEditorSection>
             <AgentEditorSection id="ai-bot-persona" title="Persona & instructions" description="Set the bot's tone, boundaries and response guidance. Prompt starters replace only these instructions after your confirmation.">
-            <div role="group" aria-label="Persona prompt starters" className="flex flex-wrap gap-2">{PERSONA_STARTERS.map(starter => <button key={starter.name} type="button" disabled={busy} className="nx-workspace-button min-h-11 px-3 text-sm" onClick={() => applyPersonaStarter(starter.prompt)}>Use {starter.name} prompt</button>)}</div>
+            <div role="group" aria-label="Persona prompt starters" className="flex flex-wrap gap-2">{PERSONA_STARTERS.map(starter => <button key={starter.name} type="button" disabled={busy} className="nx-workspace-button min-h-10 px-3 text-sm" onClick={() => applyPersonaStarter(starter.prompt)}>Use {starter.name} prompt</button>)}</div>
             <label className="block min-w-0 text-sm font-medium text-[var(--nx-text)]">
               Persona (system prompt)
               <textarea
@@ -1055,7 +1055,7 @@ export default function AiAgentsPage() {
                       type="button"
                       onClick={() => void lifecycle("publish")}
                       disabled={busy}
-                      className="nx-workspace-button nx-action-positive min-h-11"
+                      className="nx-workspace-button nx-action-positive min-h-10"
                     >
                       Publish
                     </button>
@@ -1065,7 +1065,7 @@ export default function AiAgentsPage() {
                       type="button"
                       onClick={() => void lifecycle("disable")}
                       disabled={busy}
-                      className="nx-workspace-button min-h-11"
+                      className="nx-workspace-button min-h-10"
                     >
                       Disable
                     </button>
@@ -1075,7 +1075,7 @@ export default function AiAgentsPage() {
                       type="button"
                       onClick={() => void lifecycle("archive")}
                       disabled={busy}
-                      className="nx-workspace-button min-h-11"
+                      className="nx-workspace-button min-h-10"
                     >
                       Archive
                     </button>
@@ -1089,7 +1089,7 @@ export default function AiAgentsPage() {
                         )
                       }
                       disabled={busy}
-                      className={`nx-workspace-button min-h-11 ${editorAgent.isDefault ? "" : "nx-action-positive"}`}
+                      className={`nx-workspace-button min-h-10 ${editorAgent.isDefault ? "" : "nx-action-positive"}`}
                     >
                       {editorAgent.isDefault ? "Clear default" : "Set as default"}
                     </button>
@@ -1100,8 +1100,8 @@ export default function AiAgentsPage() {
             </div>
             <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--nx-border)] bg-[var(--nx-surface)] px-4 py-3 sm:px-6">
               {err && <p role="alert" className="mr-auto text-sm text-red-600 dark:text-red-300">{err}</p>}
-              <button type="button" className="nx-workspace-button min-h-11 px-4" disabled={busy} onClick={() => botDialog.current?.close()}>Cancel</button>
-              <button type="submit" disabled={busy} className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4">
+              <button type="button" className="nx-workspace-button min-h-10 px-4" disabled={busy} onClick={() => botDialog.current?.close()}>Cancel</button>
+              <button type="submit" disabled={busy} className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4">
                 {editorAgent ? "Save changes" : "Create draft"}
               </button>
             </div>
@@ -1112,7 +1112,7 @@ export default function AiAgentsPage() {
             className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] backdrop:bg-slate-950/55">
               <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] px-4 py-3 sm:px-6">
                 <h2 id="playground-heading" className="flex min-w-0 items-center gap-2 text-lg font-semibold"><FlaskConical size={18} aria-hidden="true" className="shrink-0" /><span className="break-words">Test {selected?.name ?? "bot"}</span></h2>
-                <button type="button" className="nx-workspace-button min-h-11 min-w-11" aria-label="Close" disabled={busy} onClick={() => playgroundDialog.current?.close()}><X size={18} aria-hidden="true" /></button>
+                <button type="button" className="nx-workspace-button min-h-10 min-w-11" aria-label="Close" disabled={busy} onClick={() => playgroundDialog.current?.close()}><X size={18} aria-hidden="true" /></button>
               </div>
               <div className="p-4 sm:p-6">
               <p className="text-sm text-[var(--nx-muted)]">Ask the saved bot a question as a customer. This test uses your AI provider.</p>
@@ -1128,7 +1128,7 @@ export default function AiAgentsPage() {
                 <button
                   type="submit"
                   disabled={busy || !selected || selected.status === "ARCHIVED" || !testInput.trim()}
-                  className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4"
+                  className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4"
                 >
                   Run
                 </button>
@@ -1195,7 +1195,7 @@ export default function AiAgentsPage() {
                 </div>
               )}
               {playgroundHistory.length > 0 && (
-                <button type="button" className="nx-workspace-button mt-3 min-h-11" disabled={busy} onClick={() => {
+                <button type="button" className="nx-workspace-button mt-3 min-h-10" disabled={busy} onClick={() => {
                   setPlaygroundHistory([]);
                   setTestInput("");
                   setTestResult(null);

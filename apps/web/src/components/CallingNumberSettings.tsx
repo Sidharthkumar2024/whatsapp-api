@@ -5,7 +5,7 @@ import { X,Plus,Trash2 } from "lucide-react";
 export type CallingSettingsRequest=<T>(method:"get"|"post"|"put",path:string,body?:unknown)=>Promise<T>;
 const base="/api/v1/whatsapp-calls/numbers";
 const primary="nx-button min-h-12 border-[#126641] bg-[#126641] text-white hover:bg-[#0b5133]";
-const secondary="nx-button nx-workspace-button min-h-12";
+const secondary="nx-button nx-workspace-button min-h-10";
 export function CallingNumberSettings({numberId,label,request,onClose,onSaved}:{numberId:string;label:string;request:CallingSettingsRequest;onClose:()=>void;onSaved:()=>void}){
  const dialog=useRef<HTMLDialogElement>(null),alive=useRef(true),loadGeneration=useRef(0);
  const [view,setView]=useState<CallingPolicyView|null>(null),[draft,setDraft]=useState<CallingPolicyConfig|null>(null);

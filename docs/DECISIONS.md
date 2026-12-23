@@ -3046,3 +3046,58 @@ Every sender calls `assertCanAffordMessage` before each message, so an empty
 wallet still stops new sends and the debt is limited to messages in flight.
 Reservations, AI and workflow charges keep the balance limit. A wallet suspended
 between send and charge still refuses the entry, which is logged.
+
+## ADR-110 — Chatbot keywords match whole words; fallback, handover and publish are explicit
+
+A keyword now matches a whole word in any script, so "hi" no longer fires on
+"this". A chatbot matched by AI intent is tried after keywords and before
+message-received bots. When nothing matches, one configured fallback message may
+go out, at most every four hours, never to an opted-out contact and never within
+24 hours of a teammate's reply. Publishing a chatbot activates it, unpublishing
+deactivates it, and an agent-transfer step pauses the bot in that chat for 24
+hours. When two bots match, the older one runs.
+
+## ADR-111 — A chatbot can hold until a payment link is paid; AI has a daily limit
+
+`PAYMENT_LINK` sends a Razorpay link from the business's own account through
+`requestPaymentInConversation` and leaves the run WAITING on itself. When
+`syncPaymentLink` moves the order to PAID or CANCELLED it makes that run due in
+the same transaction; the step's deadline (at most seven days) does otherwise.
+The step then reads the order from the database, asking Razorpay once more if it
+is still open, and follows Paid or Not paid. A chat message never counts as proof
+of payment. The older `PAYMENT` step (WhatsApp order details) is unchanged.
+
+`Tenant.aiDailyCapCents` sits beside the monthly limit, counts from midnight UTC
+and is enforced in `assertAiSpendAllowed`, with one alert a day.
+
+## ADR-112 — AI apps connect by OAuth and see no chats or full phone numbers
+
+Claude, ChatGPT and other MCP clients use `POST /mcp` (stateless JSON-RPC).
+Sign-in is OAuth 2.1: public clients register themselves, PKCE S256 is required,
+and a business admin approves each connection at `/ai-apps/connect`, which shows
+the address the app returns to. Codes last 5 minutes and work once; access tokens
+last an hour; refresh tokens rotate, and reusing an old one ends the connection.
+Only hashes are stored. Every call rechecks that the connection is live, the
+approver is still an active business admin and the account is active.
+
+Tools take the tenant from the connection only. They return counts, campaign
+results, chatbots, templates and contact names with the last four phone digits.
+Sending is a separate permission, off by default. It takes two calls: prepare
+returns the exact text, send uses that prepared message once within 15 minutes,
+through the normal template pipeline (opt-out, compliance, throttle, wallet). An
+account's AI apps share 25 sends a day. The server cannot prove a person said
+yes; the split and the tool annotations let the AI app ask.
+
+At deploy, the reverse proxy must pass `/mcp`, `/oauth/ai-apps/*` and
+`/.well-known/oauth-*` to the API, and the platform API and web URLs must be the
+public https ones. WhatsApp Business app coexistence is still not built.
+## ADR-113 — An API key can be read-only, and buttons share one height
+
+`ApiKey.readOnly` (default false, so existing keys are unchanged) refuses every
+method except GET, HEAD and OPTIONS in `authenticateApiKey`, the one place all
+API-key requests pass through. It is chosen at creation and audited; to widen a
+key, create a new one.
+
+`nx-workspace-button` is 40px on a computer and 44px on phones. Compact row
+buttons use `min-h-8`. Do not set other heights per page.
+

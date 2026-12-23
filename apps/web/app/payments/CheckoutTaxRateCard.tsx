@@ -81,7 +81,7 @@ export function CheckoutTaxRateCard() {
                   className="nx-workspace-field min-h-11 w-32 rounded-lg border border-slate-300 px-3"
                 />
               </label>
-              <button type="submit" disabled={saving || (tax.source === "saved" && value.trim() === savedRate)} className="nx-workspace-button nx-workspace-button-primary min-h-11 px-4">
+              <button type="submit" disabled={saving || (tax.source === "saved" && value.trim() === savedRate)} className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4">
                 {saving ? "Saving…" : "Save checkout tax"}
               </button>
             </form>
@@ -90,7 +90,7 @@ export function CheckoutTaxRateCard() {
       ) : !error ? <p className="mt-3 text-sm text-slate-600">Loading checkout tax…</p> : null}
       {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
       {error && !tax && (
-        <button type="button" className="nx-workspace-button mt-3 min-h-11 px-4" onClick={() => { setError(null); setRetry(attempt => attempt + 1); }}>
+        <button type="button" className="nx-workspace-button mt-3 min-h-10 px-4" onClick={() => { setError(null); setRetry(attempt => attempt + 1); }}>
           Retry checkout tax
         </button>
       )}

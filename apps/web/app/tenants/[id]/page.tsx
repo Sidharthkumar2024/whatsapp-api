@@ -429,9 +429,9 @@ function TenantDetailWorkspace({ id, user, signOut }: { id?: string; user: AuthU
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {canAssignPlan && tenant && tenant.status !== "DELETED" && <Link href={`/billing?tenant=${encodeURIComponent(tenant.id)}#assign-plan`} className="nx-workspace-button inline-flex min-h-11 items-center gap-2 px-3"><CreditCard aria-hidden="true" className="h-4 w-4" /> Assign/change plan</Link>}
+          {canAssignPlan && tenant && tenant.status !== "DELETED" && <Link href={`/billing?tenant=${encodeURIComponent(tenant.id)}#assign-plan`} className="nx-workspace-button inline-flex min-h-10 items-center gap-2 px-3"><CreditCard aria-hidden="true" className="h-4 w-4" /> Assign/change plan</Link>}
           {tenant && ["BUSINESS", "DIRECT"].includes(tenant.type) && tenant.status !== "DELETED" && (
-            <button type="button" onClick={() => setShowWhatsAppConnection(true)} className="nx-workspace-button inline-flex min-h-11 items-center gap-2 px-3">
+            <button type="button" onClick={() => setShowWhatsAppConnection(true)} className="nx-workspace-button inline-flex min-h-10 items-center gap-2 px-3">
               <MessageCircle aria-hidden="true" className="h-4 w-4" /> WhatsApp connection
             </button>
           )}
@@ -490,19 +490,19 @@ function TenantDetailWorkspace({ id, user, signOut }: { id?: string; user: AuthU
       )}
 
       {info && (
-        <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
           {info}
         </div>
       )}
       {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
           {err}
         </div>
       )}
 
       {!canEditTenant && <p role="status" className="nx-surface mb-4 p-3 text-sm">Customer account details are read-only for your platform role. Available support and finance actions retain their own permissions.</p>}
       <form onSubmit={save} className="space-y-6"><fieldset disabled={!canEditTenant || busy} className="space-y-6">
-        <section className="rounded-lg border border-slate-200 bg-white p-5">
+        <section className="rounded-xl border border-slate-200 bg-white p-5">
           <h2 className="mb-4 text-sm font-medium uppercase tracking-wide text-slate-500">
             Identity
           </h2>
@@ -542,7 +542,7 @@ function TenantDetailWorkspace({ id, user, signOut }: { id?: string; user: AuthU
           </div>
         </section>
 
-        <section className="rounded-lg border border-slate-200 bg-white p-5">
+        <section className="rounded-xl border border-slate-200 bg-white p-5">
           <h2 className="mb-1 text-sm font-medium uppercase tracking-wide text-slate-500">
             White-label branding
           </h2>
@@ -608,7 +608,7 @@ function TenantDetailWorkspace({ id, user, signOut }: { id?: string; user: AuthU
           </div>
         </section>
 
-        <section className="rounded-lg border border-slate-200 bg-white p-5">
+        <section className="rounded-xl border border-slate-200 bg-white p-5">
           <h2 className="mb-4 text-sm font-medium uppercase tracking-wide text-slate-500">
             Limits
           </h2>
@@ -673,7 +673,7 @@ function TenantDetailWorkspace({ id, user, signOut }: { id?: string; user: AuthU
         </section>
 
         {tenant?.type === "WHITE_LABEL" && (
-          <section className="rounded-lg border border-slate-200 bg-white p-5">
+          <section className="rounded-xl border border-slate-200 bg-white p-5">
             <h2 className="mb-1 text-sm font-medium uppercase tracking-wide text-slate-500">
               Partner commercial model
             </h2>
@@ -703,7 +703,7 @@ function TenantDetailWorkspace({ id, user, signOut }: { id?: string; user: AuthU
                   <option value="HYBRID">Hybrid</option>
                 </select>
               </Field>
-              <label className="flex h-full cursor-pointer items-start justify-between gap-4 rounded-md border border-slate-200 bg-slate-50 p-4 text-sm hover:bg-slate-100">
+              <label className="flex h-full cursor-pointer items-start justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm hover:bg-slate-100">
                 <div>
                   <div className="font-medium text-slate-900">
                     Enable partner margin
@@ -730,7 +730,7 @@ function TenantDetailWorkspace({ id, user, signOut }: { id?: string; user: AuthU
         )}
 
         {featureRegistry.length > 0 && (
-          <section className="rounded-lg border border-slate-200 bg-white p-5">
+          <section className="rounded-xl border border-slate-200 bg-white p-5">
             <h2 className="mb-1 text-sm font-medium uppercase tracking-wide text-slate-500">
               Feature flags
             </h2>

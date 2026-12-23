@@ -4,6 +4,7 @@ import { isPartnerBasicPlanTenant } from "../features.service";
 import { findFlowForInbound, startFlowRun } from "./engine";
 import { maybeRunDefaultAgentReply } from "../aiAgentInbound.service";
 import { getBusinessHours, isWithinBusinessHours } from "../businessHours.service";
+import { findBotByIntent, maybeSendChatbotFallback } from "../chatbotFallback.service";
 import { isConversationChatbotPaused } from "../chatbotPause.service";
 import { groupedInboundTriggers, loadConditionFields, matchesConditionGroups, storedTriggerOptions } from "./conditionGroups";
 
@@ -136,9 +137,11 @@ export function dispatchLeadStageChange(lead: {
  *   1. Keyword flow match → start run.
  *   2. Otherwise, an ad referral can start an `ad_referral` flow.
  *   3. Otherwise, try first message, then outside business hours.
- *   4. Otherwise, try `message_received`, then `unmatched_message`.
- *   5. Otherwise, if `Tenant.aiAgentAutoReply` and a default AI agent
+ *   4. Otherwise, a keyword flow with AI intent on whose topic fits.
+ *   5. Otherwise, try `message_received`, then `unmatched_message`.
+ *   6. Otherwise, if `Tenant.aiAgentAutoReply` and a default AI agent
  *      is configured → run the agent and send its reply.
+ *   7. Otherwise, the away message, then a chatbot's fallback message.
  *
  * The T-052 AI fallback fires only when the preceding steps
  * matched nothing, so an operator who's set up an explicit flow keeps
@@ -204,6 +207,15 @@ export async function dispatchInboundMessageFlows(args: {
       });
       if (started > 0) return;
     }
+    // The keywords missed: a bot with "AI intent" on may still fit the question.
+    const intentFlowId = await findBotByIntent({ tenantId: args.tenantId, text: args.label || args.text });
+    if (intentFlowId) {
+      await startFlowRun({
+        tenantId: args.tenantId, flowId: intentFlowId, contactId: args.contactId,
+        conversationId: args.conversationId, triggerText: args.text, initialVars: { matchedBy: "ai_intent" },
+      });
+      return;
+    }
     for (const trigger of ["message_received", "unmatched_message"] as const) {
       const started = await dispatchFlowTriggers({ ...event, trigger });
       if (started > 0) return;
@@ -218,7 +230,12 @@ export async function dispatchInboundMessageFlows(args: {
     });
     if (!ai.fired) {
       // Nothing answered: outside business hours the built-in away message may.
-      await maybeSendAway({ tenantId: args.tenantId, contactId: args.contactId, conversationId: args.conversationId, now: args.inboundAt });
+      const chat = { tenantId: args.tenantId, contactId: args.contactId, conversationId: args.conversationId };
+      const away = await maybeSendAway({ ...chat, now: args.inboundAt });
+      // With no AI agent in charge of the chat, the chatbot's fallback message may answer.
+      if (!away && (ai.reason === "skipped_autoreply_off" || ai.reason === "skipped_no_default_agent")) {
+        await maybeSendChatbotFallback(chat);
+      }
       // Log the skip reason at debug level; this is the most common
       // codepath for tenants who haven't opted into auto-reply, so we
       // don't want to spam at info.
