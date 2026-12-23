@@ -54,7 +54,7 @@ test("Instagram account entry separates publishing and scheduling from DM creden
   await expect(page.getByLabel("Instagram username")).toBeVisible(); expect(state.writes).toEqual([]);
   if (process.env.CONNECTION_SCREENSHOTS) await page.locator("main").screenshot({ path: `${process.env.CONNECTION_SCREENSHOTS}/instagram-account-entry.png` });
   await page.getByRole("link", { name: "Connect Instagram for publishing", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Accounts", exact: true })).toBeVisible(); expect(state.writes).toEqual([]);
+  await expect(page.getByRole("heading", { name: "Accounts", exact: true })).toBeInViewport(); expect(state.writes).toEqual([]);
 });
 
 async function start(page: Page) {

@@ -52,7 +52,7 @@ test("saved channel connections use public configuration fields and canonical re
   await expect(table.getByText("public-instagram-id", { exact: true })).toBeVisible();
   await expect(table.getByText("public-page-id", { exact: true })).toBeVisible();
   await expect(table.getByText("Settings saved", { exact: true })).toHaveCount(3);
-  for (const [name, href] of [["Review WhatsApp", "/whatsapp-settings"], ["Review Instagram DMs", "/instagram?view=account"], ["Review Facebook Messenger", "/social"]]) {
+  for (const [name, href] of [["Review WhatsApp", "/whatsapp-settings"], ["Review Instagram DMs", "/instagram?view=account"], ["Review Facebook Messenger", "/social#social-accounts-heading"]]) {
     await expect(table.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
   }
   await expect(page.getByRole("heading", { name: "Available gateways", exact: true })).toBeVisible();

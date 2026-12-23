@@ -1,9 +1,10 @@
 /* Discovery links only; preserve direct/history routes and independent YouTube/LinkedIn query links.
+   Messenger is connected on the Social page, so its setup links always stay visible.
    Covers content shortcuts without modifying each existing workspace's business logic. */
 [data-customer-tool-ads-planner="hidden"] a:is([href="/ads-planner"], [href^="/ads-planner?"], [href^="/ads-planner#"]),
 [data-customer-tool-google-ads="hidden"] a:is([href="/google-ads"], [href^="/google-ads?"], [href^="/google-ads#"]),
 [data-customer-tool-review-requests="hidden"] a:is([href="/review-requests"], [href^="/review-requests?"], [href^="/review-requests#"]),
-[data-customer-tool-social="hidden"] a:is([href="/social"], [href^="/social#"]),
+[data-customer-tool-social="hidden"] a:is([href="/social"], [href^="/social#"]):not([data-messenger-setup]),
 [data-customer-tool-social="hidden"] section[aria-labelledby="social-tool-heading"] {
   display: none;
 }

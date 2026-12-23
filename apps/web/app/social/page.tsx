@@ -277,6 +277,10 @@ function SocialWorkspace({ features, tenantId }: { features: Record<string, bool
   useEffect(() => {
     if (!data || publishingDeepLinkHandled.current) return;
     publishingDeepLinkHandled.current = true;
+    // These sections render after the data loads, too late for the browser's own jump.
+    if (["#social-accounts-heading", "#social-posts-heading"].includes(window.location.hash)) {
+      requestAnimationFrame(() => document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ behavior: "instant", block: "start" }));
+    }
     const params = new URLSearchParams(window.location.search);
     if (params.get("platform") !== "YOUTUBE" || dirty || editing || caption || title || selectedIds.length) return;
     const requested = params.get("account");
@@ -731,7 +735,7 @@ function SocialWorkspace({ features, tenantId }: { features: Record<string, bool
         </section>
         <section aria-labelledby="social-accounts-heading" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 id="social-accounts-heading" className="text-lg font-semibold text-[var(--nx-text)]">Accounts</h2>
+            <h2 id="social-accounts-heading" className="scroll-mt-20 text-lg font-semibold text-[var(--nx-text)]">Accounts</h2>
             <div className="flex flex-wrap gap-2">
               {oauthPlatforms.map(platform => <div key={platform} className="max-w-xs space-y-1"><button type="button" className={button} disabled={Boolean(busy) || oauthEnabled[platform] !== true} aria-describedby={oauthEnabled[platform] !== true ? `${platform.toLowerCase()}-connection-readiness` : undefined} onClick={() => connectOAuth(platform)}>
                 {busy === platform ? "Opening sign-in…" : `Connect ${oauthProviders[platform].label}`}

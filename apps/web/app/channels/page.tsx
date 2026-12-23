@@ -35,7 +35,7 @@ const labels: Record<ChannelState["status"], string> = {
 const channelCards = [
   { key: "whatsapp" as const, name: "WhatsApp", icon: "whatsapp" as const, description: "Business messages, approved templates and team conversations.", href: "/whatsapp-settings", setup: "Set up WhatsApp", manage: "Manage WhatsApp" },
   { key: "instagram" as const, name: "Instagram DMs", icon: "instagram" as const, description: "Professional account DMs and Instagram comment automation setup.", href: "/instagram?view=account", setup: "Set up Instagram", manage: "Manage Instagram" },
-  { key: "facebook" as const, name: "Facebook Messenger", icon: "messenger" as const, description: "Messages sent to your Facebook Pages in the shared inbox.", href: "/social", setup: "Set up Messenger", manage: "Manage Facebook Pages" },
+  { key: "facebook" as const, name: "Facebook Messenger", icon: "messenger" as const, description: "Messages sent to your Facebook Pages in the shared inbox.", href: "/social#social-accounts-heading", setup: "Set up Messenger", manage: "Manage Facebook Pages" },
 ];
 const stores = [
   { name: "Shopify", src: "/integrations/shopify.svg", width: 27, height: 30, href: "/integrations/shopify", description: "Review your store connection, supported webhooks and catalog imports.", label: "Open Shopify hub" },
@@ -96,7 +96,7 @@ function ConnectionTable({ rows, checking, unavailable }: { rows: ConnectionRow[
           <th scope="row" className="px-4 py-4 font-normal"><div className="flex min-w-0 items-start gap-3"><span className="grid size-9 shrink-0 place-items-center rounded-lg border border-[var(--nx-border)] bg-white">{row.icon === "telegram" ? <Send size={20} className="text-[#0088cc]" aria-hidden="true" /> : <BrandIcon name={row.icon} className="size-5" />}</span><div className="min-w-0"><span className="block font-semibold text-[var(--nx-text)]">{row.name}</span><span className="mt-1 block text-xs leading-5 text-[var(--nx-muted)]">{row.type}</span></div></div></th>
           <td className="px-4 py-4">{row.state.detail && <p className="mb-1 break-words font-medium text-[var(--nx-text)]">{row.state.detail}</p>}{row.state.identifiers?.length ? <dl className="space-y-1">{row.state.identifiers.slice(0, 4).map((identity, index) => <div key={`${identity.label}-${index}`} className="text-xs leading-5"><dt className="inline text-[var(--nx-muted)]">{identity.label}: </dt><dd className="inline break-all font-mono text-[var(--nx-text)]">{identity.value}</dd></div>)}{row.state.identifiers.length > 4 && <div className="text-xs text-[var(--nx-muted)]">Review all {row.state.identifiers.length} accounts in setup.</div>}</dl> : <p className="text-xs text-[var(--nx-muted)]">Review the saved account in setup.</p>}</td>
           <td className="px-4 py-4"><StatusPill status={row.state.status} /><p className="mt-2 text-xs leading-5 text-[var(--nx-muted)]">{row.state.status === "attention" ? "Review this connection before sending." : "Provider approval and delivery need their own checks."}</p></td>
-          <td className="px-4 py-4"><Link href={row.href} aria-label={`Review ${row.name}`} className={`${action} whitespace-nowrap`}>Manage<ArrowUpRight size={14} aria-hidden="true" /></Link></td>
+          <td className="px-4 py-4"><Link href={row.href} data-messenger-setup={row.name === "Facebook Messenger" || undefined} aria-label={`Review ${row.name}`} className={`${action} whitespace-nowrap`}>Manage<ArrowUpRight size={14} aria-hidden="true" /></Link></td>
         </tr>)}</tbody>
       </table>
     </div>
@@ -253,7 +253,7 @@ function ChannelsWorkspace({ access }: { access: Access }) {
                 <p className="mt-2 leading-5">The destination alone does not subscribe your account. Complete verification and message subscriptions in your Meta app.</p>
               </details>
             </>}
-            {canManage && <div className="mt-auto pt-4"><Link href={card.href} className={`${action} nx-workspace-button-primary`}>{state.status === "setup" ? card.setup : card.manage}<ArrowUpRight size={14} aria-hidden="true" /></Link></div>}
+            {canManage && <div className="mt-auto pt-4"><Link href={card.href} data-messenger-setup={card.key === "facebook" || undefined} className={`${action} nx-workspace-button-primary`}>{state.status === "setup" ? card.setup : card.manage}<ArrowUpRight size={14} aria-hidden="true" /></Link></div>}
           </section>;
         })}
         {telegramVisible && <TelegramChannelCard refreshVersion={telegramRefresh} onStateChange={setTelegramState} />}
