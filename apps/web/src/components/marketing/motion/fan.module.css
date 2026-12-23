@@ -1,0 +1,58 @@
+/* "One inbox": a speaking chat bubble with the tools fanning out of it. */
+.head { display: grid; gap: 14px; max-width: 1240px; margin: 0 auto 28px; }
+.head h2 { color: #0a0a0b; font-size: clamp(2.2rem, 5.2vw, 4.4rem); font-weight: 700; line-height: 1.04; letter-spacing: -.045em; }
+.head em { display: block; color: #15803d; font-style: normal; }
+.head p { max-width: 430px; color: #4b5563; font-size: 17px; line-height: 1.6; }
+.head small { display: none; margin-top: 6px; color: #15803d; font-size: 14px; font-weight: 600; }
+
+.fan { --open: 1; --aim-x: 0; --aim-y: 0; position: relative; max-width: 1240px; margin: 0 auto; }
+.speaker { position: relative; width: min(230px, 60vw); margin: 0 auto 26px; filter: drop-shadow(0 22px 34px #15803d3d); }
+.bubble { position: relative; transform: rotate(calc(var(--aim-y) * 7deg)) translateX(calc(var(--aim-x) * 6px)); transform-origin: 30% 60%; transition: transform .35s ease-out; }
+.bubble svg { display: block; width: 100%; height: auto; }
+.bubble span { position: absolute; top: 25%; left: 30%; display: grid; width: 40%; aspect-ratio: 1; place-items: center; border-radius: 26%; background: #fff; box-shadow: 0 8px 20px #06261a40; transform: rotate(-8deg); }
+.bubble img { width: 62%; height: auto; }
+.rays { position: absolute; top: 4%; left: 101%; width: 24%; fill: #a3e635; }
+.rays path { transform-box: fill-box; transform-origin: left center; animation: speak 2.4s ease-in-out infinite; }
+.rays path:nth-child(2) { animation-delay: .2s; }
+.rays path:nth-child(3) { animation-delay: .4s; }
+@keyframes speak { 0%, 55%, 100% { transform: scaleX(1); } 25% { transform: scaleX(.62); } }
+
+.field ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
+.field a { display: flex; height: 100%; min-height: 62px; align-items: center; gap: 11px; padding: 9px 12px 9px 9px; border: 1px solid #dfe7e2; border-radius: 6px 20px 20px 20px; background: #fff; color: #0a0a0b; font-size: 14px; font-weight: 650; line-height: 1.25; box-shadow: 0 10px 24px #14532d14; transition: border-color .2s, box-shadow .2s; }
+.field a:hover { border-color: #15803d; box-shadow: 0 14px 30px #14532d2b; }
+.field a:focus-visible { outline: 3px solid #0f766e; outline-offset: 3px; }
+.field i { display: grid; width: 40px; height: 40px; flex: none; place-items: center; border-radius: 12px; background: linear-gradient(145deg, #2fbf6b, #15803d); color: #fff; }
+
+@media (max-width: 359px) {
+  .field a { gap: 8px; padding-inline: 7px; font-size: 13px; }
+  .field i { width: 32px; height: 32px; border-radius: 10px; }
+}
+@media (max-width: 1023px) {
+  .fan[data-live] li { opacity: 0; transform: translateY(26px) scale(.96); }
+  .fan[data-live] li[data-seen] { opacity: 1; transform: none; transition: opacity .45s, transform .5s cubic-bezier(.2, .8, .3, 1); transition-delay: calc(var(--turn) * 80ms); }
+}
+@media (min-width: 640px) and (max-width: 1023px) {
+  .head { grid-template-columns: 1.5fr 1fr; align-items: end; gap: 32px; }
+  .field ul { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; }
+  .field li { grid-column: span 2; }
+  .field li:nth-child(13) { grid-column: 2 / span 2; }
+}
+@media (min-width: 1024px) {
+  .head { grid-template-columns: 1fr minmax(0, 400px); align-items: end; }
+  .fan { display: grid; height: clamp(430px, calc(100svh - 340px), 620px); grid-template-columns: 31% minmax(0, 1fr); align-items: center; gap: 7%; }
+  .speaker { width: 100%; max-width: 360px; margin: 0; }
+  .field { height: 100%; transform: translate(calc(var(--aim-x) * -7px), calc(var(--aim-y) * -7px)); transition: transform .35s ease-out; }
+  .field ul { position: relative; display: block; height: 100%; }
+  .field li { position: absolute; top: var(--top); left: calc(var(--column) * 25%); width: calc(25% - 14px); transform: translateY(-50%); }
+  /* The whole field grows out of the bubble at one rate, so cards can never cross each other. */
+  .fan[data-live] ul { transform: scale(calc(.12 + var(--open) * .88)); transform-origin: -9% 50%; }
+  .fan[data-live] li { opacity: clamp(0, (var(--open) - var(--column) * .17) * 2.6, 1); }
+}
+@media (min-width: 1024px) and (max-width: 1199px) {
+  .field a { gap: 8px; padding-inline: 8px; font-size: 13px; }
+  .field i { width: 34px; height: 34px; }
+  .field li { width: calc(25% - 10px); }
+}
+@media (min-width: 1024px) and (hover: hover) and (prefers-reduced-motion: no-preference) { .head small { display: block; } }
+@media (scripting: none) { .head small { display: none; } }
+@media (prefers-reduced-motion: reduce) { .rays path { animation: none; } .bubble, .field { transition: none; } }

@@ -24,6 +24,8 @@ export interface Position {
 
 const COLUMN = 260;
 const ROW = 140;
+/** Each extra answer (booked, no time, …) makes a step taller on the canvas. */
+const OUTPUT = 28;
 const ORIGIN = { x: 80, y: 80 };
 
 function entryOf(nodes: ToolNode[]): ToolNode | undefined {
@@ -75,13 +77,13 @@ export function tidyLayout(nodes: ToolNode[], edges: ToolEdge[]): Record<string,
     }
   }
   const maxDepth = Math.max(-1, ...depth.values());
-  const rows = new Map<number, number>();
+  const nextY = new Map<number, number>();
   const positions: Record<string, Position> = {};
   for (const node of nodes) {
     const column = depth.get(node.id) ?? maxDepth + 1;
-    const row = rows.get(column) ?? 0;
-    rows.set(column, row + 1);
-    positions[node.id] = { x: ORIGIN.x + column * COLUMN, y: ORIGIN.y + row * ROW };
+    const y = nextY.get(column) ?? ORIGIN.y;
+    nextY.set(column, y + ROW + Math.max(0, Object.keys(node.branches ?? {}).length - 1) * OUTPUT);
+    positions[node.id] = { x: ORIGIN.x + column * COLUMN, y };
   }
   return positions;
 }

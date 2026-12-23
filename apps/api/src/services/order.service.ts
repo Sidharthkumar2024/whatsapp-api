@@ -24,6 +24,7 @@ export interface OrderItemView {
 export interface OrderView {
   id: string;
   contactId: string | null;
+  contactName?: string | null;
   status: string;
   currency: string;
   subtotal: number;
@@ -67,15 +68,20 @@ function dispatchOrderFlow(
     .catch((error: unknown) => console.error("[order:flow-trigger]", error));
 }
 
-export async function listOrders(tenantId: string): Promise<OrderView[]> {
+export async function listOrders(tenantId: string, withContactNames = false): Promise<OrderView[]> {
   const rows = await prisma.order.findMany({
     where: { tenantId },
     orderBy: { createdAt: "desc" },
     include: { items: { select: { id: true } } },
   });
+  const contactIds = withContactNames ? [...new Set(rows.flatMap((o) => o.contactId ?? []))] : [];
+  const names = new Map(contactIds.length
+    ? (await prisma.contact.findMany({ where: { tenantId, id: { in: contactIds } }, select: { id: true, name: true } })).map((c) => [c.id, c.name])
+    : []);
   return rows.map((o) => ({
     id: o.id,
     contactId: o.contactId,
+    ...(withContactNames && { contactName: names.get(o.contactId ?? "") ?? null }),
     status: o.status,
     currency: o.currency,
     subtotal: o.subtotal,

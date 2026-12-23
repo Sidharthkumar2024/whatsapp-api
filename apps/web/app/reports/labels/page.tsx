@@ -98,7 +98,7 @@ export default function ReportsLabelsPage() {
                 setErr(null);
                 setDays(Number(event.target.value));
               }}
-              className="nx-workspace-select nx-workspace-field min-h-10 ps-8 text-sm"
+              className="nx-workspace-select nx-workspace-field min-h-10 !ps-9 text-sm"
             >
               {RANGES.map(({ d, label }) => <option key={d} value={d}>{label}</option>)}
             </select>

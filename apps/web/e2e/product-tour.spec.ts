@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { TOUR_CHAPTERS } from "../src/components/marketing/motion/tourChapters";
+import { CHATBOT_AT, TOUR_CHAPTERS, TOUR_SECONDS } from "../src/components/marketing/motion/tourChapters";
 
 test.beforeEach(async ({ page }) => {
   await page.route("**/api/v1/public/cms?*", (route) => route.fulfill({ json: { success: true, data: [] } }));
@@ -58,14 +58,18 @@ test("the full film plays and its chapters jump to the right place", async ({ pa
   const captions = await (await request.get("/demos/nexadly-full-tour.vtt")).text();
   expect(captions.startsWith("WEBVTT")).toBe(true);
   await page.goto("/product-tour");
-  await expect(page.getByRole("heading", { level: 1, name: "See all of Nexadly in one film" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "See inside the real Nexadly" })).toBeVisible();
   const film = page.getByLabel("Full Nexadly product tour");
-  await expect.poll(() => film.evaluate((video: HTMLVideoElement) => Math.round(video.duration) || video.error?.code)).toBe(95);
+  await expect.poll(() => film.evaluate((video: HTMLVideoElement) => Math.round(video.duration) || video.error?.code)).toBe(TOUR_SECONDS);
   const chapters = page.getByRole("list", { name: "Film chapters" });
   await expect(chapters.getByRole("button")).toHaveCount(TOUR_CHAPTERS.length);
   await chapters.getByRole("button", { name: "Chatbot" }).click();
-  await expect.poll(() => film.evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThanOrEqual(22);
+  await expect.poll(() => film.evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThanOrEqual(CHATBOT_AT);
   await expect(chapters.getByRole("button", { name: "Chatbot" })).toHaveAttribute("aria-current", "true");
+});
+
+test("every film chapter leads to a page that exists", async ({ request }) => {
+  for (const { href } of TOUR_CHAPTERS) expect((await request.get(href)).status(), href).toBe(200);
 });
 
 test("the homepage offers the film from the start and from the chatbot part", async ({ page }) => {
@@ -74,7 +78,7 @@ test("the homepage offers the film from the start and from the chatbot part", as
   await expect(page.getByRole("dialog").locator("source")).toHaveAttribute("src", "/demos/nexadly-full-tour.mp4");
   await page.getByRole("button", { name: "Close product film" }).click();
   await page.getByRole("button", { name: "Watch it in the tour" }).click();
-  await expect(page.getByRole("dialog").locator("source")).toHaveAttribute("src", "/demos/nexadly-full-tour.mp4#t=22");
+  await expect(page.getByRole("dialog").locator("source")).toHaveAttribute("src", `/demos/nexadly-full-tour.mp4#t=${CHATBOT_AT}`);
 });
 
 test("nothing moves by itself for people who prefer less motion", async ({ page }) => {

@@ -990,7 +990,7 @@ test("Orders looks up the contact, submits minor-unit prices, and updates status
   await page.getByPlaceholder("Qty").fill("2");
   await page.getByPlaceholder("Order note (optional)").fill("Fixture note");
   await page.getByRole("button", { name: "Create order" }).click();
-  const row = page.getByRole("row").filter({ hasText: "24.90 INR" });
+  const row = page.getByRole("row").filter({ hasText: "₹24.90" });
   await expect(row).toBeVisible();
   const notifyCustomer = page.getByRole("switch", { name: "Message the customer on WhatsApp when I change a status" });
   await notifyCustomer.press("Space");

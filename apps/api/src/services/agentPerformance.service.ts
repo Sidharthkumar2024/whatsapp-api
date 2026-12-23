@@ -141,7 +141,8 @@ export async function getAgentPerformance(args: {
   const { windowDays, windowStart } = resolveWindow(args.sinceDays);
 
   const agents = await prismaRead.user.findMany({
-    where: { tenantId: args.tenantId, role: "AGENT", status: "ACTIVE" },
+    // Team leads answer chats too, so their work belongs in the report.
+    where: { tenantId: args.tenantId, role: { in: ["AGENT", "TEAM_LEAD"] }, status: "ACTIVE" },
     select: { id: true, name: true, email: true },
   });
   const agentIds = agents.map((a) => a.id);

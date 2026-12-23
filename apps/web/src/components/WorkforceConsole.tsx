@@ -14,6 +14,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { modalProps } from "../lib/modalProps";
 import { api, ApiClientError } from "../lib/api";
 
 type Availability = "AVAILABLE" | "BUSY" | "OFFLINE";
@@ -500,8 +501,8 @@ export function WorkforceConsole({
       {editing && draft && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/45 p-0 sm:items-center sm:p-6">
           <div
-            role="dialog"
-            aria-modal="true"
+            {...modalProps("Edit schedule", () => setEditing(null))}
+            aria-label={undefined}
             aria-labelledby="workforce-editor-title"
             className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
           >

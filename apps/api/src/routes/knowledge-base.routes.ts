@@ -46,6 +46,7 @@ const categorySchema = z.enum([
 
 const listSchema = z.object({
   knowledgeBaseId: z.string().cuid().optional(),
+  unfiled: z.literal("true").transform(() => true).optional(),
   page: z.coerce.number().int().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
   status: z.enum(["DRAFT", "PUBLISHED", "ARCHIVED", "ALL"]).optional(),

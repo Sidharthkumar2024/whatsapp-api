@@ -20,6 +20,16 @@ describe("tidyLayout", () => {
     expect(pos.orphan.x).toBe(860);
   });
 
+  it("leaves room under a step that has several answers", () => {
+    const nodes = [
+      n("s", "START", { isEntry: true, branches: { a: "ask", b: "later" } }),
+      n("ask", "BUTTONS", { branches: { one: "s", two: "s", three: "s", four: "s" } }),
+      n("later", "MESSAGE"),
+    ];
+    const pos = tidyLayout(nodes, []);
+    expect(pos.later.y - pos.ask.y).toBe(140 + 3 * 28);
+  });
+
   it("does not push go-to targets to the right", () => {
     const nodes = [n("s", "START", { isEntry: true, next: "g" }), n("g", "GO_TO_STEP", { config: { targetNodeId: "s" } })];
     expect(tidyLayout(nodes, []).s.x).toBe(80);

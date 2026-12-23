@@ -1,9 +1,11 @@
 import { Prisma } from "@nexaflow/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createOrder, setOrderStatus } from "./order.service";
+import { createOrder, listOrders, setOrderStatus } from "./order.service";
 
 const mocks = vi.hoisted(() => ({
   findContact: vi.fn(),
+  findContacts: vi.fn(),
+  findOrders: vi.fn(),
   countProducts: vi.fn(),
   findOrder: vi.fn(),
   createOrder: vi.fn(),
@@ -16,9 +18,9 @@ vi.mock("@nexaflow/db", async (importOriginal) => {
   return {
     ...db,
     prisma: {
-      contact: { findFirst: mocks.findContact },
+      contact: { findFirst: mocks.findContact, findMany: mocks.findContacts },
       catalogProduct: { count: mocks.countProducts },
-      order: { findFirst: mocks.findOrder, create: mocks.createOrder, update: mocks.updateOrder },
+      order: { findFirst: mocks.findOrder, findMany: mocks.findOrders, create: mocks.createOrder, update: mocks.updateOrder },
     },
   };
 });
@@ -191,5 +193,18 @@ describe("setOrderStatus", () => {
     await expect(setOrderStatus("tenant-a", order.id, "PAID"))
       .rejects.toMatchObject({ statusCode: 400 });
     expect(mocks.updateOrder).not.toHaveBeenCalled();
+  });
+});
+
+describe("order list", () => {
+  it("names the customer from the same tenant, and only when asked", async () => {
+    mocks.findOrders.mockResolvedValue([{ ...order, contactId: "contact-a" }, order]);
+    mocks.findContacts.mockResolvedValue([{ id: "contact-a", name: "Priya" }]);
+    const named = await listOrders("tenant-a", true);
+    expect(named.map((row) => row.contactName)).toEqual(["Priya", null]);
+    expect(mocks.findContacts).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: "tenant-a", id: { in: ["contact-a"] } } }));
+    mocks.findContacts.mockClear();
+    expect((await listOrders("tenant-a"))[0]).not.toHaveProperty("contactName");
+    expect(mocks.findContacts).not.toHaveBeenCalled();
   });
 });

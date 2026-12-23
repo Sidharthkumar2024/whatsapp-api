@@ -411,7 +411,7 @@ test("Agent mobile appearance reads the existing Inbox preference and updates th
   await expect(button).toBeFocused();
 });
 
-test("personal menu starts closed and saves only explicit preferences",async({page,baseURL})=>{
+test("personal menu opens only the current group and saves only explicit preferences",async({page,baseURL})=>{
   await mockHeader(page,baseURL,"BUSINESS_ADMIN");
   await page.goto("/dashboard");
   const sidebar=page.locator("aside[data-portal-sidebar]:visible");
@@ -425,10 +425,11 @@ test("personal menu starts closed and saves only explicit preferences",async({pa
   await dialog.getByRole("button",{name:"Move Conversations section up"}).click();
   await dialog.getByRole("button",{name:"Save menu"}).click();
   await page.reload();
-  await expect(sidebar.getByRole("button",{name:"Frequently used"})).toHaveAttribute("aria-expanded","false");
-  await expect(sidebar.locator('button[aria-expanded="true"]')).toHaveCount(0);
+  // Home is in both of these groups, so both start open and the rest stay closed.
+  await expect(sidebar.getByRole("button",{name:"Frequently used"})).toHaveAttribute("aria-expanded","true");
+  await expect(sidebar.locator('button[aria-expanded="true"]')).toHaveCount(2);
   await expect(sidebar.locator('button[aria-expanded]').nth(1)).toHaveText(/Conversations/i);
-  await sidebar.getByRole("button",{name:"Overview"}).click();
+  await expect(sidebar.getByRole("button",{name:"Overview"})).toHaveAttribute("aria-expanded","true");
   await expect(sidebar.getByRole("link",{name:"Needs attention"})).toHaveCount(0);
   await sidebar.getByRole("button",{name:"Customise menu"}).click();
   await dialog.getByText("Reset to default").click();

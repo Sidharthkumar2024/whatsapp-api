@@ -382,7 +382,7 @@ export default function FlowsPage() {
                 className="rounded-xl border border-slate-100 p-3 text-sm"
               >
                 <div className="font-medium">{t.name}</div>
-                <div className="text-xs text-slate-500">{t.industry}</div>
+                <div className="text-xs capitalize text-slate-500">{t.industry.replaceAll("-", " ")}</div>
                 {t.description && (
                   <p className="mt-1 line-clamp-2 text-xs text-slate-600">{t.description}</p>
                 )}

@@ -476,6 +476,18 @@ describe("inbox assignment and status filters", () => {
     expect(mocks.countConversations).toHaveBeenCalledTimes(4);
   });
 
+  it("counts every open channel when the inbox shows all channels, and only WhatsApp for one number", async () => {
+    mocks.countConversations.mockResolvedValue(1);
+    expect((await fetch(`${base}/counts?inbox=1&channels=all`)).status).toBe(200);
+    for (const [query] of mocks.countConversations.mock.calls) {
+      expect(query.where).toMatchObject({ tenantId: "tenant-a", channel: { in: expect.arrayContaining(["WHATSAPP", "WEBCHAT"]) } });
+    }
+    mocks.countConversations.mockClear();
+    mocks.findNumber.mockResolvedValue({ isPrimary: true });
+    expect((await fetch(`${base}/counts?inbox=1&channels=all&wabaNumberId=primary`)).status).toBe(200);
+    for (const [query] of mocks.countConversations.mock.calls) expect(query.where.channel).toBe("WHATSAPP");
+  });
+
   it.each([UserRole.BUSINESS_ADMIN, UserRole.AGENT])("counts unread WhatsApp chats in the %s scope", async (role) => {
     mocks.countConversations.mockResolvedValueOnce(3);
     const response = await fetch(`${base}/unread-count`, { headers: { "x-test-role": role } });

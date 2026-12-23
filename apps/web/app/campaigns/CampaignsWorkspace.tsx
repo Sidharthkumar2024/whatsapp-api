@@ -528,7 +528,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
                       ) : null}
                     </div>
                   </td>
-                  <td className="max-w-[13rem] px-3 py-3.5 text-[var(--nx-muted)] [overflow-wrap:anywhere]">
+                  <td className="min-w-[7.5rem] max-w-[13rem] px-3 py-3.5 text-[var(--nx-muted)] [overflow-wrap:anywhere]">
                     {c.template?.name ?? "—"}
                   </td>
                   <td className="px-3 py-3.5">

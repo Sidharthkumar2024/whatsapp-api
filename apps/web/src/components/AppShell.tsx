@@ -1202,7 +1202,11 @@ function pageTitleFromPath(pathname: string, sections: AppNavSection[]) {
   // promoted into a role's compact sidebar.
   const label = findLabel(sections) ?? findLabel(APP_NAV_SECTIONS);
   if (label) return label;
-  return "Dashboard";
+  // A page that is not in the menu still names itself, e.g. /contact-groups → "Contact groups".
+  const [page] = pathname.split("/").filter(Boolean);
+  if (!page || page === "dashboard") return "Dashboard";
+  const words = page.replace(/-/g, " ").replace(/\b(ai|api|sms|qr|nps|crm)\b/g, (word) => word.toUpperCase());
+  return words[0].toUpperCase() + words.slice(1);
 }
 
 export function NavItem({
@@ -1281,16 +1285,17 @@ function NavigationGroup({
 }) {
   const { t } = useI18n();
   const sectionActive = section.items.some((item) => item.href === activeHref);
-  // Workspace groups start closed; the user's own pinned pages (index -1) stay visible.
-  const [open, setOpen] = useState(workspace ? sectionIndex < 0 && defaultOpen : defaultOpen || sectionActive);
+  // Workspace groups start closed, except the user's own pinned pages (index -1)
+  // and the group that holds the page on screen.
+  const [open, setOpen] = useState(workspace ? sectionActive || (sectionIndex < 0 && defaultOpen) : defaultOpen || sectionActive);
   const sectionLabel = translatedNavLabel(t, section.label ?? "Portal");
   const panelId = `${idPrefix}-${sectionIndex}-${(section.label ?? "workspace")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")}`;
 
   useEffect(() => {
-    if (!workspace && sectionActive) setOpen(true);
-  }, [sectionActive,workspace]);
+    if (sectionActive) setOpen(true);
+  }, [sectionActive]);
 
   return (
     <section

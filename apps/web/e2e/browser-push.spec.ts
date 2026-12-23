@@ -149,7 +149,7 @@ test("Inbox opens desktop notification controls without a permission prompt", as
   await expect(browserSettings(page)).toHaveCount(0);
   const refresh = page.getByRole("button", { name: "Refresh chats", exact: true });
   const unread = page.getByRole("button", { name: "Unread", exact: true });
-  await expect(unread).toHaveAccessibleDescription("2 unread WhatsApp chats across statuses");
+  await expect(unread).toHaveAccessibleDescription("2 unread chats across statuses");
   fixture.setUnread(3);
   await refresh.click();
   await expect.poll(async () => (await readControl()).notices).toEqual([
@@ -160,13 +160,13 @@ test("Inbox opens desktop notification controls without a permission prompt", as
   const readConfig = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/devices/web-push/config");
   await refresh.click();
   await readConfig;
-  await expect(unread).toHaveAccessibleDescription("4 unread WhatsApp chats across statuses");
+  await expect(unread).toHaveAccessibleDescription("4 unread chats across statuses");
   expect((await readControl()).notices).toHaveLength(1);
   await foreground();
   fixture.setConfigEnabled(false);
   fixture.setUnread(5);
   await refresh.click();
-  await expect(unread).toHaveAccessibleDescription("5 unread WhatsApp chats across statuses");
+  await expect(unread).toHaveAccessibleDescription("5 unread chats across statuses");
   expect((await readControl()).notices).toHaveLength(1);
   expect(fixture.registrationRequests).toEqual([]);
 });

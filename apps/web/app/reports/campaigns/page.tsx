@@ -84,7 +84,7 @@ export default function CampaignReportsPage() {
     <DashboardShell user={user} features={features} products={products} signOut={signOut}>
       <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-sm font-semibold text-[#5147c3]">Reports</p>
+          <p className="text-sm font-semibold text-[var(--ag-green-strong)]">Reports</p>
           <h1 className="nx-display mt-1 text-3xl font-semibold text-slate-950 sm:text-4xl">Campaign delivery</h1>
           <p className="mt-2 text-sm text-slate-600">Review delivery across this workspace and open any campaign to inspect its attempts.</p>
         </div>
@@ -136,7 +136,7 @@ export default function CampaignReportsPage() {
                     {report.campaigns.map((campaign) => (
                       <tr key={campaign.id}>
                         <th scope="row" className="min-w-40 px-3 py-2.5 font-semibold">
-                          <Link href={`/campaigns/${encodeURIComponent(campaign.id)}/report`} className="break-words text-[#5147c3] hover:underline">{campaign.name}</Link>
+                          <Link href={`/campaigns/${encodeURIComponent(campaign.id)}/report`} className="break-words text-[var(--ag-green-strong)] hover:underline">{campaign.name}</Link>
                           <span className="mt-0.5 block text-xs font-normal text-slate-600">{shortDate(campaign.createdAt)}</span>
                         </th>
                         <td className="whitespace-nowrap px-3 py-2.5 capitalize">{campaign.status.toLowerCase().replace(/_/g, " ")}</td>

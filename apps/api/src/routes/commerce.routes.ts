@@ -7,7 +7,7 @@ import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
-import { requirePermission } from "../middleware/rbac";
+import { hasPermission, requirePermission } from "../middleware/rbac";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import { listMetaPaymentConfigurations } from "../services/commercePaymentConfigurations.service";
 import {
@@ -200,7 +200,11 @@ const orderStatusSchema = z.object({
 
 router.get("/orders", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
-    res.json({ success: true, data: await listOrders(req.tenantId!) });
+    // Customer names follow the contact permission, not the commerce one.
+    const trimmed = req.customRole?.permissions;
+    const canReadContacts = hasPermission(req.userRole!, Permissions.CONTACT_READ)
+      && (trimmed === undefined || trimmed.includes(Permissions.CONTACT_READ));
+    res.json({ success: true, data: await listOrders(req.tenantId!, canReadContacts) });
   } catch (err) {
     next(err);
   }

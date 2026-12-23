@@ -54,6 +54,14 @@ test("sales pipeline views use saved stage settings and report values", async ({
   await tabs.getByRole("tab", { name: "Board" }).press("ArrowRight");
   await expect(tabs.getByRole("tab", { name: "List" })).toBeFocused();
   await expect(page.getByRole("table", { name: "Deal list" }).getByRole("button", { name: "Annual renewal" })).toBeVisible();
+  await page.getByRole("button", { name: "New deal" }).click();
+  await expect(page.getByRole("dialog", { name: "New deal" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "New deal" })).toHaveCount(0);
+  await page.getByRole("table", { name: "Deal list" }).getByRole("button", { name: "Annual renewal" }).click();
+  await expect(page.getByRole("dialog", { name: "Deal", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Deal", exact: true })).toHaveCount(0);
   await tabs.getByRole("tab", { name: "Reports" }).click();
   await expect(page.getByRole("tabpanel", { name: "Reports" })).toContainText("₹250");
   await page.getByRole("combobox", { name: "Period" }).selectOption("30");

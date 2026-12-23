@@ -33,7 +33,7 @@ export function ChannelHub() {
       return <li key={label} data-side={left ? "left" : "right"} data-active={index === active}
         style={{ "--y": `${(row + .5) / rows * 100}%`, "--in": row % 2 ? "90px" : "0px", "--tint": CHATS[label]?.tint ?? "#15803d", "--wait": `${index * -.7}s` } as CSSProperties}>
         <span className={styles.trail} aria-hidden="true"><i /></span>
-        <button type="button" aria-pressed={index === active} onClick={() => choose(index)}><b><Glyph spec={glyph} className="h-7 w-7" /></b>{label}</button>
+        <button type="button" aria-pressed={index === active} onClick={() => choose(index)}><b><Glyph spec={glyph} className="h-7 w-7" /></b>{label === "Click-to-WhatsApp ads" ? "WhatsApp ads" : label}</button>
       </li>;
     })}</ul>
     <div className={styles.channelPhone}><PhoneFrame name="Rivaaz Studio" status={`Sample chat · ${current.label}`}>

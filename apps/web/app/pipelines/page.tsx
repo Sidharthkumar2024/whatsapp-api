@@ -10,6 +10,7 @@ import { BarChart3, Columns, List, Plus, Search, Settings } from "lucide-react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
+import { modalProps } from "../../src/lib/modalProps";
 import { DealPanel } from "../../src/components/pipeline/DealPanel";
 import { PipelineSettings } from "../../src/components/pipeline/PipelineSettings";
 import { LOST_REASONS, inr, shortDate, type BoardStage, type DealCard, type DealField, type Member, type Pipeline } from "../../src/components/pipeline/types";
@@ -287,7 +288,7 @@ export default function PipelinesPage() {
       </div>
 
       {lostDrop && (
-        <div role="dialog" aria-modal="true" aria-label="Why was it lost" className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4">
+        <div {...modalProps("Why was it lost", () => setLostDrop(null))} className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4">
           <div className="w-full max-w-sm rounded-xl bg-white p-5">
             <h2 className="font-semibold text-slate-900">Why was it lost?</h2>
             <div className="mt-3 flex flex-wrap gap-1.5">
@@ -383,7 +384,7 @@ function NewDealDialog({ stageId, pipeline, members, canAssign, onClose, onCreat
 
   const input = "mt-1 w-full rounded-xl border border-slate-300 px-2 py-1.5 text-sm";
   return (
-    <div role="dialog" aria-modal="true" aria-label="New deal" className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4">
+    <div {...modalProps("New deal", onClose)} className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-4">
       <form onSubmit={submit} className="w-full max-w-md space-y-3 rounded-xl bg-white p-5">
         <h2 className="font-semibold text-slate-900">New deal</h2>
         {err && <p role="alert" className="rounded-xl bg-red-50 p-2 text-sm text-red-700">{err}</p>}

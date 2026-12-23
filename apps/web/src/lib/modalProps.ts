@@ -7,7 +7,7 @@ export function modalProps(label: string, close: () => void) {
     "aria-modal": true,
     "aria-label": label,
     tabIndex: -1,
-    ref: (element: HTMLDivElement | null) => {
+    ref: (element: HTMLElement | null) => {
       if (element && !element.contains(document.activeElement)) element.focus();
     },
     onKeyDown: (event: KeyboardEvent) => {

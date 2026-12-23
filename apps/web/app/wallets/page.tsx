@@ -1085,7 +1085,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
       <header className="mb-6">
-        <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#5c52d6]">
+        <p className="text-xs font-bold uppercase tracking-[0.14em] text-[var(--ag-green-strong)]">
           {canSelfRecharge ? "Billing" : "Platform finance"}
         </p>
         <h1 className="mt-1 text-3xl font-bold tracking-tight text-slate-950">
@@ -1273,10 +1273,10 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
 
               {canSelfRecharge && (
                 <section className="overflow-hidden rounded-3xl border border-[#e5e2ff] bg-white shadow-soft">
-                  <div className="border-b border-slate-100 bg-[#f4f2ff] px-5 py-5 sm:px-6">
+                  <div className="border-b border-slate-100 bg-emerald-50 px-5 py-5 sm:px-6">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
-                        <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#5c52d6]">
+                        <p className="text-xs font-bold uppercase tracking-[0.14em] text-[var(--ag-green-strong)]">
                           Wallet checkout
                         </p>
                         <h2 className="mt-1 text-xl font-bold tracking-tight text-slate-950">
@@ -1310,7 +1310,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                                 key={method.key}
                                 className={`relative flex cursor-pointer items-center gap-3 rounded-2xl border p-4 transition ${
                                   selectedMethod
-                                    ? "border-[#6d62e4] bg-[#f4f2ff] shadow-[0_0_0_2px_rgba(92,82,214,.1)]"
+                                    ? "border-emerald-600 bg-emerald-50 shadow-[0_0_0_2px_rgba(4,120,87,.12)]"
                                     : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
                                 }`}
                               >
@@ -1338,7 +1338,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                                 <span
                                   className={`inline-flex h-11 w-11 flex-none items-center justify-center rounded-xl ${
                                     selectedMethod
-                                      ? "bg-[#5c52d6] text-white"
+                                      ? "bg-emerald-700 text-white"
                                       : "bg-slate-100 text-slate-600"
                                   }`}
                                 >
@@ -1361,7 +1361,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                                   aria-hidden="true"
                                   className={`h-4 w-4 rounded-full border-2 ${
                                     selectedMethod
-                                      ? "border-[#5c52d6] bg-[#5c52d6] shadow-[inset_0_0_0_3px_white]"
+                                      ? "border-emerald-700 bg-emerald-700 shadow-[inset_0_0_0_3px_white]"
                                       : "border-slate-300 bg-white"
                                   }`}
                                 />
@@ -1525,7 +1525,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                           !Number.isFinite(rechargeValue) ||
                           rechargeValue < 1
                         }
-                        className="mt-5 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#5c52d6] px-4 text-sm font-bold text-white shadow-sm transition hover:bg-[#4d44c3] disabled:cursor-not-allowed disabled:opacity-50"
+                        className="mt-5 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white shadow-sm transition hover:bg-[#4d44c3] disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {recharging
                           ? "Opening secure checkout…"

@@ -3,7 +3,7 @@
 // claim maps to a feature in the product today, and demos use sample data.
 
 import Link from "next/link";
-import { ArrowRight, AtSign, CalendarClock, CheckCircle2, ClipboardList, CreditCard, Inbox, Magnet, Megaphone, MessageCircle, MousePointerClick, Phone, Repeat2, Send, ShieldCheck, ShoppingBag, Sparkles, Users, Workflow } from "lucide-react";
+import { ArrowRight, AtSign, CalendarClock, BarChart3, CheckCircle2, ClipboardList, CreditCard, FileText, Inbox, Magnet, Megaphone, MessageCircle, MousePointerClick, Phone, Repeat2, Send, ShieldCheck, ShoppingBag, Sparkles, Users, Workflow } from "lucide-react";
 import { PRODUCT_NAME } from "../../../lib/brand";
 import { isMetaPublicConnectPaused } from "../../../lib/metaPublicAvailability";
 import { customerPortalHref } from "../../../lib/portalLinks";
@@ -12,6 +12,7 @@ import { FeatureDemo } from "../experience/FeatureDemo";
 import { CommentDemo } from "../motion/CommentDemo";
 import { ChannelHub } from "../motion/ChannelHub";
 import { FanOut } from "../motion/FanOut";
+import fan from "../motion/fan.module.css";
 import { FilmStage } from "../motion/FilmStage";
 import { IndustryWall } from "../motion/IndustryWall";
 import { IntegrationGalaxy } from "../motion/IntegrationGalaxy";
@@ -64,11 +65,12 @@ const JOURNEY: readonly StoryStep[] = [
   { key: "return", label: "They come back", icon: icon(Repeat2), title: "Stay useful after the sale.", text: "Send order updates, reminders and offers to customers who agreed to hear from you.", href: "/features/campaigns", link: "See campaigns", lines: [["card", "Order delivered"], ["out", "How is the fit?"], ["in", "Great! I want the charcoal one too"]] },
 ];
 
+// Two, three, four, then five cards: the columns widen as they leave the bubble.
 const FAN = ([
-  ["Team inbox", "inbox", Inbox], ["AI agents", "ai-agents", Sparkles], ["Chatbot builder", "workflows", Workflow],
-  ["Campaigns", "campaigns", Megaphone], ["WhatsApp forms", "forms", ClipboardList], ["Lead sources", "lead-sources", Magnet],
-  ["Appointments", "appointments", CalendarClock], ["Orders and payments", "commerce", CreditCard], ["Contacts", "contacts", Users],
-  ["Website chat", "website-chat", MessageCircle], ["Comment to message", "comment-to-dm", AtSign], ["Calling", "calling", Phone],
+  ["Team inbox", "inbox", Inbox], ["AI agents", "ai-agents", Sparkles],
+  ["Campaigns", "campaigns", Megaphone], ["Chatbot builder", "workflows", Workflow], ["Contacts", "contacts", Users],
+  ["Lead sources", "lead-sources", Magnet], ["Bookings", "appointments", CalendarClock], ["Orders and payments", "commerce", CreditCard], ["WhatsApp forms", "forms", ClipboardList],
+  ["Comment to message", "comment-to-dm", AtSign], ["Website chat", "website-chat", MessageCircle], ["Calling", "calling", Phone], ["Templates", "templates", FileText], ["Reports", "analytics", BarChart3],
 ] as const).map(([label, slug, Icon]) => ({ label, href: `/features/${slug}`, icon: <Icon size={19} aria-hidden="true" /> }));
 
 function TwoTone({ id, lead, rest, tone, className = "" }: {
@@ -159,8 +161,8 @@ export function LandingPage() {
             <p className="mt-8 text-center"><Link href="/integration-library" className={stage.second}>Browse all integrations<ArrowRight size={16} aria-hidden="true" /></Link></p></div>
         </section>
 
-        <section aria-labelledby="fan-title" className={`${stage.section} ${stage.tint}`}>
-          <div className={stage.inner}><div className={stage.head}><h2 id="fan-title">One inbox. <em>Everything around it.</em></h2><p>The tools your team opens every day, working from the same customer record.</p></div><FanOut items={FAN} /></div>
+        <section aria-labelledby="fan-title" className={`${stage.section} ${stage.tint} overflow-x-clip`}>
+          <div className={fan.head}><h2 id="fan-title">One inbox. <em>Everything around it.</em></h2><div><p>The tools your team opens every day, working from the same customer record. Scroll to bring them out.</p><small>Move your mouse to turn the bubble.</small></div></div><FanOut items={FAN} />
         </section>
 
         <section aria-labelledby="join-title" className={stage.section}>

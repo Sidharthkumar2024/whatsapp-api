@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check, ClipboardPaste, Download, FileSpreadsheet, FileUp, Layers, Link2, MessageCircle, Pencil, Plus, Search, Sheet, Trash2, Upload, X } from "lucide-react";
 import { Permissions } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
+import { LEAD_SOURCE_LABELS, leadSourceLabel } from "../../src/lib/leadSource";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { ListPagination } from "../../src/components/ListPagination";
 import { api, ApiClientError, API_BASE, getBrowserAccessToken } from "../../src/lib/api";
@@ -97,27 +98,6 @@ const OPT_IN_LABELS: Record<string, string> = {
 const MANUAL_OPT_IN = ["website_form", "checkout", "in_store", "qr_code", "manual", "imported", "other"] as const;
 const optInLabel = (s: string) => (s.startsWith("link:") ? `Opt-in link (${s.slice(5)})` : OPT_IN_LABELS[s] ?? s);
 const today = () => new Date().toISOString().slice(0, 10);
-
-const SOURCE_LABELS: Record<string, string> = {
-  WEBSITE: "Website",
-  META_ADS: "Meta Ads",
-  INSTAGRAM_ADS: "Instagram Ads",
-  WEBSITE_FORM: "Website Form",
-  LEAD_PORTAL: "Lead source",
-  WEBSITE_CHATBOT: "Website Chatbot",
-  AI_CALLING: "AI Calling",
-  EMAIL_MARKETING: "Email Marketing",
-  SMS_MARKETING: "SMS Marketing",
-  WHATSAPP: "WhatsApp",
-  CTWA: "Click-to-WhatsApp Ad",
-  INSTAGRAM: "Instagram",
-  FACEBOOK: "Facebook Messenger",
-  WEBCHAT: "Website Chat",
-  TELEGRAM: "Telegram",
-  MANUAL: "Manual",
-  IMPORT: "Import",
-  API: "API",
-};
 
 export default function ContactsPage() {
   return <Suspense fallback={<p role="status" className="p-6 text-sm text-[var(--nx-muted)]">Loading contacts…</p>}><ContactsRoute /></Suspense>;
@@ -417,7 +397,7 @@ function ContactsWorkspace({ initialSearch }: { initialSearch: string }) {
               setPage(1);
             }}>
               <option value="">All sources</option>
-              {Object.entries(SOURCE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              {Object.entries(LEAD_SOURCE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </div>
         </div>
@@ -484,7 +464,7 @@ function ContactsWorkspace({ initialSearch }: { initialSearch: string }) {
                 <td className="min-w-32 px-4 py-3">
                   {c.source ? (
                     <span className={neutralRowChipClass}>
-                      <span className="min-w-0">{SOURCE_LABELS[c.source] ?? c.source}</span>
+                      <span className="min-w-0">{leadSourceLabel(c.source)}</span>
                     </span>
                   ) : (
                     <span className="text-slate-400">—</span>
@@ -547,11 +527,11 @@ function ContactsWorkspace({ initialSearch }: { initialSearch: string }) {
                     <button type="button" className={controlClass} onClick={() => void openConversation(c)} disabled={openingContact !== null}>
                       <MessageCircle className="size-3.5" aria-hidden="true" />{openingContact === c.id ? "Opening…" : "Message"}
                     </button>
-                    {user.role !== "AGENT" && <button type="button" className={controlClass} onClick={() => setEditContact(c)}>
-                      <Pencil className="size-3.5" aria-hidden="true" /> Edit
+                    {user.role !== "AGENT" && <button type="button" title="Edit" className={controlClass} onClick={() => setEditContact(c)}>
+                      <Pencil className="size-3.5" aria-hidden="true" /><span className="sr-only">Edit</span>
                     </button>}
-                    {user.role === "BUSINESS_ADMIN" && <button type="button" className={controlClass} onClick={() => void deleteContact(c)} disabled={deletingContact !== null}>
-                      <Trash2 className="size-3.5 text-red-500" aria-hidden="true" /> {deletingContact === c.id ? "Deleting…" : "Delete"}
+                    {user.role === "BUSINESS_ADMIN" && <button type="button" title="Delete" className={controlClass} onClick={() => void deleteContact(c)} disabled={deletingContact !== null}>
+                      <Trash2 className="size-3.5 text-red-500" aria-hidden="true" /><span className="sr-only">{deletingContact === c.id ? "Deleting…" : "Delete"}</span>
                     </button>}
                   </div>
                 </td>

@@ -6,7 +6,7 @@ import { ApiClientError } from "../../../src/lib/api";
 import { useScopedPlatformApi } from "../../../src/hooks/useScopedPlatformApi";
 
 export interface OrderSummary {
-  id: string; contactId: string | null; status: string; currency: string;
+  id: string; contactId: string | null; contactName?: string | null; status: string; currency: string;
   subtotal: number; total: number; itemCount: number; source: string;
   note: string | null; paymentRef: string | null;
   notifiedStatus: string | null; notifiedAt: string | null; createdAt: string;
@@ -19,8 +19,11 @@ export const ORDER_STATUS_LABELS: Record<string, string> = {
   PLACED: "New", CONFIRMED: "Confirmed", PAID: "Paid", PACKED: "Packed", SHIPPED: "Shipped", DELIVERED: "Delivered", CANCELLED: "Cancelled",
 };
 export const orderReference = (id: string) => `#${id.slice(-6).toUpperCase()}`;
-export const orderMoney = (minor: number, currency: string) => `${(minor / 100).toFixed(2)} ${currency}`;
-const SOURCE_LABELS: Record<string, string> = { MANUAL: "Manual", WHATSAPP_CART: "WhatsApp cart", API: "API" };
+export const orderMoney = (minor: number, currency: string) => {
+  try { return new Intl.NumberFormat("en-IN", { style: "currency", currency }).format(minor / 100); }
+  catch { return `${(minor / 100).toFixed(2)} ${currency}`; }
+};
+const SOURCE_LABELS: Record<string, string> = { MANUAL: "Manual", WHATSAPP_CART: "WhatsApp cart", WHATSAPP: "WhatsApp", API: "API" };
 export const orderSource = (source: string | null | undefined) => source ? SOURCE_LABELS[source] ?? source : "Not recorded";
 const button = "nx-workspace-button min-h-10 px-4";
 
@@ -77,7 +80,7 @@ export function OrderDetailsDialog({ orderId, canReadContacts, close }: { orderI
       <section aria-labelledby="order-contact-heading"><h3 id="order-contact-heading" className="text-sm font-semibold">Contact</h3>
         {!detail.contactId ? <p className="mt-2 text-sm text-[var(--nx-muted)]">No contact linked.</p> : <div className="mt-2 space-y-1 break-words text-sm">
           {contact && <><p className="font-medium">{contact.name}</p><p>{contact.phoneNumber}</p>{contact.email && <p>{contact.email}</p>}</>}
-          <p className="break-all text-xs text-[var(--nx-muted)]">Contact ID: {detail.contactId}</p>
+          {!contact && <p className="break-all text-xs text-[var(--nx-muted)]">Contact ID: {detail.contactId}</p>}
           {contactState === "loading" && <p role="status" className="text-[var(--nx-muted)]">Loading contact details…</p>}
           {contactState === "unavailable" && <p role="status" className="text-[var(--nx-muted)]">Contact details could not load. The saved order remains available.</p>}
           {!canReadContacts && <p className="text-[var(--nx-muted)]">Contact details require contact-read access.</p>}

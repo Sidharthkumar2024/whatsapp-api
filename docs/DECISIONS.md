@@ -3154,6 +3154,8 @@ the homepage until an admin edits them.
 
 ## ADR-117 — The product film is rendered from code
 
+**Status:** Replaced by ADR-118.
+
 **Date:** 2026-12-23
 
 **Context:** The tour film has to show the chatbot builder and every main area,
@@ -3169,3 +3171,45 @@ manual screen recording cannot be repeated.
   it. macOS voices are not used because their licence excludes commercial use.
 - `src/components/marketing/motion/tourChapters.ts` lists the chapter times.
   Change it, the caption file and the film together.
+
+---
+
+## ADR-118 — The product film is a recording of the real app
+
+**Date:** 2026-12-23
+
+**Context:** The film in ADR-117 was a drawing of the product. Visitors should
+see the product itself, but real accounts hold customer data, and a recording
+made by hand cannot be repeated.
+
+**Decision:**
+- `scripts/product-film/seed-sample.mjs` fills a throwaway database with a
+  sample shop. It refuses any database that is not local or whose name does not
+  end in `_tour`.
+- `record-app.mjs` signs in and works through the app with a visible pointer.
+  Its traffic goes to an API on the sample database, and every address outside
+  this computer is blocked, so no message can be sent.
+- `compose.swift` adds the camera moves, pointer and captions, and writes the
+  MP4 with Apple's encoder.
+- Time spent waiting for a page to load is cut out. Nothing else is changed. The
+  film never shows a sent campaign, a payment or an AI reply, because those need
+  outside providers.
+- Every scene is labelled "Sample shop".
+- `tourChapters.ts`, the caption file and the film change together. The recorder
+  prints the chapter times.
+- Chatbot steps without saved positions (templates and AI drafts) are laid out
+  with `tidyLayout`, so the lines read from left to right in the film and in the app.
+
+## ADR-119 — Homepage scenes size themselves from their own box (2026-12-23)
+
+The channel phone, the integration rings and the "One inbox" cards used fixed
+pixel offsets, so they overlapped on small phones and grew past the screen on
+large ones. They now take their size from their container and the screen height.
+
+- The rings use one script clock and positions relative to the box. They stop
+  off screen, while someone points at or tabs into them, with the pause button,
+  and for visitors who prefer less motion.
+- The "One inbox" cards sit in columns of 2, 3, 4 and 5 and grow from one point
+  at one rate, so they cannot cross. Below 1024px they are a plain grid.
+- All links are in place without scripts.
+- `homepage-showcase.spec.ts` checks six widths for overlap and overflow.

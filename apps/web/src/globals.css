@@ -94,12 +94,12 @@ body {
 }
 
 ::selection {
-  background: rgba(92, 82, 214, 0.2);
+  background: rgba(11, 133, 96, 0.2);
   color: var(--nx-ink);
 }
 
 :focus-visible {
-  outline: 3px solid rgba(92, 82, 214, 0.25);
+  outline: 3px solid rgba(11, 133, 96, 0.35);
   outline-offset: 2px;
 }
 
@@ -283,7 +283,7 @@ button:disabled {
   }
 
   .nx-input {
-    @apply w-full rounded-xl border border-[#dcdce5] bg-[#fbfbfd] px-3 text-sm text-[#17171f] outline-none transition placeholder:text-[#9a9aa6] focus:border-[#7d73e4] focus:bg-white focus:ring-4 focus:ring-[#5c52d6]/10;
+    @apply w-full rounded-xl border border-[#dcdce5] bg-[#fbfbfd] px-3 text-sm text-[#17171f] outline-none transition placeholder:text-[#9a9aa6] focus:border-[#0b8560] focus:bg-white focus:ring-4 focus:ring-[#0b8560]/10;
   }
 
   .nx-table-shell {

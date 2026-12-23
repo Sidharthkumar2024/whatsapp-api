@@ -25,6 +25,28 @@ test("tool cards never cross each other while they spread out", async ({ page })
   expect(collisions).toBe(0);
 });
 
+for (const width of [320, 390, 768, 1024, 1440, 1920]) {
+  test(`the phone, tool rings and tool cards fit at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await sections(page);
+    for (const id of ["channels-title", "connect-title", "fan-title"]) {
+      const section = page.locator(`section[aria-labelledby="${id}"]`);
+      await section.evaluate((element) => element.scrollIntoView({ block: "end", behavior: "instant" }));
+      await expect.poll(() => section.evaluate((element) => {
+        const boxes = [...element.querySelectorAll("li a, li button")].map((card) => card.getBoundingClientRect()).filter((box) => box.width);
+        const outside = boxes.filter((box) => box.left < 0 || box.right > innerWidth).length;
+        const crossing = boxes.flatMap((a, i) => boxes.slice(0, i).filter((b) => {
+          // Round badges only meet when their centres are closer than their width.
+          if (Math.abs(a.width - a.height) < 1) return Math.hypot(a.x - b.x, a.y - b.y) < a.width - 1;
+          return Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+        })).length;
+        return { some: boxes.length > 3, outside, crossing };
+      }), id).toEqual({ some: true, outside: 0, crossing: 0 });
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  });
+}
+
 test("a visitor can pick a channel and stop the examples", async ({ page }) => {
   await sections(page);
   const channels = page.getByRole("region", { name: /They choose the channel/ });

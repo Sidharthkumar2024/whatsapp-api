@@ -58,7 +58,7 @@ function StatCard({
 }) {
   return (
     <div className="rounded-[18px] border border-[#e4e4eb] bg-white p-5 shadow-[0_1px_2px_rgba(18,18,26,.03)]">
-      <p className="nx-mono text-[9px] font-semibold text-[#8b8b97]">
+      <p className="text-xs font-medium text-[var(--nx-muted)]">
         {label}
       </p>
       <p className="nx-display mt-2 text-3xl text-[#17171f]">
@@ -117,7 +117,7 @@ export default function TeamPerformancePage() {
     <DashboardShell user={user} features={features} signOut={signOut}>
       <div className="mb-8 flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
         <div>
-          <p className="nx-mono text-[9px] font-semibold text-[#5c52d6]">
+          <p className="text-xs font-semibold text-[var(--ag-green-strong)]">
             {t("teamperf.eyebrow")}
           </p>
           <h1 className="nx-display mt-2 text-3xl text-[#17171f]">
@@ -212,7 +212,7 @@ export default function TeamPerformancePage() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full table-auto text-sm">
-              <thead className="nx-mono bg-[#f8f8fb] text-left text-[9px] text-[#777783]">
+              <thead className="bg-[var(--nx-surface-raised)] text-left text-xs text-[var(--nx-muted)]">
                 <tr>
                   <th className="px-5 py-3 font-medium">{t("teamperf.colAgent")}</th>
                   <th className="px-5 py-3 font-medium">{t("teamperf.colOpen")}</th>
@@ -262,9 +262,7 @@ export default function TeamPerformancePage() {
       </section>
 
       <p className="mt-6 text-xs text-slate-500">
-        {t("teamperf.footnotePre")}
-        <code className="font-mono">Conversation.slaBreachedAt</code>
-        {t("teamperf.footnotePost")}
+        {t("teamperf.footnotePre")}{t("teamperf.footnotePost")}
       </p>
     </DashboardShell>
   );

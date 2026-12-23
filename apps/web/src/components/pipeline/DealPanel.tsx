@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { MessageSquare, Trash2, X } from "lucide-react";
 import { api, ApiClientError } from "../../lib/api";
+import { modalProps } from "../../lib/modalProps";
 import { LOST_REASONS, inr, type DealField, type Member, type Pipeline } from "./types";
 
 interface Activity { id: string; kind: string; fromStageId: string | null; toStageId: string | null; note: string | null; actorType: string; actorUserId: string | null; createdAt: string }
@@ -120,7 +121,7 @@ export function DealPanel({ dealId, pipelines, fields, members, canAssign, onClo
 
   return (
     <div className="fixed inset-0 z-40 bg-slate-950/40">
-    <aside role="dialog" aria-modal="true" aria-label="Deal" className="absolute inset-y-0 end-0 flex w-full max-w-xl flex-col border-s border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-2xl">
+    <aside {...modalProps("Deal", onClose)} className="outline-none absolute inset-y-0 end-0 flex w-full max-w-xl flex-col border-s border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-2xl">
       <div className="flex items-center justify-between border-b border-[var(--nx-border)] px-4 py-3">
         <h2 className="truncate text-base font-semibold text-[var(--nx-text)]">{deal?.title ?? "Deal"}</h2>
         <button type="button" onClick={onClose} aria-label="Close" className="nx-workspace-button size-10 px-0"><X className="h-4 w-4" /></button>

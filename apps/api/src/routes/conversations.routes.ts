@@ -469,7 +469,10 @@ router.get(
     try {
       const availability = await getConversationHistoryChannelAvailability(req.tenantId!);
       if (req.query.inbox === "1") {
-        if (!availability.channels.WHATSAPP) { res.json({ success: true, data: { mine: 0, assigned: 0, unassigned: 0, all: 0, unread: 0 } }); return; }
+        // "All channels" must match the list beside it; a chosen number is always WhatsApp.
+        const allChannels = req.query.channels === "all" && !req.query.wabaNumberId;
+        const open = SUPPORTED_INBOX_CHANNELS.filter(channel => availability.channels[channel]);
+        if (allChannels ? !open.length : !availability.channels.WHATSAPP) { res.json({ success: true, data: { mine: 0, assigned: 0, unassigned: 0, all: 0, unread: 0 } }); return; }
         const query = listSchema.pick({ wabaNumberId: true }).safeParse(req.query);
         if (!query.success) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Invalid WhatsApp number.");
         const { wabaNumberId } = query.data;
@@ -477,7 +480,7 @@ router.get(
         const numberScope = wabaNumberId ? await inboxNumberScope(tenantId, wabaNumberId, true) : null;
         const where: Prisma.ConversationWhereInput = {
           tenantId,
-          channel: "WHATSAPP",
+          channel: allChannels ? { in: open } : "WHATSAPP",
           ...numberScope?.where,
           AND: [
             { OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: new Date() } }] },

@@ -18,7 +18,7 @@ export interface KpiCardProps {
 function MiniBars({ series, accentLast }: { series: readonly number[]; accentLast?: boolean }) {
   const max = Math.max(...series, 0);
   return (
-    <svg aria-hidden="true" viewBox={`0 0 ${series.length * 6} 24`} preserveAspectRatio="none" className="h-6 w-20 shrink-0">
+    <svg aria-hidden="true" viewBox={`0 0 ${series.length * 6} 24`} preserveAspectRatio="none" className="h-6 w-20 min-w-0">
       {series.map((v, i) => {
         const h = max > 0 ? Math.max(2, (v / max) * 24) : 2;
         const last = accentLast && i === series.length - 1;
@@ -35,7 +35,7 @@ function MiniLine({ series }: { series: readonly number[] }) {
   const step = series.length > 1 ? 80 / (series.length - 1) : 0;
   const points = series.map((v, i) => `${(i * step).toFixed(1)},${(22 - ((v - min) / span) * 20).toFixed(1)}`).join(" ");
   return (
-    <svg aria-hidden="true" viewBox="0 0 80 24" className="h-6 w-20 shrink-0">
+    <svg aria-hidden="true" viewBox="0 0 80 24" preserveAspectRatio="none" className="h-6 w-20 min-w-0">
       <polyline points={points} fill="none" stroke="var(--nx-console-accent, #16a34a)" strokeWidth={1.6} strokeLinejoin="round" strokeLinecap="round" />
     </svg>
   );
@@ -44,15 +44,15 @@ function MiniLine({ series }: { series: readonly number[] }) {
 export function KpiCard({ label, value, note, Icon, series, chart = "bars", accentLast = false }: KpiCardProps) {
   const hasChart = !!series && series.length > 1 && series.some((v) => v !== 0);
   return (
-    <div className="rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+    <div className="min-w-0 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
       <div className="flex items-center justify-between gap-2">
         <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--nx-subtle)]">{label}</p>
         {Icon && <Icon aria-hidden="true" className="h-4 w-4 text-[var(--nx-console-accent,#16a34a)]" />}
       </div>
-      <div className="mt-2 flex items-end justify-between gap-3">
-        <p className="text-2xl font-extrabold tracking-tight text-[var(--nx-text)] tabular-nums">{value}</p>
+      <div className="mt-2 flex items-end justify-between gap-2">
+        <p className="shrink-0 text-2xl font-extrabold tracking-tight text-[var(--nx-text)] tabular-nums">{value}</p>
         {hasChart && (
-          <span className="text-[var(--nx-text)]">
+          <span className="flex min-w-0 text-[var(--nx-text)]">
             {chart === "line" ? <MiniLine series={series!} /> : <MiniBars series={series!} accentLast={accentLast} />}
           </span>
         )}

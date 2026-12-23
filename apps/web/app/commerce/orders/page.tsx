@@ -94,7 +94,7 @@ function OrdersWorkspace({ canReadContacts }: { canReadContacts: boolean }) {
   const [notice, setNotice] = useState<string | null>(null);
   const sources = [...new Set(orders.map(order => order.source || "UNRECORDED"))];
   const visibleOrders = orders.filter(order => (filter === "ALL" || order.status === filter) && (source === "ALL" || (order.source || "UNRECORDED") === source) &&
-    [order.id, ref(order.id), order.contactId, order.note, order.paymentRef, orderSource(order.source)].some(value => value?.toLowerCase().includes(query.trim().toLowerCase())));
+    [order.id, ref(order.id), order.contactId, order.contactName, order.note, order.paymentRef, orderSource(order.source)].some(value => value?.toLowerCase().includes(query.trim().toLowerCase())));
 
   const refresh = useCallback(async () => {
     listRequest.current?.abort();
@@ -366,7 +366,7 @@ function OrdersWorkspace({ canReadContacts }: { canReadContacts: boolean }) {
       <section aria-label="Order filters" className="nx-surface mb-4 space-y-4 p-4 sm:p-5">
         <div className="grid items-end gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_11rem_11rem_auto]">
           <label className={label}>Search orders
-            <span className="relative"><Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-3.5 text-[var(--nx-muted)]" /><input type="search" className={`${field} pl-9`} placeholder="Search order, contact ID or note" value={query} onChange={event => setQuery(event.target.value)} /></span>
+            <span className="relative"><Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-3.5 text-[var(--nx-muted)]" /><input type="search" className={`${field} pl-9`} placeholder="Search order, customer or note" value={query} onChange={event => setQuery(event.target.value)} /></span>
           </label>
           <label className={label}>Filter by status
             <select value={filter} onChange={event => setFilter(event.target.value)} className={`${field} nx-workspace-select`}>
@@ -393,27 +393,27 @@ function OrdersWorkspace({ canReadContacts }: { canReadContacts: boolean }) {
           Message the customer on WhatsApp when I change a status
         </label>
       </section>
-      <p id="orders-table-help" className="mb-4 text-sm leading-6 text-[var(--nx-muted)]">WhatsApp catalog carts and saved manual orders appear here. Search covers the loaded order reference, contact ID, source, note and payment reference. Status changes do not take a payment or create a shipment. Status messages require a WhatsApp message from the customer in the last 24 hours.</p>
+      <p id="orders-table-help" className="mb-4 text-sm leading-6 text-[var(--nx-muted)]">WhatsApp catalog carts and saved manual orders appear here. Search covers the loaded order reference, customer name, source, note and payment reference. Status changes do not take a payment or create a shipment. Status messages require a WhatsApp message from the customer in the last 24 hours.</p>
       {listError && <div className="nx-status-danger mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4"><p role="alert" className="text-sm">{listError} Saved orders have not been deleted; refresh to try again.</p><button type="button" className={button} onClick={() => void refresh()}>Retry orders</button></div>}
       <div className="nx-surface min-w-0 overflow-hidden">
         <div role="region" aria-label="Orders table" aria-describedby="orders-table-help" tabIndex={0} className="relative overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--nx-brand)]">
-          <table aria-label="Orders" aria-busy={listState === "loading"} className="w-full min-w-[68rem] text-left text-sm">
+          <table aria-label="Orders" aria-busy={listState === "loading"} className="w-full min-w-[56rem] text-left text-sm">
             <caption className="sr-only">Saved workspace orders</caption>
             <thead className="border-b border-[var(--nx-border)] bg-[var(--nx-surface-raised)] text-xs uppercase tracking-wide text-[var(--nx-muted)]"><tr>
-              {["Order", "Contact", "Source", "Items", "Total", "Order status", "Created", "Actions"].map(heading => <th key={heading} scope="col" className="px-4 py-3 font-semibold">{heading}</th>)}
+              {["Order", "Contact", "Source", "Items", "Total", "Order status", "Created", "Actions"].map(heading => <th key={heading} scope="col" className="px-3 py-3 font-semibold">{heading}</th>)}
             </tr></thead>
             <tbody className="divide-y divide-[var(--nx-border)]">
               {visibleOrders.map(order => <tr key={order.id} className="align-top">
-                <td className="min-w-36 max-w-56 px-4 py-4"><span className="font-semibold text-[var(--nx-text)]">{ref(order.id)}</span>{order.note && <p className="mt-1 line-clamp-2 break-words text-xs leading-5 text-[var(--nx-muted)]">{order.note}</p>}{order.notifiedStatus && <p className="mt-1 text-xs text-[var(--nx-muted)]">Customer told {STATUS_LABEL[order.notifiedStatus]?.toLowerCase() ?? order.notifiedStatus}</p>}</td>
-                <td className="max-w-48 px-4 py-4 text-[var(--nx-muted)]">{order.contactId ? <><span className="block text-xs">Linked contact</span><span className="mt-1 block break-all font-mono text-xs text-[var(--nx-text)]">{order.contactId}</span></> : "No contact linked"}</td>
-                <td className="min-w-32 px-4 py-4 text-[var(--nx-text)]">{orderSource(order.source)}</td>
-                <td className="px-4 py-4 tabular-nums text-[var(--nx-muted)]">{order.itemCount}</td>
-                <td className="whitespace-nowrap px-4 py-4 font-semibold tabular-nums text-[var(--nx-text)]">{money(order.total, order.currency)}</td>
-                <td className="min-w-44 px-4 py-4"><select aria-label={`Status for order ${ref(order.id)}`} value={order.status} disabled={busy || listState !== "ready"} onChange={event => void setStatus(order.id, event.target.value)} className={`${field} nx-workspace-select font-medium`}>{[order.status, ...(NEXT[order.status] ?? [])].map(status => <option key={status} value={status}>{STATUS_LABEL[status] ?? status}</option>)}</select></td>
-                <td className="min-w-36 px-4 py-4 text-xs leading-5 text-[var(--nx-muted)]"><time dateTime={order.createdAt}>{new Date(order.createdAt).toLocaleDateString()}<span className="block">{new Date(order.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span></time></td>
-                <td className="px-4 py-4"><div className="flex gap-2"><button type="button" aria-label={`View order ${ref(order.id)}`} onClick={() => setDetailsId(order.id)} disabled={busy || listState !== "ready"} className={button}><Eye size={16} aria-hidden="true" />View</button><button type="button" onClick={() => void remove(order.id)} disabled={busy || listState !== "ready"} className="nx-workspace-button nx-action-danger min-h-10 px-3"><Trash2 size={16} aria-hidden="true" />Delete</button></div></td>
+                <td className="min-w-28 max-w-56 px-3 py-4"><span className="font-semibold text-[var(--nx-text)]">{ref(order.id)}</span>{order.note && <p className="mt-1 line-clamp-2 break-words text-xs leading-5 text-[var(--nx-muted)]">{order.note}</p>}{order.notifiedStatus && <p className="mt-1 text-xs text-[var(--nx-muted)]">Customer told {STATUS_LABEL[order.notifiedStatus]?.toLowerCase() ?? order.notifiedStatus}</p>}</td>
+                <td className="max-w-48 px-3 py-4 text-[var(--nx-muted)]">{order.contactName ? <span className="block break-words font-medium text-[var(--nx-text)]">{order.contactName}</span> : order.contactId ? <><span className="block text-xs">Linked contact</span><span className="mt-1 block break-all font-mono text-xs text-[var(--nx-text)]">{order.contactId}</span></> : "No contact linked"}</td>
+                <td className="min-w-24 px-3 py-4 text-[var(--nx-text)]">{orderSource(order.source)}</td>
+                <td className="px-3 py-4 tabular-nums text-[var(--nx-muted)]">{order.itemCount}</td>
+                <td className="whitespace-nowrap px-3 py-4 font-semibold tabular-nums text-[var(--nx-text)]">{money(order.total, order.currency)}</td>
+                <td className="min-w-40 px-3 py-4"><select aria-label={`Status for order ${ref(order.id)}`} value={order.status} disabled={busy || listState !== "ready"} onChange={event => void setStatus(order.id, event.target.value)} className={`${field} nx-workspace-select font-medium`}>{[order.status, ...(NEXT[order.status] ?? [])].map(status => <option key={status} value={status}>{STATUS_LABEL[status] ?? status}</option>)}</select></td>
+                <td className="min-w-28 px-3 py-4 text-xs leading-5 text-[var(--nx-muted)]"><time dateTime={order.createdAt}>{new Date(order.createdAt).toLocaleDateString()}<span className="block">{new Date(order.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span></time></td>
+                <td className="px-3 py-4"><div className="flex gap-2"><button type="button" aria-label={`View order ${ref(order.id)}`} onClick={() => setDetailsId(order.id)} disabled={busy || listState !== "ready"} className={button}><Eye size={16} aria-hidden="true" />View</button><button type="button" onClick={() => void remove(order.id)} disabled={busy || listState !== "ready"} className="nx-workspace-button nx-action-danger min-h-10 px-3"><Trash2 size={16} aria-hidden="true" />Delete</button></div></td>
               </tr>)}
-              {!visibleOrders.length && <tr><td colSpan={8} className="px-4 py-10 text-center text-sm text-[var(--nx-muted)]">{listState === "loading" ? "Loading saved orders…" : listState === "error" ? "Order list unavailable. Retry the request above." : !orders.length ? "No orders yet." : query || source !== "ALL" ? "No orders match these filters." : "No orders match this status."}</td></tr>}
+              {!visibleOrders.length && <tr><td colSpan={8} className="px-3 py-10 text-center text-sm text-[var(--nx-muted)]">{listState === "loading" ? "Loading saved orders…" : listState === "error" ? "Order list unavailable. Retry the request above." : !orders.length ? "No orders yet." : query || source !== "ALL" ? "No orders match these filters." : "No orders match this status."}</td></tr>}
             </tbody>
           </table>
         </div>

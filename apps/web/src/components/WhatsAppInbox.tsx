@@ -702,6 +702,8 @@ export function WhatsAppInbox({
 
   const countQuery = new URLSearchParams({ inbox: "1" });
   if (numberId) countQuery.set("wabaNumberId", numberId);
+  else if (effectiveChannel === "ALL") countQuery.set("channels", "all");
+  const countNoun = effectiveChannel === "ALL" ? "chats" : "WhatsApp chats";
   const countsEndpoint = `/api/v1/conversations/counts?${countQuery}`;
   const countsScope = `${user.tenantId}:${user.id}:${countsEndpoint}`;
   const countDescriptionId = useId();
@@ -1549,7 +1551,7 @@ export function WhatsAppInbox({
             type="button"
             aria-pressed={unreadOnly}
             aria-describedby={inboxCounts ? `${countDescriptionId}-unread` : undefined}
-            title={inboxCounts ? `${inboxCounts.unread.toLocaleString()} unread WhatsApp chats across statuses` : undefined}
+            title={inboxCounts ? `${inboxCounts.unread.toLocaleString()} unread ${countNoun} across statuses` : undefined}
             onClick={() => setUnreadOnly((current) => !current)}
             className="nx-workspace-button min-h-10 shrink-0 text-xs aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)] aria-pressed:text-[var(--ag-green-strong)]"
           >
@@ -1568,7 +1570,7 @@ export function WhatsAppInbox({
                   type="button"
                   aria-pressed={assignment === value}
                   aria-describedby={inboxCounts ? `${countDescriptionId}-${value}` : undefined}
-                  title={inboxCounts ? `${label} · ${inboxCounts[value].toLocaleString()} WhatsApp chats across statuses` : undefined}
+                  title={inboxCounts ? `${label} · ${inboxCounts[value].toLocaleString()} ${countNoun} across statuses` : undefined}
                   onClick={() => {
                     setAssignment(value);
                     if (value !== "assigned") setAssignedAgentId("");
@@ -1587,7 +1589,7 @@ export function WhatsAppInbox({
           <div role="group" aria-label="Status filters" className={INBOX_TABS}>
             {STATUS_FILTERS.map(({ value, label }) => (
               <button key={value} type="button" aria-pressed={statusFilter === value} onClick={() => setStatusFilter(value)} className={INBOX_TAB}>
-                {label}
+                {value === "all" ? <><span aria-hidden="true">All</span><span className="sr-only">{label}</span></> : label}
               </button>
             ))}
           </div>
@@ -1744,7 +1746,7 @@ export function WhatsAppInbox({
           <div className="sr-only">
             {INBOX_COUNT_FIELDS.map((key) => (
               <span key={key} id={`${countDescriptionId}-${key}`}>
-                {inboxCounts[key].toLocaleString()} {key === "unread" && "unread "}WhatsApp chats across statuses
+                {inboxCounts[key].toLocaleString()} {key === "unread" && "unread "}{countNoun} across statuses
               </span>
             ))}
           </div>
@@ -2548,8 +2550,8 @@ export function WhatsAppInbox({
           surfaces its "AI summary / Convert to lead" card. */}
       {selectedConvo && panelOpen && (
         <>
-          <div aria-hidden="true" onClick={closeDetails} className="absolute inset-0 z-20 bg-slate-950/25 xl:hidden" />
-          <aside id="inbox-contact-details" aria-label="Contact details" className="absolute inset-y-0 right-0 z-30 flex w-full max-w-[320px] shrink-0 flex-col overflow-y-auto border-l border-[#e3eae6] bg-white shadow-lg dark:border-[#2a3942] dark:bg-[#111b21] xl:static xl:z-auto xl:shadow-none">
+          <div aria-hidden="true" onClick={closeDetails} className="absolute inset-0 z-20 bg-slate-950/25 min-[1440px]:hidden" />
+          <aside id="inbox-contact-details" aria-label="Contact details" className="absolute inset-y-0 right-0 z-30 flex w-full max-w-[320px] shrink-0 flex-col overflow-y-auto border-l border-[#e3eae6] bg-white shadow-lg dark:border-[#2a3942] dark:bg-[#111b21] min-[1440px]:static min-[1440px]:z-auto min-[1440px]:shadow-none">
           <div className="flex min-h-10 shrink-0 items-center justify-between border-b border-[#e3eae6] bg-white px-3 py-1.5 dark:border-[#2a3942] dark:bg-[#202c33]">
             <span className="text-sm font-semibold">Contact details</span>
             <button

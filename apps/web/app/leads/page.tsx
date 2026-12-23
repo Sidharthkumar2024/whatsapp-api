@@ -236,7 +236,7 @@ export default function LeadsPage() {
     <DashboardShell user={user} features={features} signOut={signOut}>
       <header className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <p className="nx-mono mb-2 text-[9px] font-semibold text-[#5c52d6]">WhatsApp CRM</p>
+          <p className="mb-2 text-xs font-semibold text-[var(--ag-green-strong)]">WhatsApp CRM</p>
           <h1 className="nx-display text-3xl text-[#17171f]">{t("leads.title")}</h1>
           <p className="mt-2 text-sm text-slate-500">{t("leads.subtitle")}</p>
         </div>
@@ -272,13 +272,13 @@ export default function LeadsPage() {
             }}
             className={`w-[min(86vw,19rem)] shrink-0 snap-start rounded-2xl border bg-[#f7f8fb] p-3 transition ${
               dropTarget === col.status
-                ? "border-[#6d62e4] ring-2 ring-[#dedcff]"
+                ? "border-emerald-600 ring-2 ring-emerald-200"
                 : "border-[#e4e4eb]"
             }`}
           >
             <div className="mb-3 flex items-center justify-between px-1">
               <div className="flex items-center gap-2">
-                <span className="h-2.5 w-2.5 rounded-full bg-[#6d62e4]" />
+                <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" />
                 <span className="text-sm font-bold text-[#2b2b35]">{t(col.labelKey)}</span>
               </div>
               <div className="flex items-center gap-1.5">
@@ -290,7 +290,7 @@ export default function LeadsPage() {
                     type="button"
                     onClick={() => void openCreateLead()}
                     aria-label="Create lead"
-                    className="grid h-7 w-7 place-items-center rounded-lg bg-white text-[#5c52d6] shadow-sm hover:bg-[#eeedff]"
+                    className="grid h-7 w-7 place-items-center rounded-lg bg-white text-emerald-800 shadow-sm hover:bg-emerald-50"
                   >
                     <Plus className="h-4 w-4" />
                   </button>
@@ -431,7 +431,7 @@ function LeadCard({
       <div className="mt-1 flex flex-wrap gap-1 text-slate-700">
         {lead.value !== null && (
           <span className="rounded-full bg-white px-2 py-0.5">
-            ₹{lead.value.toLocaleString()}
+            ₹{lead.value.toLocaleString("en-IN")}
           </span>
         )}
         {typeof lead.probability === "number" && (

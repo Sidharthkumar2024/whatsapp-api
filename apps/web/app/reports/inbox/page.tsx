@@ -230,7 +230,7 @@ export default function ReportsInboxPage() {
   return (
     <DashboardShell user={user} features={features} products={products} signOut={signOut}>
       <header className="mb-5">
-        <p className="text-sm font-semibold text-[#5147c3]">Reports</p>
+        <p className="text-sm font-semibold text-[var(--ag-green-strong)]">Reports</p>
         <h1 className="nx-display mt-1 text-3xl font-semibold text-slate-950 sm:text-4xl">Inbox activity</h1>
         <p className="mt-2 text-sm text-slate-600">Compare conversation volume, average first response and resolutions by inbox.</p>
       </header>

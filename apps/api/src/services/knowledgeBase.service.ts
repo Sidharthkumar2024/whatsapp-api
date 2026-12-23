@@ -221,6 +221,8 @@ export async function listEntries(
     category?: string;
     search?: string;
     knowledgeBaseId?: string;
+    /** Only sources that are not filed in any knowledge base. */
+    unfiled?: boolean;
   } = {},
 ): Promise<{
   entries: KnowledgeBaseEntryPublic[];
@@ -232,6 +234,7 @@ export async function listEntries(
   const category = opts.category ? validateCategory(opts.category) : undefined;
   const where: Prisma.KnowledgeBaseEntryWhereInput = { tenantId };
   if (opts.knowledgeBaseId) where.knowledgeBaseId = opts.knowledgeBaseId;
+  else if (opts.unfiled) where.knowledgeBaseId = null;
   if (status) where.status = status;
   if (category) where.category = category;
   if (opts.search?.trim()) {

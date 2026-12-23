@@ -486,6 +486,12 @@ function stepName(node: NexaNode) {
   return typeof name === "string" ? name : "";
 }
 
+/** How a step reads in a "go to" list: its own name, or what it does plus its text. */
+function stepOption(node: NexaNode) {
+  const action = node.type.toLowerCase().replaceAll("_", " ");
+  return stepName(node) || `${action.charAt(0).toUpperCase()}${action.slice(1)} · ${makeSubtitle(node) || node.id}`;
+}
+
 function makeSubtitle(node: NexaNode): string | undefined {
   const c = node.config ?? {};
   if (node.type === "MESSAGE" && typeof c.text === "string") {
@@ -689,9 +695,13 @@ export function FlowEditor({
   const actionLabels = useMemo(() => new Map(availableNodeTypes.map(({ type, label }) => [type, label])), [availableNodeTypes]);
   const actionCategories = useMemo(() => new Map(availableNodeTypes.map(({ type, category }) => [type, category])), [availableNodeTypes]);
   const [nexaNodes, setNexaNodes] = useState<NexaNode[]>(initialNodes);
-  const [rfNodes, setRfNodes] = useState<RFNode[]>(() => initialNodes.map((node, index) => makeCanvasNode(
-    node, actionLabels.get(node.type) ?? node.type, getNodePosition(node, { x: 80 + (index % 4) * 240, y: 80 + Math.floor(index / 4) * 160 }),
-  )));
+  const [rfNodes, setRfNodes] = useState<RFNode[]>(() => {
+    // Templates and AI drafts arrive without positions, so lay those out in reading order.
+    const arranged = tidyLayout(initialNodes, initialEdges);
+    return initialNodes.map((node) => makeCanvasNode(
+      node, actionLabels.get(node.type) ?? node.type, getNodePosition(node, arranged[node.id]),
+    ));
+  });
   const [rfEdges, setRfEdges] = useState<RFEdge[]>(() =>
     toRFEdges(initialEdges, initialNodes),
   );
@@ -1864,7 +1874,7 @@ export function FlowEditor({
                   >
                     <option value="">Finish this path</option>
                     {nexaNodes.filter((node) => node.id !== selectedNode.id).map((node) => (
-                      <option key={node.id} value={node.id}>{node.type} · {makeSubtitle(node) || node.id}</option>
+                      <option key={node.id} value={node.id}>{stepOption(node)}</option>
                     ))}
                   </select>
                 </label>
@@ -1897,7 +1907,7 @@ export function FlowEditor({
                     >
                       <option value="">Finish this path</option>
                       {nexaNodes.filter((node) => node.id !== selectedNode.id).map((node) => (
-                        <option key={node.id} value={node.id}>{node.type} · {makeSubtitle(node) || node.id}</option>
+                        <option key={node.id} value={node.id}>{stepOption(node)}</option>
                       ))}
                     </select>
                     </label>
@@ -1945,7 +1955,7 @@ export function FlowEditor({
                         <option value="">{emptyLabel}</option>
                         {target && !nexaNodes.some((node) => node.id === target) && <option value={target}>Missing step · {target}</option>}
                         {nexaNodes.filter((node) => node.id !== selectedNode.id || node.id === target).map((node) => (
-                          <option key={node.id} value={node.id}>{node.type} · {makeSubtitle(node) || node.id}</option>
+                          <option key={node.id} value={node.id}>{stepOption(node)}</option>
                         ))}
                       </select>
                     </label>
@@ -1980,7 +1990,7 @@ export function FlowEditor({
                     className={fieldInput}>
                     <option value="">Finish the run</option>
                     {nexaNodes.filter((node) => node.id !== selectedNode.id).map((node) => (
-                      <option key={node.id} value={node.id}>{node.type} · {node.id}</option>
+                      <option key={node.id} value={node.id}>{stepOption(node)}</option>
                     ))}
                   </select>
                 </label>
@@ -2173,7 +2183,7 @@ function SwitchCaseForm({ nodes, cases, addCase }: {
         New case next step
         <select value={target} onChange={(event) => setTarget(event.target.value)} className={fieldInput}>
           <option value="">Choose a step</option>
-          {nodes.map((node) => <option key={node.id} value={node.id}>{node.type} · {makeSubtitle(node) || node.id}</option>)}
+          {nodes.map((node) => <option key={node.id} value={node.id}>{stepOption(node)}</option>)}
         </select>
       </label>
       {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
@@ -2328,7 +2338,7 @@ export function ConditionGroupFields({ value, onChange, allowAnswers = false }: 
 function LegacyConditionFields({ config, steps, patch }: { config: NexaNode["config"]; steps: NexaNode[]; patch: (value: NexaNode["config"]) => void }) {
   type Rule = { path: string; op: string; value?: unknown; goto: string };
   const rules = Array.isArray(config.rules) ? config.rules.filter((rule): rule is Rule => !!rule && typeof rule === "object") : [];
-  const choices = <><option value="">Finish this path</option>{steps.map((node) => <option key={node.id} value={node.id}>{stepName(node) || `${node.type} · ${node.id}`}</option>)}</>;
+  const choices = <><option value="">Finish this path</option>{steps.map((node) => <option key={node.id} value={node.id}>{stepOption(node)}</option>)}</>;
   return <fieldset className="min-w-0 space-y-2 rounded-lg border border-[var(--nx-border)] p-2.5">
     <legend className="px-1 text-xs font-semibold text-[var(--nx-text)]">Condition rules</legend>
     <p className="text-xs text-[var(--nx-muted)]">Checks each rule in order and follows the first matching path.</p>

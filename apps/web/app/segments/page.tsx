@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
+import { LEAD_SOURCE_LABELS, leadSourceLabel } from "../../src/lib/leadSource";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
 
@@ -25,23 +26,8 @@ interface SourceAttribution {
   conversionRate: number;
 }
 
-const SOURCE_LABELS: Record<string, string> = {
-  WEBSITE: "Website",
-  META_ADS: "Meta Ads",
-  INSTAGRAM_ADS: "Instagram Ads",
-  WEBSITE_FORM: "Website Form",
-  LEAD_PORTAL: "Lead source",
-  WEBSITE_CHATBOT: "Website Chatbot",
-  AI_CALLING: "AI Calling",
-  EMAIL_MARKETING: "Email Marketing",
-  SMS_MARKETING: "SMS Marketing",
-  WHATSAPP: "WhatsApp",
-  MANUAL: "Manual",
-  IMPORT: "Import",
-  API: "API",
-};
-const sourceLabel = (s: string) => (s === "UNKNOWN" ? "Unknown" : SOURCE_LABELS[s] ?? s);
-const ALL_SOURCES = Object.keys(SOURCE_LABELS);
+const sourceLabel = (s: string) => (s === "UNKNOWN" ? "Unknown" : leadSourceLabel(s));
+const ALL_SOURCES = Object.keys(LEAD_SOURCE_LABELS);
 
 export default function SegmentsPage() {
   const { user, features, loading, signOut } = useAuth({
@@ -234,7 +220,7 @@ export default function SegmentsPage() {
                         : "border-slate-200 text-slate-600 hover:bg-slate-50"
                     }`}
                   >
-                    {SOURCE_LABELS[s]}
+                    {leadSourceLabel(s)}
                   </button>
                 ))}
               </div>
@@ -271,7 +257,7 @@ export default function SegmentsPage() {
               ) : (
                 seg.sources.map((s) => (
                   <span key={s} className="rounded bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">
-                    {SOURCE_LABELS[s] ?? s}
+                    {leadSourceLabel(s)}
                   </span>
                 ))
               )}

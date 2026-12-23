@@ -70,6 +70,8 @@ function emptyDraft() {
   };
 }
 
+const UNFILED = "unfiled";
+
 export default function KnowledgeBasePage() {
   const { user, access, features, loading, signOut } = useAuth({
     required: true,
@@ -85,7 +87,12 @@ export default function KnowledgeBasePage() {
   const [sourceType, setSourceType] = useState<"file" | "page" | "website" | "faq" | "text">("file");
   const sourceDialog = useRef<HTMLDialogElement>(null);
   const [editingBaseId, setEditingBaseId] = useState<string | null>(null);
-  const currentBase = bases.find(base => base.id === baseId);
+  // Sources saved outside any knowledge base still answer customers, so they get their own card.
+  const [unfiled, setUnfiled] = useState(0);
+  const [basesLoaded, setBasesLoaded] = useState(false);
+  const currentBase = baseId === UNFILED
+    ? { id: UNFILED, name: "Other sources", description: "Not filed in a knowledge base.", _count: { entries: unfiled } }
+    : bases.find(base => base.id === baseId);
   const [entries, setEntries] = useState<KnowledgeEntry[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState(emptyDraft());
@@ -108,14 +115,16 @@ export default function KnowledgeBasePage() {
     try {
       const params = new URLSearchParams();
       params.set("limit", "50");
-      if (baseId) params.set("knowledgeBaseId", baseId);
+      if (baseId && baseId !== UNFILED) params.set("knowledgeBaseId", baseId);
+      else params.set("unfiled", "true");
       if (status !== "ALL") params.set("status", status);
       if (search.trim()) params.set("search", search.trim());
       const data = await api.get<EntryListResponse>(
         `/api/v1/knowledge-base?${params.toString()}`,
       );
       setEntries(data.entries);
-      if (baseId && status === "ALL" && !search.trim()) {
+      if ((!baseId || baseId === UNFILED) && status === "ALL" && !search.trim()) setUnfiled(data.pagination.total);
+      else if (baseId && status === "ALL" && !search.trim()) {
         setBases(items => items.map(base => base.id === baseId ? { ...base, _count: { entries: data.pagination.total } } : base));
       }
       if (nextSelectedId && data.entries.some((entry) => entry.id === nextSelectedId)) {
@@ -136,7 +145,7 @@ export default function KnowledgeBasePage() {
     if (!user) return;
     const controller = new AbortController();
     void api.get<typeof bases>("/api/v1/knowledge-base/collections", { signal: controller.signal })
-      .then(setBases).catch(error => { if (!controller.signal.aborted) setErr(error.message); });
+      .then(items => { setBases(items); setBasesLoaded(true); }).catch(error => { if (!controller.signal.aborted) setErr(error.message); });
     return () => controller.abort();
   }, [user]);
 
@@ -255,7 +264,7 @@ export default function KnowledgeBasePage() {
       source: draft.source || undefined,
       sourceUrl: draft.sourceUrl || undefined,
       resyncInterval: draft.resyncInterval || null,
-      ...(includePublish ? { publish: true, knowledgeBaseId: baseId ?? undefined } : {}),
+      ...(includePublish ? { publish: true, knowledgeBaseId: baseId === UNFILED ? undefined : baseId ?? undefined } : {}),
     };
   }
 
@@ -358,7 +367,7 @@ export default function KnowledgeBasePage() {
                 className="nx-workspace-button nx-workspace-button-primary min-h-10">+ Add source</button>
             </div>
           </div>
-          <KnowledgeTestSearch knowledgeBaseId={currentBase.id} className="mt-4" />
+          <KnowledgeTestSearch knowledgeBaseId={currentBase.id === UNFILED ? undefined : currentBase.id} className="mt-4" />
         </section>
       )}
 
@@ -379,7 +388,17 @@ export default function KnowledgeBasePage() {
                 </div>
               </article>
             ))}
+            {unfiled > 0 && <button type="button" className="grid min-h-28 content-start gap-1 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 text-left hover:bg-[var(--nx-surface-raised)]"
+              onClick={() => { setBaseId(UNFILED); newEntry(); }}>
+              <span className="font-semibold">Other sources</span>
+              <span className="text-sm text-[var(--nx-muted)]">Not filed in a knowledge base.</span>
+              <span className="text-xs text-[var(--nx-muted)]">{unfiled} sources</span>
+            </button>}
           </div>
+          {basesLoaded && !bases.length && !unfiled && <div className="rounded-xl border border-dashed border-[var(--nx-border-strong)] bg-[var(--nx-surface)] p-8 text-center">
+            <p className="font-semibold">No knowledge bases yet</p>
+            <p className="mx-auto mt-1 max-w-md text-sm text-[var(--nx-muted)]">Create one, then add your delivery times, policies or price list. AI answers customers only from what you add.</p>
+          </div>}
         </section>
       )}
       <dialog ref={baseDialog} aria-labelledby="new-knowledge-title" onCancel={event => { if (savingBase) event.preventDefault(); }}
@@ -473,7 +492,7 @@ export default function KnowledgeBasePage() {
                   </div>
                   {entry.needsEmbedding && entry.status === "PUBLISHED" && (
                     <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800">
-                      stale
+                      Indexing pending
                     </span>
                   )}
                 </div>

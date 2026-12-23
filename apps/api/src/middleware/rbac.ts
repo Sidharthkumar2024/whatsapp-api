@@ -9,7 +9,7 @@ import {
 } from "@nexaflow/shared";
 import { RequestWithAuth } from "./auth";
 
-function hasPermission(role: UserRole, perm: Permission): boolean {
+export function hasPermission(role: UserRole, perm: Permission): boolean {
   const granted = RolePermissions[role];
   return granted?.includes(perm) ?? false;
 }

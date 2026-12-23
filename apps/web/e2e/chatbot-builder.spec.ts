@@ -745,7 +745,7 @@ test("canvas drop, movement, and wiring survive save and reload", async ({ page,
   await expect(canvas.locator(".react-flow__edge")).toHaveCount(1);
   await reply.getByText("Welcome").click();
   const nextStep = page.getByLabel("Next step", { exact: true });
-  await nextStep.selectOption({ label: await nextStep.getByRole("option", { name: /^END · / }).innerText() });
+  await nextStep.selectOption({ label: await nextStep.getByRole("option", { name: /^End · / }).innerText() });
   await expect(canvas.locator(".react-flow__edge")).toHaveCount(2);
 
   await expect(canvas.getByRole("button", { name: "Publish", exact: true })).toBeDisabled();

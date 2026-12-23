@@ -15,10 +15,10 @@ export const metadata=publicPageMetadata("/product-tour","Take the Nexadly produ
 export default function ProductTour() {
   return <MarketingPageShell light>
     <section className={stage.section} aria-labelledby="tour-title"><div className={stage.inner}>
-      <div className={stage.head}><h1 id="tour-title">See all of Nexadly <em>in one film</em></h1><p>{TOUR_LENGTH}, no sound needed. Pick a chapter to jump ahead.</p></div>
+      <div className={stage.head}><h1 id="tour-title">See inside <em>the real Nexadly</em></h1><p>Recorded in the real product after signing in. {TOUR_LENGTH}, no sound needed.</p></div>
       <TourFilm />
       <div className={styles.linkRow}><a href="#chatbot">See the chatbot →</a><a href="#guided-tour">Try each step yourself →</a><a href="#films">Browse short films →</a><a href="/demos/nexadly-full-tour.mp4" download>Download the film →</a></div>
-      <p className="mt-6 text-[15px] text-[#4b5563]">Names, orders and figures are samples. Nothing here sends a message or changes an account.</p>
+      <p className="mt-6 text-[15px] text-[#4b5563]">The shop, names, orders and figures are samples. No message was sent to a real customer.</p>
     </div></section>
     <section id="chatbot" aria-labelledby="tour-chatbot-title" className={`${stage.dark} ${stage.section} scroll-mt-20`}><IconField />
       <div className={stage.inner}><div className={stage.head}><h2 id="tour-chatbot-title" style={{ color: "#fff" }}>Watch a chatbot <em style={{ color: "#86efac" }}>do the work</em></h2><p style={{ color: "#d3e3d9" }}>Pick a sample. The builder is on the left and the customer’s phone is on the right.</p></div>
