@@ -6,6 +6,7 @@ import { Bot, CalendarCheck, Inbox, Megaphone, Sparkles, Users, Workflow } from 
 import { useEffect, useRef } from "react";
 import { ProductFilmButton } from "../experience/ProductFilmButton";
 import styles from "./showcase.module.css";
+import { TOUR_LENGTH } from "./tourChapters";
 
 const CHATS = [["Asha", "Is the olive one in stock?", "2m"], ["Rohan", "Payment done", "6m"], ["Meera", "Can I come at 5?", "11m"], ["Dev", "Thank you!", "18m"]];
 
@@ -22,7 +23,7 @@ export function FilmStage() {
     return () => { cancelAnimationFrame(frame); removeEventListener("scroll", queue); removeEventListener("resize", queue); };
   }, []);
   return <div ref={scene} className={styles.film}>
-    <div className={styles.filmTitle}><h2 id="film-title"><em>Nexadly</em> at work</h2><p>Watch one order question reach the right teammate.</p><ProductFilmButton label="Watch the 24-second demo" /></div>
+    <div className={styles.filmTitle}><h2 id="film-title"><em>Nexadly</em> at work</h2><p>The full tour: inbox, chatbot, AI, campaigns, orders and bookings.</p><ProductFilmButton label={`Watch the full tour · ${TOUR_LENGTH}`} /></div>
     <div className={styles.desk} aria-hidden="true">
       <div className={styles.board}>
         <div className={styles.rail}><Image src="/brand/nexadly-mark.png" width={26} height={26} alt="" />{[Inbox, Users, Megaphone, Workflow, Bot].map((Icon, index) => <i key={index}><Icon size={17} /></i>)}</div>

@@ -2,10 +2,30 @@ import Link from "next/link";
 import { FilmLibrary } from "../../src/components/marketing/experience/FilmLibrary";
 import { featurePages } from "../../src/components/marketing/data";
 import { MarketingPageShell } from "../../src/components/marketing/MarketingShell";
-import { ProductFilmButton } from "../../src/components/marketing/experience/ProductFilmButton";
 import { GuidedTour } from "../../src/components/marketing/experience/GuidedTour";
-import { FeatureDemo } from "../../src/components/marketing/experience/FeatureDemo";
+import { ChatbotStage } from "../../src/components/marketing/motion/ChatbotStage";
+import { IconField } from "../../src/components/marketing/v3/IconField";
+import { TourFilm } from "../../src/components/marketing/motion/TourFilm";
+import { TOUR_LENGTH } from "../../src/components/marketing/motion/tourChapters";
+import stage from "../../src/components/marketing/v3/stage.module.css";
 import styles from "../../src/components/marketing/experience/experience.module.css";
 import { publicPageMetadata } from "../../src/lib/publicSeo";
-export const metadata=publicPageMetadata("/product-tour","Take the Nexadly product tour","Follow a WhatsApp order enquiry through a shared inbox. Try the interactive tour of contacts, templates, chatbots, campaigns and reports.");
-export default function ProductTour(){return <MarketingPageShell light><section className={styles.featureHero}><div className={styles.heroInner}><div className={styles.heroCopy}><p>THE NEXADLY PRODUCT TOUR</p><h1>Meet the workspace.<br/><span>Follow the possibilities.</span></h1><p>Watch a customer journey unfold, then explore each step yourself. Inbox, contacts, templates, automation and campaigns, with your team in control.</p><div className={styles.heroActions}><ProductFilmButton label="Play the product film"/><a href="#guided-tour">Try the guided tour →</a><a href="#films">Browse videos</a></div><div className={styles.notice}>Sample records and illustrative interactions. No messages, orders or campaigns are created by this tour.</div></div><FeatureDemo slug="inbox"/></div></section><GuidedTour/><FilmLibrary films={Object.entries(featurePages).map(([slug,f])=>({slug,title:f.title,planned:f.status==="coming-soon"}))}/><section className={styles.section}><div className={styles.inner}><div className={styles.sectionHead}><p className={styles.eyebrow}>WATCH AT YOUR OWN PACE</p><h2>The customer journey, in motion.</h2></div><video controls playsInline preload="metadata" poster="/demos/nexadly-saas-tour-poster.jpg" style={{width:"100%",borderRadius:24,marginTop:30}} aria-label="Nexadly original SaaS tour"><source src="/demos/nexadly-saas-tour.mp4" type="video/mp4"/></video><div className={styles.linkRow}><a href="/demos/nexadly-saas-tour.mp4" download>Download product tour →</a><Link href="/features">Explore every feature →</Link></div></div></section></MarketingPageShell>}
+export const metadata=publicPageMetadata("/product-tour","Take the Nexadly product tour","Watch the full Nexadly film, then try the inbox, chatbot builder, AI agent, campaigns, orders, bookings and reports yourself.");
+
+export default function ProductTour() {
+  return <MarketingPageShell light>
+    <section className={stage.section} aria-labelledby="tour-title"><div className={stage.inner}>
+      <div className={stage.head}><h1 id="tour-title">See all of Nexadly <em>in one film</em></h1><p>{TOUR_LENGTH}, no sound needed. Pick a chapter to jump ahead.</p></div>
+      <TourFilm />
+      <div className={styles.linkRow}><a href="#chatbot">See the chatbot →</a><a href="#guided-tour">Try each step yourself →</a><a href="#films">Browse short films →</a><a href="/demos/nexadly-full-tour.mp4" download>Download the film →</a></div>
+      <p className="mt-6 text-[15px] text-[#4b5563]">Names, orders and figures are samples. Nothing here sends a message or changes an account.</p>
+    </div></section>
+    <section id="chatbot" aria-labelledby="tour-chatbot-title" className={`${stage.dark} ${stage.section} scroll-mt-20`}><IconField />
+      <div className={stage.inner}><div className={stage.head}><h2 id="tour-chatbot-title" style={{ color: "#fff" }}>Watch a chatbot <em style={{ color: "#86efac" }}>do the work</em></h2><p style={{ color: "#d3e3d9" }}>Pick a sample. The builder is on the left and the customer’s phone is on the right.</p></div>
+        <ChatbotStage />
+        <p className="mt-10 text-center"><Link href="/features/workflows" className={stage.second}>See every chatbot step</Link></p></div>
+    </section>
+    <GuidedTour />
+    <FilmLibrary films={Object.entries(featurePages).map(([slug, feature]) => ({ slug, title: feature.title, planned: feature.status === "coming-soon" }))} />
+  </MarketingPageShell>;
+}

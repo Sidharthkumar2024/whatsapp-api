@@ -136,7 +136,7 @@
 .tint { background: linear-gradient(#f1fbf4, #fff); }
 .inner { max-width: 1160px; margin: 0 auto; }
 .head { max-width: 760px; margin: 0 auto 44px; text-align: center; }
-.head h2, .split h2 { color: #0a0a0b; font-size: clamp(2rem, 4.2vw, 3.2rem); font-weight: 700; line-height: 1.12; letter-spacing: -.035em; text-wrap: balance; }
+.head h1, .head h2, .split h2 { color: #0a0a0b; font-size: clamp(2rem, 4.2vw, 3.2rem); font-weight: 700; line-height: 1.12; letter-spacing: -.035em; text-wrap: balance; }
 .head em, .split em { color: #15803d; font-style: normal; }
 .head p, .split > div > p { margin-top: 16px; color: #4b5563; font-size: 17px; line-height: 1.65; }
 .split { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 64px; }

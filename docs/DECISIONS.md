@@ -3151,3 +3151,21 @@ in the repository, and invented proof would mislead visitors.
 
 **Consequence:** Existing `TESTIMONIAL` records without a `kind` are not shown on
 the homepage until an admin edits them.
+
+## ADR-117 — The product film is rendered from code
+
+**Date:** 2026-12-23
+
+**Context:** The tour film has to show the chatbot builder and every main area,
+and stay correct when the product changes. Real screens hold account data, and a
+manual screen recording cannot be repeated.
+
+**Decision:**
+- `scripts/product-film/film.html` holds every scene. `record.mjs` stops the
+  page clock at each frame and saves it; `encode.swift` joins the frames into an
+  H.264 MP4 with Apple's encoder. No extra packages are needed on a Mac.
+- All names, orders and figures in the film are samples and are labelled so.
+- The film has no sound. Text is on screen, and a WebVTT caption file goes with
+  it. macOS voices are not used because their licence excludes commercial use.
+- `src/components/marketing/motion/tourChapters.ts` lists the chapter times.
+  Change it, the caption file and the film together.

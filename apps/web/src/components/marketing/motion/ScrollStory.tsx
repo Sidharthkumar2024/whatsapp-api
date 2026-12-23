@@ -1,21 +1,38 @@
 "use client";
 
-// A story told by scrolling: the chat stays in place while the steps move past
+// A story told by scrolling: one chat grows on a phone while the steps move past
 // it, and the line beside them fills. On phones each step shows its own chat.
 // Every step is in the page, so it also reads without JavaScript.
 
+import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import styles from "./motion.module.css";
+import { PhoneFrame } from "./PhoneFrame";
 
-export type StoryLine = readonly ["in" | "out" | "card", string];
+export type StoryLine = readonly ["in" | "out" | "card" | "photo", string];
 export interface StoryStep { key: string; label: string; title: string; text: string; href?: string; link?: string; icon?: ReactNode; lines: readonly StoryLine[] }
+
+const Line = ({ line: [side, text], index }: { line: StoryLine; index: number }) => <span data-side={side} className={side === "photo" ? styles.photo : undefined} style={{ "--i": index } as CSSProperties}>
+  {side === "photo" && <Image src="/demo/sidhita/olive-utility-hoodie.png" width={188} height={132} alt="" />}{text}
+</span>;
+
+/** Everything said so far. Only the newest lines animate in; repeats are dropped. */
+function Feed({ steps, active }: { steps: readonly StoryStep[]; active: number }) {
+  const before = steps.slice(0, active).flatMap((step) => step.lines);
+  const seen = new Set<string>();
+  return <div className={styles.feed}>{[...before, ...steps[active].lines].map((line, at) => {
+    if (seen.has(line[1])) return null;
+    seen.add(line[1]);
+    return <Line key={line[1]} line={line} index={Math.max(0, at - before.length)} />;
+  })}</div>;
+}
 
 function Chat({ step, name }: { step: StoryStep; name: string }) {
   return <div className={styles.chat}>
     <p className={styles.chatHead}><i aria-hidden="true">{name.slice(0, 1)}</i><span>{name}<small>Sample conversation</small></span></p>
-    {step.lines.map(([side, text], index) => <span key={text} data-side={side} style={{ "--i": index } as CSSProperties}>{text}</span>)}
+    {step.lines.map((line, index) => <Line key={line[1]} line={line} index={index} />)}
   </div>;
 }
 
@@ -56,7 +73,7 @@ export function ScrollStory({ steps, label, business = "Your business" }: { step
       </li>)}
     </ol>
     <div className={styles.pinned}>
-      <div className={styles.device} aria-hidden="true"><Chat key={active} step={steps[active]} name={business} /></div>
+      <div className={styles.device} aria-hidden="true"><PhoneFrame name={business} status="Sample conversation"><Feed steps={steps} active={active} /></PhoneFrame></div>
       <div className={styles.dots} role="group" aria-label={`${label}: go to a step`}>
         {steps.map((step, index) => <button key={step.key} type="button" aria-label={step.label} aria-current={index === active ? "step" : undefined} onClick={() => go(index)}><i /></button>)}
       </div>

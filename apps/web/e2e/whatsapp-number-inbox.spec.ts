@@ -994,6 +994,8 @@ test("Inbox assignment filters stay distinct and toolbar icons remain readable i
   await expect(theme).toHaveAttribute("title", "Switch to light mode");
   // The dark WhatsApp toolbar deliberately has its own surface palette.
   // Verify its actual contrast and state changes rather than a global token.
+  // Let the colour change finish before reading the resting colour.
+  await theme.evaluate((button) => Promise.all(button.getAnimations().map((item) => item.finished.catch(() => undefined))));
   const darkToolbar = await controlAppearance(theme);
   expect(darkToolbar.background).not.toBe(lightToolbarBackground);
   expect(darkToolbar.background).not.toBe("rgba(0, 0, 0, 0)");

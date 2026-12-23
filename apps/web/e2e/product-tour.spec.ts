@@ -1,0 +1,85 @@
+import { expect, test } from "@playwright/test";
+import { TOUR_CHAPTERS } from "../src/components/marketing/motion/tourChapters";
+
+test.beforeEach(async ({ page }) => {
+  await page.route("**/api/v1/public/cms?*", (route) => route.fulfill({ json: { success: true, data: [] } }));
+});
+
+test("the reels stay in one row and the buttons move them", async ({ page }) => {
+  for (const width of [390, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 860 });
+    await page.goto("/");
+    const reels = page.getByRole("region", { name: "Short lessons in Hindi" });
+    await reels.scrollIntoViewIfNeeded();
+    const tops = await reels.getByRole("listitem").evaluateAll((cards) => cards.map((card) => Math.round(card.getBoundingClientRect().top)));
+    expect(tops).toHaveLength(6);
+    expect(new Set(tops).size).toBe(1);
+    const row = reels.getByRole("list");
+    await reels.getByRole("button", { name: "Go to reel 1" }).click();
+    await expect.poll(() => row.evaluate((list) => list.scrollLeft)).toBeLessThan(5);
+    await reels.getByRole("button", { name: "Next reel" }).click();
+    await expect.poll(() => row.evaluate((list) => list.scrollLeft)).toBeGreaterThan(100);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  }
+});
+
+test("a reel opens in a player and closes again", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Play reel: Hand a chat to a teammate" }).click();
+  const player = page.getByRole("dialog", { name: "Hand a chat to a teammate" });
+  await expect(player.locator("video")).toHaveAttribute("src", "/demos/reels/support-route.mp4");
+  await player.getByRole("button", { name: "Close reel" }).click();
+  await expect(player).toHaveCount(0);
+});
+
+test("the chatbot sample runs and can be stopped", async ({ page }) => {
+  await page.goto("/");
+  const bot = page.getByRole("region", { name: /Build a chatbot/ });
+  await bot.getByRole("group", { name: "Sample chatbots" }).scrollIntoViewIfNeeded();
+  await expect(bot.getByText("Offer order help")).toBeVisible();
+  await expect(bot.getByRole("button", { name: "Talk to the team" })).toHaveCount(0);
+  await expect(bot.getByText("Talk to the team")).toBeVisible({ timeout: 9000 });
+  await bot.getByRole("button", { name: "Sell in chat" }).click();
+  await expect(bot.getByText("What is the price of the hoodie?")).toBeVisible();
+  await expect(bot.getByRole("button", { name: "Play the chatbot example" })).toBeVisible();
+});
+
+test("a comment brings a private reply and a saved contact", async ({ page }) => {
+  await page.goto("/");
+  const demo = page.getByRole("group", { name: "Comment to message demo" });
+  await expect(demo.getByText("saved to contacts")).toBeAttached();
+  await demo.getByRole("button", { name: "BOOK" }).click();
+  await expect(demo.getByText("Pick a time")).toBeVisible();
+  await expect(demo.getByText("4 pm works")).toBeVisible();
+  await expect(demo.getByText("Wants a visit")).toBeVisible();
+});
+
+test("the full film plays and its chapters jump to the right place", async ({ page, request }) => {
+  const captions = await (await request.get("/demos/nexadly-full-tour.vtt")).text();
+  expect(captions.startsWith("WEBVTT")).toBe(true);
+  await page.goto("/product-tour");
+  await expect(page.getByRole("heading", { level: 1, name: "See all of Nexadly in one film" })).toBeVisible();
+  const film = page.getByLabel("Full Nexadly product tour");
+  await expect.poll(() => film.evaluate((video: HTMLVideoElement) => Math.round(video.duration) || video.error?.code)).toBe(95);
+  const chapters = page.getByRole("list", { name: "Film chapters" });
+  await expect(chapters.getByRole("button")).toHaveCount(TOUR_CHAPTERS.length);
+  await chapters.getByRole("button", { name: "Chatbot" }).click();
+  await expect.poll(() => film.evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThanOrEqual(22);
+  await expect(chapters.getByRole("button", { name: "Chatbot" })).toHaveAttribute("aria-current", "true");
+});
+
+test("the homepage offers the film from the start and from the chatbot part", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: /Watch the full tour/ }).click();
+  await expect(page.getByRole("dialog").locator("source")).toHaveAttribute("src", "/demos/nexadly-full-tour.mp4");
+  await page.getByRole("button", { name: "Close product film" }).click();
+  await page.getByRole("button", { name: "Watch it in the tour" }).click();
+  await expect(page.getByRole("dialog").locator("source")).toHaveAttribute("src", "/demos/nexadly-full-tour.mp4#t=22");
+});
+
+test("nothing moves by itself for people who prefer less motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await page.getByRole("region", { name: /Build a chatbot/ }).scrollIntoViewIfNeeded();
+  await expect(page.getByRole("button", { name: /Pause the (slider|chatbot example|comment example)/ })).toHaveCount(0);
+});

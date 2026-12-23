@@ -16,10 +16,13 @@ import { FilmStage } from "../motion/FilmStage";
 import { IndustryWall } from "../motion/IndustryWall";
 import { IntegrationGalaxy } from "../motion/IntegrationGalaxy";
 import { MessageShowcase } from "../motion/MessageShowcase";
+import { ReelSlider } from "../motion/ReelSlider";
+import { ChatbotStage } from "../motion/ChatbotStage";
+import { CHATBOT_AT } from "../motion/tourChapters";
 import { CustomerWall, PressWall, ProofBand, ProofProvider } from "../motion/Proof";
 import { ScrollEffects } from "../motion/ScrollEffects";
 import { ScrollStory, type StoryStep } from "../motion/ScrollStory";
-import { LandingJournal, OwnedReels } from "../experience/LandingDiscovery";
+import { LandingJournal } from "../experience/LandingDiscovery";
 import { ProductFilmButton } from "../experience/ProductFilmButton";
 import { FAQS } from "../v2/landingContent";
 import { Reveal } from "../v2/Reveal";
@@ -54,11 +57,11 @@ const BROADCAST = [
 
 const icon = (Icon: typeof Send) => <Icon size={17} aria-hidden="true" />;
 const JOURNEY: readonly StoryStep[] = [
-  { key: "enquire", label: "A lead arrives", icon: icon(Magnet), title: "Reply while they are still interested.", text: "Bring enquiries from supported portals, website forms and QR codes into WhatsApp. Save the contact and send your approved welcome message.", href: "/features/lead-sources", link: "See lead sources", lines: [["card", "New enquiry: 2 BHK in Baner"], ["out", "Hi Asha, thanks for asking about Baner. When can we call?"], ["in", "After 5 today"]] },
-  { key: "answer", label: "AI answers", icon: icon(Sparkles), title: "Clear answers, from your own facts.", text: "Your AI agent uses the documents you give it. A teammate can take over the same chat at any point.", href: "/features/ai-agents", link: "See AI agents", lines: [["in", "Is parking included?"], ["out", "Yes, one covered space with each home."], ["card", "Rohan joined the chat"]] },
-  { key: "choose", label: "They choose", icon: icon(ShoppingBag), title: "Show the product without leaving the chat.", text: "Share items from your catalogue and keep the choice, size and questions in one conversation.", href: "/features/commerce", link: "See commerce", lines: [["card", "Linen shirt · ₹1,499"], ["in", "Medium, in white"], ["out", "Added. Anything else?"]] },
+  { key: "enquire", label: "A lead arrives", icon: icon(Magnet), title: "Reply while they are still interested.", text: "Bring enquiries from supported portals, website forms and QR codes into WhatsApp. Save the contact and send your approved welcome message.", href: "/features/lead-sources", link: "See lead sources", lines: [["card", "New lead · website form"], ["out", "Hi Asha, thanks for asking about our winter hoodies. What do you need it for?"], ["in", "A trip to the hills"]] },
+  { key: "answer", label: "AI answers", icon: icon(Sparkles), title: "Clear answers, from your own facts.", text: "Your AI agent uses the documents you give it. A teammate can take over the same chat at any point.", href: "/features/ai-agents", link: "See AI agents", lines: [["in", "Is it warm enough for 5 degrees?"], ["out", "Yes, it is fleece lined and fits over a light layer."], ["card", "Answered from: Fabric guide.pdf"]] },
+  { key: "choose", label: "They choose", icon: icon(ShoppingBag), title: "Show the product without leaving the chat.", text: "Share items from your catalogue and keep the choice, size and questions in one conversation.", href: "/features/commerce", link: "See commerce", lines: [["photo", "Olive utility hoodie · ₹1,499"], ["in", "Medium, please"]] },
   { key: "pay", label: "They pay", icon: icon(CreditCard), title: "Turn a yes into a paid order.", text: "Send a payment link from your connected account and see in the chat when it is paid.", href: "/features/commerce", link: "See payments", lines: [["out", "Here is your link for ₹1,499"], ["card", "Payment received"], ["in", "Done, thank you!"]] },
-  { key: "return", label: "They come back", icon: icon(Repeat2), title: "Stay useful after the sale.", text: "Send order updates, reminders and offers to customers who agreed to hear from you.", href: "/features/campaigns", link: "See campaigns", lines: [["card", "Order delivered"], ["out", "How is the fit?"], ["in", "Great! I want the blue one too"]] },
+  { key: "return", label: "They come back", icon: icon(Repeat2), title: "Stay useful after the sale.", text: "Send order updates, reminders and offers to customers who agreed to hear from you.", href: "/features/campaigns", link: "See campaigns", lines: [["card", "Order delivered"], ["out", "How is the fit?"], ["in", "Great! I want the charcoal one too"]] },
 ];
 
 const FAN = ([
@@ -113,6 +116,13 @@ export function LandingPage() {
           <a className={stage.source} href="https://about.fb.com/news/2025/09/introducing-message-translations-whatsapp/" target="_blank" rel="noreferrer">WhatsApp country figure: Meta, September 2025</a>
         </section>
 
+        <section id="chatbot" aria-labelledby="chatbot-title" className={`${stage.dark} ${stage.section} scroll-mt-20`}>
+          <IconField />
+          <div className={stage.inner}><div className={stage.head}><h2 id="chatbot-title" style={{ color: "#fff" }}>Build a chatbot <em style={{ color: "#86efac" }}>without writing code</em></h2><p style={{ color: "#d3e3d9" }}>Connect the steps, test the chat, then publish. A teammate can take over at any time.</p></div>
+            <ChatbotStage />
+            <div className="mt-12 flex flex-wrap justify-center gap-3"><a href={START} className={stage.start}>Build a chatbot free<ArrowRight size={18} aria-hidden="true" /></a><ProductFilmButton at={CHATBOT_AT} label="Watch it in the tour" /><Link href="/features/workflows" className={stage.second}>See every chatbot step</Link></div></div>
+        </section>
+
         <section aria-labelledby="broadcast-title" className={`${stage.section} ${stage.tint}`}>
           <div className={`${stage.inner} ${stage.split}`}>
             <div><h2 id="broadcast-title">Campaigns people <em>asked to receive</em></h2>
@@ -135,7 +145,7 @@ export function LandingPage() {
         </section>
 
         {!isMetaPublicConnectPaused("social") && <section aria-labelledby="comment-title" className={stage.section}>
-          <div className={stage.inner}><div className={stage.head}><h2 id="comment-title">A comment today. <em>A customer tomorrow.</em></h2><p>Try it: comment on the sample post and see what a keyword can start.</p></div><CommentDemo />
+          <div className={stage.inner}><div className={stage.head}><h2 id="comment-title">A comment today. <em className="inline-block">A customer tomorrow.</em></h2><p>Someone comments a keyword. They get a private reply, and you get a new contact.</p></div><CommentDemo />
             <p className="mt-8 text-center"><Link href="/features/comment-to-dm" className={stage.second}>See comment to message<ArrowRight size={16} aria-hidden="true" /></Link></p></div>
         </section>}
 
@@ -162,7 +172,9 @@ export function LandingPage() {
         </section>
 
         <IndustryWall />
-        <OwnedReels />
+        <section id="reels" aria-labelledby="reels-title" className={`${stage.section} ${stage.tint} scroll-mt-20 overflow-x-clip`}>
+          <div className={stage.inner}><div className={stage.head}><h2 id="reels-title">Short lessons <em>in Hindi</em></h2><p>Six reels, each about one everyday task.</p></div><ReelSlider /></div>
+        </section>
         <ProofBand />
         {/* Pricing */}
         <section id="pricing" aria-labelledby="pricing-title" className="scroll-mt-20 overflow-hidden bg-[#f1fbf5] px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
