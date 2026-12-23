@@ -55,7 +55,7 @@ export function CommentDemo() {
     </div>
     <ol className={styles.checks}>{STEPS.map((text, index) => <li key={text} data-state={index < step ? "done" : index === step ? "now" : "next"}><i aria-hidden="true">{index < step ? <Check size={15} /> : index + 1}</i>{text}</li>)}</ol>
     <div className={styles.direct}>
-      <p className={styles.postHead}><i aria-hidden="true">R</i><span>Private message<small>Sample chat with Asha</small></span></p>
+      <p className={styles.postHead}><i aria-hidden="true">S</i><span>Private message<small>Sample chat with Asha</small></span></p>
       <div className={styles.thread} aria-live={auto ? "off" : "polite"}>
         <div className={styles.quote}><Image src={PHOTO} width={44} height={58} alt="" /><p><small>Asha commented on your post</small><b>{choice.word}</b></p></div>
         {step >= 3 ? <><span data-side="out">{choice.reply}</span><b data-side="out">{choice.button}</b></> : step >= 1 && <em aria-label="Preparing the reply"><i /><i /><i /></em>}
