@@ -1,3 +1,4 @@
+import { ClosingBand } from "../../../src/components/marketing/v3/ClosingBand";
 import { ChatStory } from "../../../src/components/marketing/experience/Stories";
 import { FeatureDemo } from "../../../src/components/marketing/experience/FeatureDemo";
 import experience from "../../../src/components/marketing/experience/experience.module.css";
@@ -137,6 +138,6 @@ export default async function IndustryPage({ params }: { params: Promise<{ slug:
           </ul>
         </div>
       </section>
-    </MarketingPageShell>
+    <ClosingBand /></MarketingPageShell>
   );
 }

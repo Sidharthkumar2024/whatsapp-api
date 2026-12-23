@@ -57,3 +57,21 @@ test("every available feature has its own demo", () => {
   const missing = Object.entries(featurePages).filter(([slug, page]) => page.status !== "coming-soon" && !DEMO_SCENES[slug]).map(([slug]) => slug);
   expect(missing).toEqual([]);
 });
+
+test("the home demo works through a request and then shows the result", async ({ page }) => {
+  await page.goto("/");
+  const demo = page.getByRole("group", { name: "Example tasks in the workspace" });
+  await demo.getByRole("button", { name: /Sales assistant/ }).click();
+  await expect(demo.getByText("Creating the payment link")).toBeVisible();
+  await expect(demo.getByText("Pay ₹1,299")).toBeVisible({ timeout: 8_000 });
+  await expect(demo.getByRole("button", { name: "Play examples" })).toBeVisible();
+});
+
+test("reduced motion shows the finished home demo and does not cycle", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const demo = page.getByRole("group", { name: "Example tasks in the workspace" });
+  await expect(demo.getByText("Needs your approval")).toBeVisible();
+  await demo.getByRole("button", { name: /Booking assistant/ }).click();
+  await expect(demo.getByText("Calendar synced")).toBeVisible();
+});

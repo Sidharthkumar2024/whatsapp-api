@@ -1,3 +1,4 @@
+import { ClosingBand } from "../../src/components/marketing/v3/ClosingBand";
 import { IndustryDirectory } from "../../src/components/marketing/experience/IndustryDirectory";
 import { publicPageMetadata } from "../../src/lib/publicSeo";
 import Link from "next/link";
@@ -25,6 +26,6 @@ export default function IndustriesPage() {
           Don&apos;t see yours? The same chatbots, reminders and campaigns work for any business. <Link href="/contact-us" className="font-semibold text-[#34571b] underline underline-offset-4">Tell us what you need</Link>.
         </p>
       </section>
-    </MarketingPageShell>
+    <ClosingBand /></MarketingPageShell>
   );
 }

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { ClosingBand } from "../../src/components/marketing/v3/ClosingBand";
 import { MarketingPageShell } from "../../src/components/marketing/MarketingShell";
 import { featurePages } from "../../src/components/marketing/data";
 import { CustomerHub } from "../../src/components/marketing/experience/CustomerHub";
@@ -28,6 +29,6 @@ export default function FeaturesPage() {
       </section>
       <section aria-label="Platform feature directory" className={`${stage.section} ${stage.tint}`}><div className={stage.inner}><StoryCards slugs={Object.keys(featurePages)} heading="h2" /></div></section>
       <section className={stage.section}><StorySignup title="Start small, add tools later" lines={["Begin with your inbox and one number", "Build a chatbot when questions repeat", "Send campaigns to people who opted in"]} /></section>
-    </MarketingPageShell>
+    <ClosingBand /></MarketingPageShell>
   );
 }

@@ -12,11 +12,13 @@ import { LandingFilm, LandingIndustries, LandingJournal, OwnedReels } from "../e
 import { ProductFilmButton } from "../experience/ProductFilmButton";
 import { FAQS } from "../v2/landingContent";
 import { Reveal } from "../v2/Reveal";
-import { CHANNEL_STRIP, CLOSING, FAQ_COPY, HERO, PRICING_COPY } from "./content";
+import { CHANNEL_STRIP, FAQ_COPY, PRICING_COPY } from "./content";
+import { ClosingBand } from "./ClosingBand";
 import { DirectMetaNotice } from "./DirectMetaNotice";
 import { Faq } from "./Faq";
 import { Glyph } from "./Glyph";
 import { HeroStage } from "./HeroStage";
+import { IconField } from "./IconField";
 import { LandingHeader } from "./LandingHeader";
 import { LandingTabs, type TabItem } from "./LandingTabs";
 import { PricingCards } from "./PricingCards";
@@ -59,9 +61,9 @@ const TOOLS: readonly TabItem[] = [
 ];
 
 function TwoTone({ id, lead, rest, tone, className = "" }: {
-  id?: string; lead: string; rest: string; tone: "hero" | "light" | "closing"; className?: string;
+  id?: string; lead: string; rest: string; tone: "hero" | "light"; className?: string;
 }) {
-  const leadClass = tone === "hero" ? styles.muted : tone === "closing" ? "text-[#d4d4d8]" : "text-[#0a0a0b]";
+  const leadClass = tone === "hero" ? styles.muted : "text-[#0a0a0b]";
   const restClass = tone === "hero" ? "text-white" : styles.green;
   return (
     <h2 id={id} className={`${styles.heading} ${className}`}>
@@ -97,7 +99,8 @@ export function LandingPage() {
         </section>
 
         <section aria-labelledby="reach-title" className={`${stage.dark} ${stage.band}`}>
-          <h2 id="reach-title"><s>Another unread email.</s>A chat they <em>already use.</em></h2>
+          <IconField />
+          <h2 id="reach-title"><s><span>Another unread email.</span></s>A chat they <em>already use.</em></h2>
           <p>Your customers know how WhatsApp works. Give them one place to ask, choose, pay and come back.</p>
           <dl className={stage.facts}>{[["3 billion+", "people use WhatsApp"], ["180+", "countries"], ["1", "shared inbox for your team"]].map(([value, label]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
           <a className={stage.source} href="https://about.fb.com/news/2025/09/introducing-message-translations-whatsapp/" target="_blank" rel="noreferrer">WhatsApp figures: Meta, September 2025</a>
@@ -177,18 +180,7 @@ export function LandingPage() {
         <LandingJournal />
 
         {/* Closing band */}
-        <section aria-labelledby="closing-title" className={`${styles.closing} relative isolate overflow-hidden px-4 py-24 text-center text-white sm:px-6 lg:px-8 lg:py-32`}>
-          <div className={styles.ctaHalo} aria-hidden="true" />
-          <Reveal>
-            <TwoTone id="closing-title" lead={CLOSING.lead} rest={CLOSING.rest} tone="closing" className="mx-auto max-w-3xl text-[clamp(2.2rem,4.6vw,4rem)]" />
-            <p className="mx-auto mt-6 max-w-xl text-base leading-7 text-white/60">{CLOSING.text}</p>
-            <div className="mt-9 flex flex-wrap justify-center gap-3">
-              <a href={START} className={styles.primaryButton}>{HERO.primary}<ArrowRight aria-hidden="true" className="h-4 w-4" /></a>
-              <a href={SIGN_IN} className={styles.ghostButton}>Sign in<ArrowRight aria-hidden="true" className="h-4 w-4" /></a>
-            </div>
-            <p className="mt-6 text-xs font-medium text-white/40">{HERO.note.join(" · ")}</p>
-          </Reveal>
-        </section>
+        <ClosingBand />
       </main>
 
       <DirectMetaNotice />

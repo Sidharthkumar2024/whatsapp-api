@@ -1,3 +1,4 @@
+import { ClosingBand } from "../../../src/components/marketing/v3/ClosingBand";
 import { FeatureChapters } from "../../../src/components/marketing/experience/Stories";
 import Link from "next/link";
 import {FEATURE_QUESTIONS} from "../../../src/content/featureQuestions";
@@ -18,7 +19,7 @@ type FeatureSlug=keyof typeof featurePages;
 export function generateStaticParams(){return Object.keys(featurePages).map(slug=>({slug}));}
 export async function generateMetadata({params}:{params:Promise<{slug:string}>}){const{slug}=await params;const f=featurePages[slug as FeatureSlug];return f?publicPageMetadata(`/features/${slug}`,f.title,f.intro):{};}
 export default async function FeaturePage({params}:{params:Promise<{slug:string}>}){
- const{slug}=await params;const feature=featurePages[slug as FeatureSlug];if(!feature)notFound();const planned=slug==="claude-mcp";if(feature.status==="coming-soon"&&!planned)return <MarketingPageShell light><section className={styles.section}><div className={styles.inner}><p>Coming soon</p><h1 className="text-4xl font-bold">{feature.title}</h1><p className="my-5">{feature.intro}</p>{feature.bullets.map(line=><p key={line} className="mb-3">{line}</p>)}<div className="my-6"><ProductFilmButton label="Watch concept" slug={slug} title={feature.title}/></div><Link href="/features">All features →</Link></div></section></MarketingPageShell>;const related=Object.entries(featurePages).filter(([key])=>key!==slug&&key!=="claude-mcp").slice(0,3).map(([key])=>key);
+ const{slug}=await params;const feature=featurePages[slug as FeatureSlug];if(!feature)notFound();const planned=slug==="claude-mcp";if(feature.status==="coming-soon"&&!planned)return <MarketingPageShell light><section className={styles.section}><div className={styles.inner}><p>Coming soon</p><h1 className="text-4xl font-bold">{feature.title}</h1><p className="my-5">{feature.intro}</p>{feature.bullets.map(line=><p key={line} className="mb-3">{line}</p>)}<div className="my-6"><ProductFilmButton label="Watch concept" slug={slug} title={feature.title}/></div><Link href="/features">All features →</Link></div></section><ClosingBand /></MarketingPageShell>;const related=Object.entries(featurePages).filter(([key])=>key!==slug&&key!=="claude-mcp").slice(0,3).map(([key])=>key);
  // The lead sources film was made before the feature shipped.
  const film=slug!=="lead-sources";
  return <MarketingPageShell light><PublicBreadcrumbs items={[{label:"Home",path:"/"},{label:"Platform features",path:"/features"},{label:feature.title,path:`/features/${slug}`}]} />
@@ -35,5 +36,5 @@ export default async function FeaturePage({params}:{params:Promise<{slug:string}
    <div className={styles.linkRow}><Link href="/docs">Developer documentation →</Link><Link href="/learn">Setup guides →</Link><Link href="/contact-us">Ask our team →</Link></div></div></section>
   <section className={stage.section}><div className={stage.inner}><Reveal><div className={stage.head}><h2>Works well with</h2></div></Reveal><StoryCards slugs={related} />
    <div className={styles.linkRow}><Link href="/features">All platform features →</Link><Link href="/industries">Solutions by industry →</Link><Link href="/pricing">Compare plans →</Link></div></div></section>
- </MarketingPageShell>;
+ <ClosingBand /></MarketingPageShell>;
 }
