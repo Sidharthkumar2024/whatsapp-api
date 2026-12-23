@@ -5,6 +5,7 @@ import { hasGifTemplateHeader, isNativeGifSender } from "../metaMarketingMessage
 import type {
   SendButtonsArgs,
   SendCatalogArgs,
+  SendProductArgs,
   SendMpmArgs,
   SendContext,
   SendCtaUrlArgs,
@@ -52,6 +53,20 @@ async function postToMeta(
   });
   const data = (await res.json().catch(() => ({}))) as MetaSendResponse;
   if (!res.ok) {
+    // Upstream credentials are separate from the operator's portal session.
+    // Keep these failures non-retryable without forwarding an app-auth status.
+    if (
+      res.status === 401 ||
+      res.status === 403 ||
+      data.error?.code === 190 ||
+      data.error?.code === 102
+    ) {
+      throw new ApiError(
+        ErrorCodes.BAD_REQUEST,
+        502,
+        "WhatsApp connection authentication failed. Reconnect this number or update its Meta access token and permissions in WhatsApp settings, then retry.",
+      );
+    }
     const msg = data.error?.message ?? `Meta API error ${res.status}`;
     throw new ApiError(ErrorCodes.BAD_REQUEST, res.status, msg);
   }
@@ -293,6 +308,14 @@ export const metaProvider: WhatsAppProvider = {
           parameters: { thumbnail_product_retailer_id: args.thumbnailProductId },
         },
       },
+    });
+    return { providerMessageId: unwrapMessageId(res) };
+  },
+
+  async sendProduct(args: SendProductArgs, _ctx?: SendContext): Promise<SendResult> {
+    const res = await postToMeta(`${META_GRAPH_BASE}/${args.phoneNumberId}/messages`, args.accessToken, {
+      messaging_product: "whatsapp", to: args.to, type: "interactive",
+      interactive: { type: "product", body: { text: args.body }, ...(args.footer ? { footer: { text: args.footer } } : {}), action: { catalog_id: args.catalogId, product_retailer_id: args.productRetailerId } },
     });
     return { providerMessageId: unwrapMessageId(res) };
   },

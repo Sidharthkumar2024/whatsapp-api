@@ -1,4 +1,6 @@
+import { WorkspaceBoundary } from "../src/components/WorkspaceBoundary";
 import { WhatsAppCalling } from "../src/components/WhatsAppCalling";
+import { AuthRecoveryProvider } from "../src/components/AuthRecoveryProvider";
 import type { Metadata } from "next";
 import "../src/globals.css";
 import { I18nProvider } from "../src/i18n/I18nProvider";
@@ -58,12 +60,12 @@ export default function RootLayout({
           crossOrigin="anonymous"
         />
         <link
-          href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
           rel="stylesheet"
         />
       </head>
       <body className="h-full antialiased">
-        <I18nProvider>{children}<WhatsAppCalling /></I18nProvider>
+        <I18nProvider><AuthRecoveryProvider><WorkspaceBoundary>{children}</WorkspaceBoundary><WhatsAppCalling /></AuthRecoveryProvider></I18nProvider>
       </body>
     </html>
   );

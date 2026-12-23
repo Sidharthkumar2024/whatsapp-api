@@ -208,15 +208,15 @@ test("report scheduling has one rounded focus ring and keeps the scroll position
   await expect(email).toBeFocused();
   await expect(email).toHaveCSS("outline-style", "none");
   expect(await field.evaluate((element) => parseFloat(getComputedStyle(element).borderRadius))).toBeGreaterThan(0);
-  await expect(field).toHaveCSS("border-top-color", "rgb(15, 111, 80)");
+  await expect(field).toHaveCSS("border-top-color", "rgb(21, 128, 61)");
   await expect(field).not.toHaveCSS("box-shadow", "none");
   await page.evaluate(() => {
     localStorage.setItem("nx-theme", "dark");
     window.dispatchEvent(new Event("nx-theme-changed"));
   });
   await expect(email).toHaveCSS("outline-style", "none");
-  await expect(field).toHaveCSS("border-top-color", "rgb(141, 217, 183)");
-  await expect(field).toHaveCSS("background-color", "rgb(27, 41, 35)");
+  await expect(field).toHaveCSS("border-top-color", "rgb(134, 239, 172)");
+  await expect(field).toHaveCSS("background-color", "rgb(20, 20, 22)");
 
   await email.fill("reports@example.test");
   await format.selectOption("CSV");

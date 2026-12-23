@@ -19,6 +19,8 @@ import {
   buildReviewTemplateParams,
   getReviewTemplateVariableCount,
   listAvailableReviewTemplates,
+  resolveReviewSendConfig,
+  reviewSenderBinding,
 } from "./reviewRequest.service";
 import { enqueueCampaign } from "./campaign.service";
 import { claimDayBeforeAppointmentReminder, hasConfiguredDayBeforeAppointmentReminder, releaseDayBeforeAppointmentReminder } from "./appointmentReminderClaim";
@@ -178,7 +180,12 @@ export async function queueAppointmentReviewRequest(
   if (!receptionist.enabled || !receptionist.reviewRequest || !receptionist.reviewLink) {
     return null;
   }
-  const templates = await listAvailableReviewTemplates(appointment.tenantId);
+  const sender = await resolveReviewSendConfig(appointment.tenantId).catch((error: unknown) => {
+    if (error instanceof ApiError && error.statusCode < 500) return null;
+    throw error;
+  });
+  if (!sender) return null;
+  const templates = await listAvailableReviewTemplates(appointment.tenantId, sender);
   const template = templates.find(
     (item) => getReviewTemplateVariableCount(item.bodyText) === 2,
   );
@@ -201,6 +208,7 @@ export async function queueAppointmentReviewRequest(
     consentAt: appointment.reviewRequestOptInAt.toISOString(),
     consentSource: appointment.reviewRequestOptInSource,
     automation: "POST_VISIT",
+    reviewSender: reviewSenderBinding(sender),
   };
 
   const campaign = await prisma.$transaction(async (tx) => {

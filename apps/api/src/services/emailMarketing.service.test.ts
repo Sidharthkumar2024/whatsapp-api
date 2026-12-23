@@ -3,22 +3,28 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   segmentFindFirst: vi.fn(),
   contactFindMany: vi.fn(),
+  contactFindFirst: vi.fn(),
+  tenantFindFirst: vi.fn(),
   sendEmail: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({
   prisma: {
     segment: { findFirst: mocks.segmentFindFirst },
-    contact: { findMany: mocks.contactFindMany },
+    contact: { findMany: mocks.contactFindMany, findFirst: mocks.contactFindFirst },
+    tenant: { findFirst: mocks.tenantFindFirst },
   },
 }));
 vi.mock("./email.service", () => ({ sendEmail: mocks.sendEmail }));
+vi.mock("./emailUnsubscribe.service", () => ({ emailUnsubscribeUrl: () => "https://api.example.test/public/email-unsubscribe?token=fixture" }));
 
 import { emailBroadcastToSegment, toHtml } from "./emailMarketing.service";
 
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.sendEmail.mockResolvedValue(undefined);
+  mocks.tenantFindFirst.mockResolvedValue({ id: "t1" });
+  mocks.contactFindFirst.mockImplementation(({ where }: { where: { id: string; email: string; emailOptedOut: boolean } }) => where.emailOptedOut ? null : ({ ...where, name: "Asha" }));
 });
 
 describe("toHtml", () => {
@@ -47,7 +53,10 @@ describe("emailBroadcastToSegment", () => {
       if (p.to === "b@x.com") throw new Error("smtp down");
     });
     const result = await emailBroadcastToSegment("t1", "s1", "Sale", "Big sale!");
-    expect(result).toEqual({ total: 2, sent: 1, failed: 1 });
+    expect(result).toEqual({ total: 2, sent: 1, failed: 1, skipped: 0 });
     expect(mocks.sendEmail).toHaveBeenCalledTimes(2);
+    expect(mocks.sendEmail).toHaveBeenCalledWith(expect.objectContaining({
+      to: "a@x.com", tenantId: "t1", requireDelivery: true,
+    }));
   });
 });

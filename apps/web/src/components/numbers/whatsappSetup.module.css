@@ -1,0 +1,442 @@
+.page {
+  display: grid;
+  min-inline-size: 0;
+  gap: 20px;
+  color: var(--nx-text);
+}
+
+.pageHeader {
+  display: grid;
+  gap: 16px;
+  padding-block: 4px;
+}
+
+.headerTop,
+.connectionSummary,
+.sectionHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.headingGroup {
+  display: flex;
+  min-inline-size: 0;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.headingIcon,
+.optionIcon {
+  display: grid;
+  inline-size: 40px;
+  block-size: 40px;
+  flex-shrink: 0;
+  place-items: center;
+  border: 1px solid var(--nx-border);
+  border-radius: 12px;
+  background: var(--nx-surface);
+  color: var(--nx-muted);
+}
+
+.connectionSummary .headingIcon,
+.optionFeatured .optionIcon {
+  border-color: var(--nx-control-selected-border);
+  background: var(--nx-live-soft);
+  color: var(--ag-green-strong);
+}
+
+.connectionSummary > :empty {
+  display: none;
+}
+
+.titleLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.pageTitle {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.3;
+  letter-spacing: -0.025em;
+}
+
+.description {
+  max-inline-size: 68ch;
+  margin-block-start: 6px;
+  color: var(--nx-muted);
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.productBadge,
+.status,
+.optionBadge {
+  display: inline-flex;
+  max-inline-size: 100%;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--nx-border);
+  border-radius: 999px;
+  background: var(--nx-surface-raised);
+  padding: 5px 10px;
+  color: var(--nx-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.statusReady {
+  border-color: var(--nx-success-border);
+  background: var(--nx-success-surface);
+  color: var(--nx-success-text);
+}
+
+.statusBlocked {
+  border-color: var(--nx-danger-border);
+  background: var(--nx-danger-surface);
+  color: var(--nx-danger-text);
+}
+
+.sectionNav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.panel,
+.connectionPanel,
+.numbersPanel {
+  min-inline-size: 0;
+  border: 1px solid var(--nx-border);
+  border-radius: 16px;
+  background: var(--nx-surface);
+  padding: 20px;
+}
+
+.connectionPanel {
+  scroll-margin-block-start: 80px;
+}
+
+.connectionSummary h2,
+.sectionHeader h2 {
+  color: var(--nx-text);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: -0.02em;
+}
+
+.feedback,
+.setupHint {
+  display: flex;
+  min-inline-size: 0;
+  align-items: flex-start;
+  gap: 10px;
+  border: 1px solid var(--nx-border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.feedback > svg,
+.setupHint > svg {
+  margin-block-start: 3px;
+  flex-shrink: 0;
+}
+
+.feedbackText {
+  min-inline-size: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.dismissButton {
+  display: grid;
+  inline-size: 32px;
+  min-inline-size: 32px;
+  block-size: 32px;
+  margin-block: -5px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 8px;
+  color: inherit;
+}
+
+.dismissButton:hover {
+  background: var(--nx-danger-hover);
+}
+
+.dismissButton:focus-visible,
+.page :is(a, button, summary):focus-visible,
+.numbersPanel :is(a, button, summary):focus-visible {
+  outline: 2px solid var(--ag-green-strong);
+  outline-offset: 3px;
+}
+
+.setupHint {
+  margin-block-start: 16px;
+  background: var(--nx-surface-raised);
+  color: var(--nx-muted);
+}
+
+.setupHint a {
+  display: inline-flex;
+  min-block-size: 32px;
+  align-items: center;
+  color: var(--nx-text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.optionsSection {
+  margin-block-start: 20px;
+  border-block-start: 1px solid var(--nx-border);
+  padding-block-start: 20px;
+}
+
+.optionsHeading {
+  margin-block-end: 14px;
+  color: var(--nx-text);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.optionGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 16px;
+}
+
+.optionCard {
+  display: flex;
+  min-inline-size: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  border: 1px solid var(--nx-border);
+  border-radius: 14px;
+  background: var(--nx-surface);
+  padding: 20px;
+}
+
+.optionFeatured {
+  border-color: var(--nx-control-selected-border);
+}
+
+.optionTop {
+  display: flex;
+  inline-size: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-block-end: 16px;
+}
+
+.optionBadge {
+  font-size: 11px;
+}
+
+.optionCard h4 {
+  margin: 0;
+  color: var(--nx-text);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.55;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+.optionDescription {
+  margin-block-start: 8px;
+  color: var(--nx-muted);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.optionFooter {
+  display: flex;
+  inline-size: 100%;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block-start: auto;
+  padding-block-start: 20px;
+}
+
+.optionFooter :is(a, button) {
+  inline-size: 100%;
+  min-block-size: 40px;
+}
+
+.optionDetails {
+  inline-size: 100%;
+  margin-block-start: 12px;
+  color: var(--nx-muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.optionDetails summary {
+  display: inline-flex;
+  min-block-size: 32px;
+  cursor: pointer;
+  align-items: center;
+  gap: 6px;
+  color: var(--nx-text);
+  font-weight: 600;
+  list-style: none;
+}
+
+.optionDetails summary::-webkit-details-marker {
+  display: none;
+}
+
+.optionDetails[open] summary svg {
+  transform: rotate(180deg);
+}
+
+.optionDetails p {
+  margin-block-start: 6px;
+}
+
+.advanced {
+  display: grid;
+  gap: 12px;
+}
+
+.advanced > h2 {
+  margin-block-end: 0;
+  color: var(--nx-text);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.capacityBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-block-start: 20px;
+  border: 1px solid var(--nx-border);
+  border-radius: 12px;
+  background: var(--nx-surface-raised);
+  padding: 12px 16px;
+}
+
+.capacityBar h3 {
+  color: var(--nx-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.capacityBar p {
+  margin-block-start: 4px;
+  color: var(--nx-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.numberCard {
+  display: flex;
+  min-inline-size: 0;
+  flex-direction: column;
+  border: 1px solid var(--nx-border);
+  border-radius: 14px;
+  background: var(--nx-surface);
+  padding: 16px;
+}
+
+.numberSettings {
+  margin-block-start: auto;
+  padding-block-start: 16px;
+}
+
+.numberSettings summary {
+  min-block-size: 32px;
+  border-block-start: 1px solid var(--nx-border);
+  padding-block-start: 12px;
+  color: var(--nx-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@media (min-width: 768px) {
+  .optionGridTwo {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1180px) {
+  .optionGridThree {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 639px) {
+  .page {
+    gap: 16px;
+  }
+
+  .panel,
+  .connectionPanel,
+  .numbersPanel,
+  .optionCard {
+    padding: 16px;
+  }
+
+  .productBadge {
+    margin-inline-start: 52px;
+  }
+
+  .optionTop {
+    margin-block-end: 12px;
+  }
+
+  .sectionNavCompact {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .sectionNavCompact a {
+    min-inline-size: 0;
+    min-block-size: 44px;
+    justify-content: center;
+    padding-inline: 8px;
+    font-size: 12px;
+    line-height: 1.4;
+    text-align: start;
+    white-space: normal;
+  }
+
+  .sectionNavCompact svg {
+    flex-shrink: 0;
+  }
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .page :is(button, .optionFooter a),
+  .numbersPanel :is(a, button) {
+    min-block-size: 44px;
+  }
+
+  .dismissButton {
+    min-inline-size: 44px;
+    margin-block: -10px;
+  }
+
+  .optionDetails summary,
+  .setupHint a,
+  .numberSettings summary {
+    min-block-size: 44px;
+  }
+}

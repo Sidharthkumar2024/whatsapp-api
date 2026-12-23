@@ -127,6 +127,8 @@ const HIDDEN_PALETTE_ACTIONS = new Set([
 ]);
 
 const ACTION_DESCRIPTIONS: Record<string, string> = {
+  AI_CLASSIFY_INTENT: "Identify the intent and route with a Switch",
+  AI_SUMMARIZE: "Prepare a conversation summary for the next step",
   START: "Start the chatbot", END: "Finish this path", MESSAGE: "Send text with optional variables",
   IMAGE: "Send a JPEG or PNG with a caption", VIDEO: "Send a video with a caption", AUDIO: "Send an audio file",
   DOCUMENT: "Send a PDF or other document", LOCATION: "Send a map pin", BUTTONS: "Offer up to three quick replies",
@@ -138,7 +140,7 @@ const ACTION_DESCRIPTIONS: Record<string, string> = {
   PAYMENT: "Send a WhatsApp payment request for an order",
 };
 const MESSAGE_TYPES: Record<string, { label: string; defaults: Record<string, unknown> }> = {
-  MESSAGE: { label: "Text", defaults: { text: "Hello!" } },
+  MESSAGE: { label: "Text", defaults: { text: "" } },
   IMAGE: { label: "Image", defaults: { mediaUrl: "", caption: "" } },
   VIDEO: { label: "Video", defaults: { mediaUrl: "", caption: "" } },
   AUDIO: { label: "Audio", defaults: { mediaUrl: "" } },
@@ -147,8 +149,8 @@ const MESSAGE_TYPES: Record<string, { label: string; defaults: Record<string, un
   LOCATION: { label: "Location", defaults: { latitude: "", longitude: "", name: "", address: "" } },
   ASK_LOCATION: { label: "Ask for location", defaults: { question: "Please share your location.", saveAs: "location", retries: 1, retryMessage: "", timeoutSeconds: 0 } },
   CONTACT_CARD: { label: "Contact card", defaults: { contacts: [{ name: "", phone: "", email: "", organization: "" }] } },
-  BUTTONS: { label: "Reply buttons", defaults: { body: "", buttons: [{ id: "btn_1", title: "" }], waitForButtonReply: true } },
-  LIST: { label: "List", defaults: { body: "", buttonLabel: "Menu", rows: [{ id: "row_1", title: "" }] } },
+  BUTTONS: { label: "Reply buttons", defaults: { body: "", buttons: [{ id: "btn_1", title: "Button 1" }, { id: "btn_2", title: "Button 2" }], waitForButtonReply: true } },
+  LIST: { label: "List", defaults: { body: "", buttonLabel: "Menu", rows: [{ id: "row_1", title: "List 1" }, { id: "row_2", title: "List 2" }] } },
   CTA_URL: { label: "Link button", defaults: { body: "", displayText: "Open", url: "https://" } },
   CATALOG: { label: "Catalog", defaults: { body: "", thumbnailProductId: "" } },
   PRODUCT_LIST: { label: "Product list", defaults: { catalogId: "", header: "Shop with us", body: "Browse our products and add to cart:", sectionTitle: "Products", footer: "" } },
@@ -161,7 +163,7 @@ const FALLBACK_MESSAGE_TYPES = new Set(["MESSAGE", "IMAGE", "VIDEO", "AUDIO", "D
 const MEDIA_MESSAGE_KINDS: Record<string, WaMediaKind> = { IMAGE: "image", VIDEO: "video", AUDIO: "audio", DOCUMENT: "document", STICKER: "sticker" };
 const stopOutsideWindow = { fallbackTemplateId: null, fallbackBodyParams: [] };
 const CONDITION_OUTPUTS = [{ key: "yes", label: "Yes" }, { key: "no", label: "No" }];
-const editorControl = "inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2.5 text-sm font-medium text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] active:bg-[var(--nx-live-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] aria-pressed:border-[var(--ag-green-strong)] aria-pressed:bg-[var(--nx-live-soft)] aria-pressed:text-[var(--ag-green-strong)] aria-expanded:border-[var(--ag-green-strong)] aria-expanded:bg-[var(--nx-live-soft)] aria-expanded:text-[var(--ag-green-strong)] disabled:opacity-50";
+const editorControl = "inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] px-2 text-xs font-medium text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] active:bg-[var(--nx-live-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] aria-pressed:border-[var(--ag-green-strong)] aria-pressed:bg-[var(--nx-live-soft)] aria-pressed:text-[var(--ag-green-strong)] aria-expanded:border-[var(--ag-green-strong)] aria-expanded:bg-[var(--nx-live-soft)] aria-expanded:text-[var(--ag-green-strong)] disabled:opacity-50";
 const triggerControl = "nodrag nopan grid size-7 shrink-0 place-items-center rounded-full border shadow-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current";
 const triggerAddTone = "border-[#059669] bg-[#ecfdf5] text-[#065f46] hover:bg-[#d1fae5] dark:border-emerald-400 dark:bg-[#1c4938] dark:text-emerald-200 dark:hover:bg-[#285d47]";
 const triggerRemoveTone = "border-[#ef4444] bg-[#fef2f2] text-[#b91c1c] hover:bg-[#fee2e2] dark:border-red-400 dark:bg-[#4a232a] dark:text-red-200 dark:hover:bg-[#623039]";
@@ -319,7 +321,7 @@ function NexaNodeCard({
 }: {
   id: string;
   data: {
-    label: string; action: string; type: string; category?: string; isEntry?: boolean; subtitle?: string; outputs?: BranchOutput[];
+    label: string; action: string; type: string; category?: string; isEntry?: boolean; subtitle?: string; choices?: string[]; outputs?: BranchOutput[];
     stats?: { reached: number; stopped: number };
     inPreview?: boolean;
     canAddTriggerStep?: boolean;
@@ -362,7 +364,7 @@ function NexaNodeCard({
           )}
       </div>
       <div className="px-2.5 py-2 text-xs">
-        <div className="truncate font-mono text-[10px] text-[var(--nx-muted)]">{data.label}</div>
+
         {data.stats && (
           <div className="mt-1 flex gap-1 text-[10px]" aria-label={`${data.stats.reached} sessions reached this step, ${data.stats.stopped} stopped here`}>
             <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-semibold text-emerald-800">{data.stats.reached} reached</span>
@@ -373,6 +375,7 @@ function NexaNodeCard({
           <div className="mt-1 line-clamp-2 break-words text-[var(--nx-text)]">{data.subtitle}</div>
         )}
       </div>
+      {data.choices?.length && !outputs ? <div className="border-t border-[var(--nx-border)] px-3 py-2 space-y-1">{data.choices.map((choice, i) => <div key={i} className="rounded border border-[var(--nx-border)] px-2 py-1 text-xs">{choice}</div>)}</div> : null}
       {outputs ? (
         <div className="border-t border-[var(--nx-border)] px-3 py-1 text-right text-xs text-[var(--nx-text)]">
           {outputs.map((output) => (
@@ -544,6 +547,12 @@ function makeSubtitle(node: NexaNode): string | undefined {
   return undefined;
 }
 
+function makeChoices(node: NexaNode): string[] | undefined {
+  if (node.type === "LIST" && Array.isArray(node.config.rows)) return node.config.rows.map((row, index) => typeof row.title === "string" && row.title.trim() ? row.title : `List ${index + 1}`);
+  if (node.type === "BUTTONS") return configuredButtons(node.config).map((button, index) => button.title?.trim() || `Button ${index + 1}`);
+  return undefined;
+}
+
 function makeCanvasNode(node: NexaNode, action: string, position: EditorPosition, selected = false): RFNode {
   const title = stepName(node).trim() || action;
   return {
@@ -560,6 +569,7 @@ function makeCanvasNode(node: NexaNode, action: string, position: EditorPosition
       type: node.type,
       isEntry: node.isEntry,
       subtitle: makeSubtitle(node),
+      choices: makeChoices(node),
       outputs: branchOutputs(node),
     },
   };
@@ -773,6 +783,7 @@ export function FlowEditor({
       node,
       label: actionLabels.get(node.type) ?? node.type,
       subtitle: makeSubtitle(node),
+      choices: makeChoices(node),
     })).filter(({ node, label, subtitle }) => [node.id, node.type, label, stepName(node), subtitle, node.config.text, node.config.body]
       .some((value) => typeof value === "string" && value.toLowerCase().includes(search)));
   }, [actionLabels, nexaNodes, stepQuery]);
@@ -957,7 +968,8 @@ export function FlowEditor({
       const byId = new Map(remaining.map((node) => [node.id, node]));
       setRfNodes((nodes) => nodes.map((canvasNode) => {
         const node = byId.get(canvasNode.id);
-        return node ? { ...canvasNode, data: { ...canvasNode.data, subtitle: makeSubtitle(node), outputs: branchOutputs(node) } } : canvasNode;
+        return node ? { ...canvasNode, data: { ...canvasNode.data, subtitle: makeSubtitle(node),
+      choices: makeChoices(node), outputs: branchOutputs(node) } } : canvasNode;
       }));
       setRfEdges((edges) => edges.filter((edge) => !removed.has(edge.source) && !removed.has(edge.target)));
       setSelectedId((id) => id && removed.has(id) ? null : id);
@@ -1197,6 +1209,7 @@ export function FlowEditor({
                 action,
                 type: nextNode.type,
                 subtitle: makeSubtitle(nextNode),
+                choices: makeChoices(nextNode),
                 outputs: branchOutputs(nextNode),
               },
             }
@@ -1376,7 +1389,7 @@ export function FlowEditor({
 
   return (
     <section ref={editorRef} aria-label="Chatbot canvas" className="flex min-h-0 flex-col gap-2 xl:flex-1">
-      <div role="group" aria-label="Chatbot builder controls" className="sticky top-14 z-10 flex shrink-0 flex-wrap items-center gap-1.5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2">
+      <div role="group" aria-label="Chatbot builder controls" className="nx-scroll sticky top-0 z-10 flex min-w-0 shrink-0 items-center gap-1 overflow-x-auto overscroll-x-contain rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1.5 xl:flex-wrap xl:overflow-visible [&>button]:!min-h-8 [&>button]:!px-2 [&>button]:!text-xs">
         {triggerSettings && <button ref={triggerButtonRef} type="button" aria-expanded={triggerOpen} onClick={() => {
           if (triggerOpen) clearCanvasSelection();
           else if (startNode) focusCanvasStep(startNode.id);
@@ -1455,17 +1468,17 @@ export function FlowEditor({
           <AlertTriangle aria-hidden="true" size={16} /> {errorCount ? `${errorCount} to fix` : `${readiness.length} to review`}
         </button>}
         {publishAction?.(dirty || saving, getDefinition)}
-        <span role="status" className={`rounded-full px-2.5 py-1 text-xs font-medium ${dirty || triggerDirty ? "bg-amber-100 text-amber-800" : "bg-emerald-50 text-emerald-800"}`}>
+        <span role="status" className={`shrink-0 whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-medium ${dirty || triggerDirty ? "bg-amber-100 text-amber-800" : "bg-emerald-50 text-emerald-800"}`}>
           {dirty || triggerDirty ? "Unsaved changes" : "Draft up to date"}
         </span>
         {saveError && <span role="alert" className="rounded-md bg-red-50 px-2 py-1 text-xs text-red-700">{saveError}</span>}
       </div>
       <div className="grid min-w-0 gap-2 xl:min-h-0 xl:flex-1 xl:grid-rows-[minmax(0,1fr)] xl:grid-cols-[14rem_minmax(0,1fr)_21rem]">
       {/* Left palette */}
-      <aside aria-label="Bot actions" className="flex max-h-52 min-h-0 flex-col overflow-hidden rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] xl:max-h-none">
-        <div className="border-b border-[var(--nx-border)] p-3">
+      <aside aria-label="Bot actions" className="flex max-h-40 min-h-0 flex-col overflow-hidden rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] xl:max-h-none">
+        <div className="border-b border-[var(--nx-border)] p-2">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-[var(--nx-text)]">Bot actions</h2>
+            <h2 className="text-xs font-semibold text-[var(--nx-text)]">Bot actions</h2>
             {addingAfterId && <button type="button" onClick={cancelConnectedAdd} aria-label="Cancel connected add" title="Cancel connected add" className="grid size-7 shrink-0 place-items-center rounded-lg text-[var(--nx-text)] hover:bg-[var(--nx-control-selected)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]"><X aria-hidden="true" className="size-4" /></button>}
           </div>
           <div className="relative">
@@ -1479,7 +1492,7 @@ export function FlowEditor({
             <p role="status" className="mt-2 rounded-lg border border-[var(--nx-control-selected-border)] bg-[var(--nx-live-soft)] px-2 py-1.5 text-xs text-[var(--nx-text)]">Choose an action to connect.</p>
           )}
         </div>
-        <div className="space-y-3 overflow-y-auto p-2">
+        <div className="space-y-2 overflow-y-auto p-1.5">
             {PALETTE_GROUP_ORDER.flatMap((group) => {
               const inGroup = visibleNodeTypes.filter((nt) => (nt.category ?? "Other") === group ||
                 (group === "Other" && !PALETTE_GROUP_ORDER.includes(nt.category ?? "Other")));
@@ -1492,16 +1505,17 @@ export function FlowEditor({
                 {inGroup.map((nt) => {
                   const Icon = ACTION_ICONS[nt.type] ?? GroupIcon;
                   return <button key={nt.type} type="button" draggable aria-label={nt.label}
+                    title={ACTION_DESCRIPTIONS[nt.type] ? `${nt.label}: ${ACTION_DESCRIPTIONS[nt.type]}` : nt.label}
                     onDragStart={(event) => {
                       event.dataTransfer.setData("application/reactflow", nt.type);
                       event.dataTransfer.effectAllowed = "move";
                     }}
                     onClick={() => addNodeOfType(nt.type)}
-                    className="flex w-full cursor-grab items-center gap-2 rounded-lg px-2 py-1.5 text-start text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] active:cursor-grabbing active:bg-[var(--nx-live-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]">
-                    <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${GROUP_TONES[group] ?? GROUP_TONES.Data}`}><Icon aria-hidden="true" className="h-4 w-4" /></span>
+                    className="flex min-h-9 w-full cursor-grab items-center gap-2 rounded-lg px-2 py-1 text-start text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] active:cursor-grabbing active:bg-[var(--nx-live-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]">
+                    <span className={`grid size-6 shrink-0 place-items-center rounded-md ${GROUP_TONES[group] ?? GROUP_TONES.Data}`}><Icon aria-hidden="true" className="size-3.5" /></span>
                     <span className="min-w-0">
-                      <span className="block text-xs font-semibold">{nt.label}</span>
-                      {ACTION_DESCRIPTIONS[nt.type] && <span className="block text-[11px] leading-tight text-[var(--nx-muted)]">{ACTION_DESCRIPTIONS[nt.type]}</span>}
+                      <span className="block whitespace-normal text-left text-xs font-medium">{nt.label}</span>
+                      {ACTION_DESCRIPTIONS[nt.type] && <span className="sr-only">{ACTION_DESCRIPTIONS[nt.type]}</span>}
                     </span>
                   </button>;
                 })}
@@ -1561,7 +1575,7 @@ export function FlowEditor({
           fitView
         >
           <Background gap={18} size={1.25} />
-          <MiniMap pannable zoomable className="hidden overflow-hidden rounded-lg border border-[var(--nx-border)] sm:block" />
+          <MiniMap pannable zoomable style={{ width: 144, height: 96 }} className="hidden overflow-hidden rounded-lg border border-[var(--nx-border)] sm:block" />
           <Controls position="bottom-left" orientation="horizontal" aria-label="Canvas zoom and view"
             className="gap-0.5 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1 [&_.react-flow__controls-button]:!size-9 [&_.react-flow__controls-button]:!rounded-xl [&_.react-flow__controls-button]:!border-0 [&_.react-flow__controls-button:active]:!bg-[var(--nx-control-selected)] [&_.react-flow__controls-button:focus-visible]:outline [&_.react-flow__controls-button:focus-visible]:outline-2 [&_.react-flow__controls-button:focus-visible]:-outline-offset-2 [&_.react-flow__controls-button:focus-visible]:outline-[var(--ag-green-strong)] [&_.react-flow__controls-button_svg]:!max-h-4 [&_.react-flow__controls-button_svg]:!max-w-4" />
         </ReactFlow>
@@ -1745,7 +1759,7 @@ export function FlowEditor({
       </div>
 
       {/* Right config panel */}
-      <aside aria-label="Step settings" className="min-h-0 overflow-y-auto rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
+      <aside aria-label="Step settings" className="min-h-0 overflow-y-auto rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3">
         {triggerSettings && triggerOpen && <div className="mb-3 space-y-3 border-b border-[var(--nx-border)] pb-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-[var(--nx-text)]">Trigger settings</h2>
@@ -1758,7 +1772,7 @@ export function FlowEditor({
         </div>}
         {selectedNode ? (
           <div className="space-y-3">
-            <div className="sticky -top-4 z-10 -mx-4 -mt-4 flex flex-wrap items-start justify-between gap-2 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] px-4 py-3">
+            <div className="sticky -top-3 z-10 -mx-3 -mt-3 flex flex-wrap items-start justify-between gap-2 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2">
               <div className="min-w-0 flex-1">
                 <h2 className="text-xs font-medium text-[var(--nx-muted)]">Step settings</h2>
                 <p className="mt-1 flex flex-wrap items-center gap-2 break-words text-sm font-semibold text-[var(--nx-text)]">{actionLabels.get(selectedNode.type) ?? selectedNode.type}
@@ -1790,7 +1804,7 @@ export function FlowEditor({
             {MESSAGE_TYPES[selectedNode.type] && (
               <fieldset>
                 <legend className="mb-1.5 text-xs font-medium text-[var(--nx-text)]">Message type</legend>
-                <div className="grid grid-cols-4 gap-1">
+                <div className="grid grid-cols-3 gap-1">
                   {messageTypes.map(([type, { label }]) => {
                     const Icon = ACTION_ICONS[type] ?? MessageSquare;
                     return <button key={type} type="button" aria-pressed={selectedNode.type === type}
@@ -1805,8 +1819,9 @@ export function FlowEditor({
             )}
 
             {selectedNode.type === "MESSAGE" && <>
-              <p className="text-xs text-[var(--nx-muted)]">Plain text with optional variables</p>
+              <p className="text-xs text-[var(--nx-muted)]">Write a draft, then use Test chatbot. Adding a step does not send anything.</p>
               <MessageStepFields key={selectedNode.id} config={selectedNode.config} patch={patchSelectedConfig} nodes={nexaNodes} />
+              <CustomerBubble text={String(selectedNode.config.text ?? "")} />
               <MessageFallbackFields key={`fallback:${selectedNode.id}`} config={selectedNode.config} patch={patchSelectedConfig} />
             </>}
             {MEDIA_MESSAGE_KINDS[selectedNode.type] && <MediaStepFields
@@ -1899,6 +1914,7 @@ export function FlowEditor({
                     className={fieldInput}
                   />
                 </label>
+                {nexaNodes.some(node=>node.type==="AI_CLASSIFY_INTENT") && <button type="button" className={editorControl} onClick={()=>patchSelectedConfig({field:"aiIntent"})}>Match AI intent</button>}
                 <p className="text-xs text-[var(--nx-muted)]">Match the whole value, ignoring case. Choose a next step or connect an output on the canvas.</p>
                 {"branches" in selectedNode.config && (
                   <p className="text-xs text-amber-800">Older config-only branches were inactive. Use these controls to add their paths.</p>
@@ -2340,6 +2356,27 @@ const messageVariableGroups = [
   { label: "Conversation", variables: [{ key: "triggerText", label: "Incoming message" }, { key: "lastReplyText", label: "Last reply" }] },
 ];
 
+function CustomerBubble({ text, buttons }: {text:string; buttons?:{title?:string}[]}) {
+  const samples = new Map([["first_name","Asha"],["name","Asha Patel"],["phone","+919000000000"]]);
+  let dynamic = false;
+  const render = (value:string) => value.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (token,key) => {
+    const sample = !buttons && samples.get(key);
+    if (sample) return sample;
+    dynamic = true;
+    return token;
+  });
+  const body = render(text);
+  const choices = buttons?.map(b=>render(b.title ?? "").trim().slice(0,20)).filter(Boolean).slice(0,3);
+  return <section aria-label="Customer preview" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-slate-900">
+    <strong>Customer preview · sample</strong>
+    <div className="mt-2 max-h-48 overflow-auto rounded-lg rounded-tl-none bg-white p-3 shadow-sm">
+      <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{body.trim()?body:"Write a message above to preview it."}</p>
+      {choices?.map((title,index)=><div key={index} className="mt-2 border-t pt-2 text-center font-medium text-emerald-800">{title}</div>)}
+    </div>
+    {dynamic && <p className="mt-2">Braced values depend on earlier steps. Missing values are blank when sent.</p>}
+  </section>;
+}
+
 function MessageStepFields({ config, patch, nodes }: {
   config: NexaNode["config"];
   patch: (config: NexaNode["config"]) => void;
@@ -2350,6 +2387,8 @@ function MessageStepFields({ config, patch, nodes }: {
   const selection = useRef<{ start: number; end: number } | null>(null);
   const insertedCaret = useRef<number | null>(null);
   const stepVariables = Array.from(new Set(nodes.flatMap((node) => {
+    if (node.type === "AI_CLASSIFY_INTENT") return ["aiIntent","aiIntentConfidence"];
+    if (node.type === "AI_SUMMARIZE") return [typeof node.config.outputVar === "string" ? node.config.outputVar : "aiSummary"];
     const name = node.type === "SET_VARIABLE" || node.type === "SAVE_WHATSAPP_NUMBER" ? node.config.name
       : node.type === "ASK_QUESTION" || node.type === "ASK_LOCATION" ? node.config.saveAs : null;
     return typeof name === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? [name] : [];
@@ -2694,6 +2733,27 @@ function SendFormConfig({
   );
 }
 
+function IntentSettings({config,patch}: {config: Record<string, unknown>;patch:(p:Record<string,unknown>)=>void}) {
+  const [entry,setEntry]=useState("");
+  const labels=Array.isArray(config.labels)?config.labels.filter((s):s is string=>typeof s==="string"):["general","sales","support"];
+  const value=entry.trim().toLowerCase();
+  const valid=!!value && !["unknown","default","__proto__","prototype","constructor"].includes(value)
+    && labels.length<24 && !labels.some(label=>label.toLowerCase()===value);
+  function add(){if(valid){patch({labels:[...labels,value]});setEntry("");}}
+  return <fieldset className="space-y-2 text-xs">
+    <legend className="font-semibold">Customer intents</legend>
+    <div className="flex flex-wrap gap-1">{labels.map((label,i)=><button key={i} type="button" className={editorControl}
+      aria-label={"Remove intent "+label} disabled={labels.length===1} onClick={()=>patch({labels:labels.filter((_,j)=>i!==j)})}>{label} ×</button>)}</div>
+    <div className="flex gap-2"><input className={fieldInput} aria-label="New intent" placeholder="e.g. return request" value={entry} maxLength={60}
+      onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();add();}}} onChange={e=>setEntry(e.target.value)}/>
+      <button type="button" className={editorControl} onClick={add} disabled={!valid}>Add intent</button></div>
+    <p className="text-[var(--nx-muted)]">{value && !valid?"Enter a unique, non-reserved intent. Maximum 24.":"Add a Switch after this step and match aiIntent. Use the default route for unknown or unmatched replies."}</p>
+    <label className="block">Business context<textarea className={fieldInput} rows={3} maxLength={1500} placeholder="Explain how your team distinguishes these requests." value={typeof config.context==="string"?config.context:""} onChange={e=>patch({context:e.target.value})}/></label>
+    <label className="block">Text to classify<input className={fieldInput} value={typeof config.text==="string"?config.text:""} placeholder="Incoming message by default" onChange={e=>patch({text:e.target.value})}/></label>
+    <p>Outputs <code>aiIntent</code> and <code>aiIntentConfidence</code>. Real classification uses the configured AI service.</p>
+  </fieldset>;
+}
+
 function NodeConfigForm({
   type,
   config,
@@ -2713,6 +2773,18 @@ function NodeConfigForm({
     typeof config[k] === "number" ? (config[k] as number) : d;
 
   switch (type) {
+    case "AI_CLASSIFY_INTENT":
+      return <IntentSettings config={config} patch={patch}/>;
+    case "AI_SUMMARIZE":
+      return <fieldset className="space-y-3 text-xs">
+        <legend className="font-semibold">Conversation summary</legend>
+        <label className="block">Summary focus<textarea rows={3} maxLength={1500} value={str("focus")} onChange={e=>patch({focus:e.target.value})} className={fieldInput}/></label>
+        <label className="block">Recent messages<select value={num("lookback",40)} onChange={e=>patch({lookback:Number(e.target.value)})} className={fieldInput}>
+          {Array.from(new Set([5,10,20,40,50,num("lookback",40)])).map(n=><option key={n} value={n}>{n}</option>)}
+        </select></label>
+        <label className="block">Text if there is no chat<textarea rows={2} className={fieldInput} value={str("text")} placeholder="Incoming message by default" onChange={e=>patch({text:e.target.value})}/></label>
+        <p>Saved as <code>{str("outputVar","aiSummary")}</code> for later steps. Use Add note to share the summary with your team.</p>
+      </fieldset>;
     case "SEND_TEMPLATE": {
       const params = Array.isArray(config.bodyParams)
         ? (config.bodyParams as unknown[]).map(String).join(", ")
@@ -3395,6 +3467,8 @@ function ButtonsForm({
   const branching = config.waitForButtonReply === true;
   return (
     <div className="space-y-2">
+      <CustomerBubble text={body} buttons={buttons} />
+      <p className="text-xs text-[var(--nx-muted)]">{branching ? "Each reply can open a different branch. Test each button before publishing." : "The bot continues immediately. Enable waiting to route each button separately."}</p>
       <label className="block text-xs font-medium text-[var(--nx-muted)]">
         Body text
         <textarea
@@ -3417,7 +3491,7 @@ function ButtonsForm({
             ids.add(id);
             return { ...button, id };
           });
-          patch({ waitForButtonReply: true, buttons: normalized.length ? normalized : [{ id: "btn_1", title: "" }] });
+          patch({ waitForButtonReply: true, buttons: normalized.length ? normalized : [{ id: "btn_1", title: `Button ${buttons.length + 1}` }] });
         }} />
         Wait for a reply and use separate paths
       </label>
@@ -3455,7 +3529,7 @@ function ButtonsForm({
         <button
           type="button"
           onClick={() =>
-            patch({ buttons: [...buttons, { id: nextButtonId(new Set(buttons.map(({ id }) => id))), title: "" }] })
+            patch({ buttons: [...buttons, { id: nextButtonId(new Set(buttons.map(({ id }) => id))), title: `Button ${buttons.length + 1}` }] })
           }
           className="rounded-md border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50"
         >
@@ -3515,12 +3589,13 @@ function ListForm({
             <input
               value={typeof r.title === "string" ? r.title : ""}
               maxLength={24}
-              placeholder={`Row ${i + 1} title`}
+              aria-label={`List ${i + 1} title`} placeholder={`List ${i + 1}`}
               onChange={(e) => setRow(i, { title: e.target.value })}
               className={fieldInput}
             />
             <button
               type="button"
+              aria-label={`Remove list ${i + 1}`}
               onClick={() => patch({ rows: rows.filter((_, idx) => idx !== i) })}
               className="rounded p-1 text-red-500 hover:bg-red-50"
               title="Remove"
@@ -3540,7 +3615,7 @@ function ListForm({
       {rows.length < 10 && (
         <button
           type="button"
-          onClick={() => patch({ rows: [...rows, { id: `row_${rows.length + 1}`, title: "" }] })}
+          onClick={() => patch({ rows: [...rows, { id: `row_${Date.now().toString(36)}`, title: `List ${rows.length + 1}` }] })}
           className="rounded-md border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50"
         >
           + Add row

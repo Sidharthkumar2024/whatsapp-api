@@ -1,10 +1,11 @@
 import { prisma, type Plan, type Prisma, type Subscription } from "@nexaflow/db";
 import { ApiError, ErrorCodes, PlanName, SubscriptionStatus, TenantStatus, TenantType } from "@nexaflow/shared";
 import { logAudit, type AuditInput } from "./audit.service";
-import { lockTenantPlans } from "./customerPlanLock.service";
+import { lockCustomerPlanCatalog, lockTenantPlans } from "./customerPlanLock.service";
 import { addPlanMonths, customerPlanPeriodMonths, directPlanRank } from "./customerPlanUpgrade.service";
+import { selectCurrentCustomerCatalogPlans } from "./customerCatalogRevision";
 
-const directPlans = [PlanName.STARTER, PlanName.SOLO, PlanName.GROWTH, PlanName.PRO];
+const directPlans = [PlanName.STARTER, PlanName.SOLO, PlanName.GROWTH, PlanName.PRO, PlanName.PRO_PLUS];
 const directWorkspace = { type: TenantType.DIRECT, status: TenantStatus.ACTIVE, parentTenantId: null } as const;
 type Actor = Pick<AuditInput, "userId" | "ipAddress" | "userAgent">;
 type PlanChoice = Pick<Plan, "id" | "name" | "priceInPaisa" | "billingCycle" | "displayName">;
@@ -42,12 +43,13 @@ async function readDowngrade(tx: Prisma.TransactionClient, tenantId: string, now
   if (!tenant) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "This workspace uses a managed billing arrangement.");
 
   const matchingPlans = subscription && !subscription.isTrial
-    ? plans.filter(plan => canScheduleDirectDowngrade(subscription.plan, plan))
+    ? selectCurrentCustomerCatalogPlans(plans).filter(plan => canScheduleDirectDowngrade(subscription.plan, plan))
     : [];
   const active = subscription?.status === SubscriptionStatus.ACTIVE &&
     subscription.currentPeriodStart <= now && subscription.currentPeriodEnd > now;
   const eligiblePlanIds = active && !openCheckout ? matchingPlans.map(({ id }) => id) : [];
-  const target = matchingPlans.find(({ id }) => id === saved?.targetPlanId);
+  // A saved schedule remains inspectable/cancellable at its original terms.
+  const target = plans.find(plan => plan.id === saved?.targetPlanId && subscription && canScheduleDirectDowngrade(subscription.plan, plan));
   const scheduled = saved && target && subscription && subscription.id === saved.subscriptionId &&
       subscription.planId === saved.sourcePlanId && subscription.currentPeriodEnd.getTime() === saved.effectiveAt.getTime()
     ? { targetPlanId: target.id, planName: target.displayName, effectiveAt: saved.effectiveAt }
@@ -61,6 +63,7 @@ export async function getCustomerPlanDowngrade(tenantId: string, now = new Date(
 
 export async function scheduleCustomerPlanDowngrade(tenantId: string, planId: string, actor: Actor, now = new Date()) {
   return prisma.$transaction(async tx => {
+    await lockCustomerPlanCatalog(tx);
     await lockTenantPlans(tx, tenantId);
     const { state, subscription, plans, saved, openCheckout } = await readDowngrade(tx, tenantId, now);
     if (state.scheduled?.targetPlanId === planId) return state;

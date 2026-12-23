@@ -178,7 +178,7 @@ export default function PartnerCommissionsConsolePage() {
       if (action === "dispatch") body = { payoutProvider: "MANUAL" };
       if (action === "paid") {
         const ref = payoutRef[settlement.id]?.trim();
-        const amount = Math.round(Number(paidAmount[settlement.id]) * 100);
+        const amount = Math.round(Number(paidAmount[settlement.id] ?? (settlement.netAmount / 100).toFixed(2)) * 100);
         if (!ref || ref.length < 3 || !Number.isInteger(amount) || amount < 0) {
           throw new Error("Enter a valid payout reference and paid amount.");
         }

@@ -93,7 +93,7 @@ export function ShopifyCatalogImport({ integrationId, connected, onSessionChange
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-3xl">
           <h2 id="shopify-product-import-heading" className="text-lg font-semibold text-[var(--nx-text)]">Import your Shopify products</h2>
-          <p className="mt-1 text-sm leading-6 text-[var(--nx-muted)]">Copy a bounded page of store variants into a selected Nexa Flow catalog. This does not publish to Meta, change Shopify products or send messages.</p>
+          <p className="mt-1 text-sm leading-6 text-[var(--nx-muted)]">Copy a bounded page of store variants into a selected Nexadly catalog. This does not publish to Meta, change Shopify products or send messages.</p>
         </div>
         {connected && <button type="button" onClick={() => void load()} disabled={loading || pending} className={button}>Refresh import readiness</button>}
       </div>

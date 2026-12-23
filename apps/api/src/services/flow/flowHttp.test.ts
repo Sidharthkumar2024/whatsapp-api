@@ -62,6 +62,22 @@ function options(overrides: Partial<Parameters<typeof requestFlowUrl>[1]> = {}) 
 }
 
 describe("flow HTTP requests", () => {
+  it("rechecks a claim once after DNS and before opening a request or writing body bytes", async () => {
+    const guard = vi.fn(async () => { expect(mocks.lookup).toHaveBeenCalledOnce(); expect(mocks.http).not.toHaveBeenCalled(); expect(paths).toEqual([]); });
+    const result = await requestFlowUrl("http://public.example.test/echo", options({ method: "POST", body: "guarded payload", beforeRequest: guard }));
+    expect(guard).toHaveBeenCalledOnce();
+    expect(result.body).toContain("guarded payload");
+  });
+  it("opens no socket when the final pre-write claim check fails", async () => {
+    await expect(requestFlowUrl("http://public.example.test/echo", options({ method: "POST", body: "must not send", beforeRequest: async () => { throw new Error("Claim revoked"); } }))).rejects.toThrow("Claim revoked");
+    expect(mocks.http).not.toHaveBeenCalled(); expect(paths).toEqual([]);
+  });
+  it("rejects a private destination before running the optional final guard", async () => {
+    mocks.lookup.mockReset().mockResolvedValue([{ address: "127.0.0.1", family: 4 }]);
+    const guard = vi.fn();
+    await expect(requestFlowUrl("http://public.example.test/echo", options({ beforeRequest: guard }))).rejects.toThrow(/public IP/i);
+    expect(guard).not.toHaveBeenCalled(); expect(mocks.http).not.toHaveBeenCalled();
+  });
   it.each(["http", "https"])("keeps the verified %s address pinned and preserves an ordinary response", async (scheme) => {
     const result = await requestFlowUrl(`${scheme}://public.example.test/echo`, options({
       method: "PATCH", headers: { "X-Test": "configured", Host: "localhost", "Content-Length": "1000" }, body: '{"name":"Nexa"}',

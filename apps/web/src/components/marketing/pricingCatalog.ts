@@ -46,7 +46,7 @@ export function formatCurrencyFromPaisa(value: number) {
   return new Intl.NumberFormat("en-IN", {
     style: "currency",
     currency: "INR",
-    maximumFractionDigits: 0,
+    maximumFractionDigits: value % 100 === 0 ? 0 : 2,
   }).format(value / 100);
 }
 
@@ -68,5 +68,6 @@ export function billingLabel(value: string) {
   const normalized = value.trim().toLowerCase();
   if (!normalized || normalized === "monthly") return "month";
   if (normalized === "annual" || normalized === "yearly") return "year";
+  if (normalized === "quarterly") return "quarter";
   return normalized;
 }

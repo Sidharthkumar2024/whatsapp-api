@@ -7,10 +7,12 @@
 // this page lists the resulting items grouped by severity and lets the
 // operator ack / resolve / snooze / dismiss them inline.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
+import { canEditPlatformOperations, platformActorUiKey } from "../../src/lib/platformNavigation";
+import { useScopedPlatformApi } from "../../src/hooks/useScopedPlatformApi";
 import { DashboardShell } from "../../src/components/DashboardShell";
-import { api, ApiClientError } from "../../src/lib/api";
+import { ApiClientError } from "../../src/lib/api";
 
 type Severity = "LOW" | "MEDIUM" | "HIGH" | "URGENT";
 type Status = "OPEN" | "ACKED" | "RESOLVED" | "DISMISSED" | "SNOOZED";
@@ -68,11 +70,19 @@ function formatDateTime(iso: string): string {
 }
 
 export default function PlatformMonitorPage() {
-  const { user, features, loading, signOut } = useAuth({
-    required: true,
-    roles: ["SUPER_ADMIN"],
-  });
+  const auth = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
+  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm">Loading…</p>;
+  return <PlatformMonitorWorkspace key={platformActorUiKey(auth.user, auth.access?.permissions)} auth={auth} />;
+}
 
+function PlatformMonitorWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
+  const { user, features, signOut } = auth;
+  const { api, isCurrent, invalidated } = useScopedPlatformApi();
+  const canManage = canEditPlatformOperations(user?.platformRole) && !invalidated;
+
+  const delayedRefresh = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (delayedRefresh.current) clearTimeout(delayedRefresh.current); }, []);
+  const loadSequence = useRef(0);
   const [items, setItems] = useState<Item[]>([]);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -98,6 +108,8 @@ export default function PlatformMonitorPage() {
   const [sendingNow, setSendingNow] = useState(false);
 
   const load = useCallback(async () => {
+    if (!isCurrent()) return;
+    const sequence = ++loadSequence.current;
     setBusy(true);
     setErr(null);
     try {
@@ -105,17 +117,20 @@ export default function PlatformMonitorPage() {
       const data = await api.get<Item[]>(
         `/api/v1/admin/platform-monitor/items${query}`,
       );
+      if (!isCurrent() || sequence !== loadSequence.current) return;
       setItems(data);
     } catch (e) {
+      if (!isCurrent() || sequence !== loadSequence.current) return;
       setErr(
         e instanceof ApiClientError
           ? `Failed to load items: ${e.message}`
           : "Failed to load items.",
       );
     } finally {
+      if (!isCurrent() || sequence !== loadSequence.current) return;
       setBusy(false);
     }
-  }, [statusFilter]);
+  }, [statusFilter, api, isCurrent]);
 
   useEffect(() => {
     if (user) void load();
@@ -134,18 +149,20 @@ export default function PlatformMonitorPage() {
           highCount?: number;
         };
       } | null>("/api/v1/admin/platform-monitor/summary/last-run");
+      if (!isCurrent()) return;
       setLastRun(data);
     } catch {
       // Non-fatal — the banner just won't render. Real errors surface elsewhere.
       setLastRun(null);
     }
-  }, []);
+  }, [api, isCurrent]);
 
   useEffect(() => {
     if (user) void loadLastRun();
   }, [user, loadLastRun]);
 
   async function handleSendNow() {
+    if (!canManage || !isCurrent()) return;
     setSendingNow(true);
     setErr(null);
     try {
@@ -154,17 +171,22 @@ export default function PlatformMonitorPage() {
       );
       // The worker runs the job async — poll once after a short delay so the
       // operator sees the new "Last sent" timestamp without a manual reload.
-      setTimeout(() => void loadLastRun(), 1500);
+      if (!isCurrent()) return;
+      if (delayedRefresh.current) clearTimeout(delayedRefresh.current);
+      delayedRefresh.current = setTimeout(() => { delayedRefresh.current = null; if (isCurrent()) void loadLastRun(); }, 1500);
     } catch (e) {
+      if (!isCurrent()) return;
       setErr(
         e instanceof ApiClientError ? e.message : "Failed to enqueue summary.",
       );
     } finally {
+      if (!isCurrent()) return;
       setSendingNow(false);
     }
   }
 
   async function handleRefresh() {
+    if (!canManage || !isCurrent()) return;
     setRefreshing(true);
     setErr(null);
     try {
@@ -180,15 +202,18 @@ export default function PlatformMonitorPage() {
       }>("/api/v1/admin/platform-monitor/refresh");
       await load();
     } catch (e) {
+      if (!isCurrent()) return;
       setErr(
         e instanceof ApiClientError ? e.message : "Refresh failed.",
       );
     } finally {
+      if (!isCurrent()) return;
       setRefreshing(false);
     }
   }
 
   async function handleSummarize() {
+    if (!canManage || !isCurrent()) return;
     setSummarizing(true);
     setErr(null);
     try {
@@ -199,17 +224,21 @@ export default function PlatformMonitorPage() {
         totalOpen: number;
         source: "ai" | "fallback";
       }>("/api/v1/admin/platform-monitor/summary");
+      if (!isCurrent()) return;
       setSummary(result);
     } catch (e) {
+      if (!isCurrent()) return;
       setErr(
         e instanceof ApiClientError ? e.message : "Failed to summarize queue.",
       );
     } finally {
+      if (!isCurrent()) return;
       setSummarizing(false);
     }
   }
 
   async function changeStatus(id: string, status: Status) {
+    if (!canManage || !isCurrent()) return;
     setErr(null);
     try {
       await api.patch(`/api/v1/admin/platform-monitor/items/${id}`, {
@@ -217,15 +246,14 @@ export default function PlatformMonitorPage() {
       });
       await load();
     } catch (e) {
+      if (!isCurrent()) return;
       setErr(
         e instanceof ApiClientError ? e.message : "Status update failed.",
       );
     }
   }
 
-  if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading…</div>;
-  }
+  if (invalidated || !user) return <p role="status" className="p-5 text-sm">The browser account changed. Reopen this page to continue.</p>;
 
   const totals = {
     urgent: items.filter((i) => i.severity === "URGENT").length,
@@ -236,6 +264,7 @@ export default function PlatformMonitorPage() {
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
+      {!canManage && <p role="status" className="mb-4 text-sm text-slate-600">Read-only: your platform role can inspect this page but cannot change operational state.</p>}
       <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
@@ -251,7 +280,7 @@ export default function PlatformMonitorPage() {
           <button
             type="button"
             onClick={() => void handleSummarize()}
-            disabled={summarizing || busy}
+            disabled={!canManage || summarizing || busy}
             className="rounded-md border border-indigo-200 bg-white px-3 py-1.5 text-sm font-medium text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
           >
             {summarizing ? "Summarizing…" : "✦ Daily summary"}
@@ -259,7 +288,7 @@ export default function PlatformMonitorPage() {
           <button
             type="button"
             onClick={() => void handleSendNow()}
-            disabled={sendingNow}
+            disabled={!canManage || sendingNow}
             className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
             title="Manually trigger the scheduled morning-briefing push for verifying FCM setup"
           >
@@ -268,7 +297,7 @@ export default function PlatformMonitorPage() {
           <button
             type="button"
             onClick={() => void handleRefresh()}
-            disabled={refreshing || busy}
+            disabled={!canManage || refreshing || busy}
             className="rounded-md bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
           >
             {refreshing ? "Scanning…" : "Refresh now"}
@@ -353,7 +382,7 @@ export default function PlatformMonitorPage() {
 
       {err && (
         <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-          {err}
+          {err} <button type="button" onClick={() => void load()} disabled={busy} className="ml-3 underline">Retry items</button>
         </div>
       )}
 
@@ -442,30 +471,35 @@ export default function PlatformMonitorPage() {
                 <div className="flex gap-1">
                   {item.status === "OPEN" && (
                     <ActionButton
+                      disabled={!canManage}
                       label="Ack"
                       onClick={() => void changeStatus(item.id, "ACKED")}
                     />
                   )}
                   {item.status !== "RESOLVED" && (
                     <ActionButton
+                      disabled={!canManage}
                       label="Resolve"
                       onClick={() => void changeStatus(item.id, "RESOLVED")}
                     />
                   )}
                   {item.status !== "SNOOZED" && (
                     <ActionButton
+                      disabled={!canManage}
                       label="Snooze"
                       onClick={() => void changeStatus(item.id, "SNOOZED")}
                     />
                   )}
                   {item.status !== "DISMISSED" && (
                     <ActionButton
+                      disabled={!canManage}
                       label="Dismiss"
                       onClick={() => void changeStatus(item.id, "DISMISSED")}
                     />
                   )}
                   {item.status !== "OPEN" && (
                     <ActionButton
+                      disabled={!canManage}
                       label="Reopen"
                       positive
                       onClick={() => void changeStatus(item.id, "OPEN")}
@@ -517,16 +551,19 @@ function StatCard({
 function ActionButton({
   label,
   onClick,
+  disabled,
   positive = false,
 }: {
   label: string;
   positive?: boolean;
   onClick: () => void;
+  disabled?: boolean;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      disabled={disabled}
       className={`nx-workspace-button rounded-md px-2 py-1 text-[11px] font-medium ${positive ? "nx-action-positive" : ""}`}
     >
       {label}

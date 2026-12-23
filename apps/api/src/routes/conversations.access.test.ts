@@ -6,7 +6,8 @@ import { conversationViewers } from "../services/conversationAccess";
 import { logAudit } from "../services/audit.service";
 import { emitToConversation, emitToTenant } from "../lib/realtime";
 import { sendToConversationViewers } from "../services/pushNotification.service";
-import { assertChannelAvailable, getEffectiveChannelAvailability, isChannelAvailable } from "../services/channelAvailability.service";
+import * as conversationTemplates from "../services/conversationTemplate.service";
+import { assertChannelAvailable, assertConversationHistoryChannelAvailable, getConversationHistoryChannelAvailability, getEffectiveChannelAvailability, isChannelAvailable } from "../services/channelAvailability.service";
 import conversations from "./conversations.routes";
 
 vi.hoisted(() => {
@@ -45,6 +46,7 @@ const mocks = vi.hoisted(() => ({
   listDeals: vi.fn(),
   updateChatbotPause: vi.fn(),
   abortChatbotRuns: vi.fn(),
+  groupActiveRuns: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", async (importOriginal) => ({
@@ -60,6 +62,7 @@ vi.mock("@nexaflow/db", async (importOriginal) => ({
       count: mocks.countConversations,
       update: mocks.updateConversation,
     },
+    flowRun: { groupBy: mocks.groupActiveRuns },
     message: { findFirst: mocks.findLatestInbound, updateMany: mocks.markRead },
     whatsAppForm: { findMany: mocks.listForms },
     wabaNumber: { findFirst: mocks.findNumber },
@@ -74,6 +77,7 @@ vi.mock("@nexaflow/db", async (importOriginal) => ({
       findMany: mocks.listConversations,
       count: vi.fn().mockResolvedValue(0),
     },
+    flowRun: { groupBy: mocks.groupActiveRuns },
   },
 }));
 vi.mock("../middleware/auth", () => ({
@@ -112,7 +116,7 @@ beforeAll(async () => {
       customRole: req.get("x-test-scope") ? {
         chatScope: req.get("x-test-scope"),
         permissions: ["conversation:read", "conversation:reply"],
-        maskPhone: false,
+        maskPhone: req.get("x-test-mask") === "true",
         allowExport: true,
         signReplies: req.get("x-test-signature") === "required",
       } : null,
@@ -133,6 +137,116 @@ beforeAll(async () => {
 
 afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
+describe("Inbox approved-template availability diagnostics", () => {
+  it.each([
+    ["", false],
+    ["?explainUnavailable=1", true],
+    ["?explainUnavailable=true", false],
+  ])("keeps array responses and opts into connection guidance only explicitly (%s)", async (query, explainUnavailable) => {
+    const list = vi.spyOn(conversationTemplates, "listInboxApprovedTemplates").mockResolvedValueOnce([]);
+    try {
+      const response = await fetch(`${base}/owned/approved-templates${query}`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ success: true, data: [] });
+      expect(list).toHaveBeenCalledWith(expect.objectContaining({
+        tenantId: "tenant-a", conversationId: "owned", actorUserId: "agent-a", actorRole: UserRole.AGENT,
+      }), { explainUnavailable });
+    } finally {
+      list.mockRestore();
+    }
+  });
+
+  it("keeps connection diagnostics behind the conversation assignment boundary", async () => {
+    const list = vi.spyOn(conversationTemplates, "listInboxApprovedTemplates");
+    try {
+      expect((await fetch(`${base}/other-agent/approved-templates?explainUnavailable=1`)).status).toBe(404);
+      expect(list).not.toHaveBeenCalled();
+    } finally {
+      list.mockRestore();
+    }
+  });
+});
+
+describe("server Inbox search and activity filters", () => {
+  it("intersects search/ad/unread/status/number before pagination and cannot widen an Agent assignment", async () => {
+    mocks.findNumber.mockResolvedValue({ isPrimary: false });
+    const response = await fetch(`${base}?search=Asha&fromAdsOnly=true&unreadOnly=true&status=open&wabaNumberId=secondary&includePrimaryFallback=true&assignment=all&assignedAgentId=other-agent&limit=1`);
+    expect(response.status).toBe(200);
+    const query = mocks.listAgentConversations.mock.calls[0][0];
+    expect(query).toMatchObject({ take: 2, where: { tenantId: "tenant-a", channel: "WHATSAPP", wabaNumberId: "secondary", isActive: true, pendingSince: null, messages: { some: { direction: "INBOUND", readAt: null } } } });
+    expect(query.where.AND).toContainEqual({ agentId: "agent-a" });
+    expect(query.where.AND).not.toContainEqual(expect.objectContaining({ agentId: "other-agent" }));
+    expect(query.where.AND).toContainEqual({ channel: "WHATSAPP", OR: [{ adSourceId: { not: null } }, { ctwaClid: { not: null } }] });
+    expect(query.where.AND).toContainEqual({ OR: [
+      { contact: { name: { contains: "Asha", mode: "insensitive" } } },
+      { contact: { phoneNumber: { contains: "Asha", mode: "insensitive" } } },
+      { messages: { some: { hiddenInInbox: false, content: { contains: "Asha", mode: "insensitive" } } } },
+    ] });
+  });
+
+  it("does not turn a hidden-number search into a phone inference channel", async () => {
+    const headers = { "x-test-scope": "assigned", "x-test-mask": "true" };
+    expect((await fetch(`${base}?search=9876543210`, { headers })).status).toBe(403);
+    expect(mocks.listAgentConversations).not.toHaveBeenCalled();
+    expect((await fetch(`${base}?search=Asha`, { headers })).status).toBe(200);
+    expect(JSON.stringify(mocks.listAgentConversations.mock.calls[0][0].where)).not.toContain("phoneNumber");
+  });
+
+  it("refuses an unavailable call-history feature even with a forged filter parameter", async () => {
+    vi.stubEnv("WHATSAPP_CALLING_ENABLED", "false");
+    try {
+      const response = await fetch(`${base}?missedCallsOnly=true`);
+      expect(response.status).toBe(403);
+      expect(mocks.listAgentConversations).not.toHaveBeenCalled();
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it("bounds Bot eligibility under every base access condition before selecting final rows", async () => {
+    mocks.findNumber.mockResolvedValue({ isPrimary: false });
+    mocks.listAgentConversations.mockResolvedValueOnce([{ id: "owned", channel: "WHATSAPP" }]).mockResolvedValueOnce([]);
+    mocks.groupActiveRuns.mockResolvedValue([{ conversationId: "owned", channel: "WHATSAPP" }, { conversationId: "other-tenant", channel: "WHATSAPP" }]);
+    const response = await fetch(`${base}?search=Asha&botActiveOnly=true&unreadOnly=true&wabaNumberId=secondary&includePrimaryFallback=true&limit=1`);
+    expect(response.status).toBe(200);
+    const eligible = mocks.listAgentConversations.mock.calls[0][0];
+    expect(eligible).toMatchObject({ take: 5001, select: { id: true, channel: true }, where: { tenantId: "tenant-a", channel: "WHATSAPP", wabaNumberId: "secondary", messages: { some: { direction: "INBOUND", readAt: null } } } });
+    expect(eligible.where.AND).toContainEqual({ agentId: "agent-a" });
+    expect(mocks.groupActiveRuns).toHaveBeenCalledWith({ by: ["conversationId", "channel"], where: { tenantId: "tenant-a", conversationId: { in: ["owned"] }, status: { in: ["RUNNING", "WAITING"] } } });
+    expect(mocks.listAgentConversations.mock.calls[1][0]).toMatchObject({ take: 2, where: { tenantId: "tenant-a", AND: expect.arrayContaining([{ agentId: "agent-a" }, { id: { in: ["owned"] } }]) } });
+  });
+
+  it("does not silently present a partial Bot result on overflow", async () => {
+    mocks.listAgentConversations.mockResolvedValue(Array.from({ length: 5001 }, (_, index) => ({ id: `eligible-${index}`, channel: "WHATSAPP" })));
+    const response = await fetch(`${base}?botActiveOnly=true&limit=1`);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ code: "FILTER_TOO_BROAD" });
+    expect(mocks.listAgentConversations).toHaveBeenCalledTimes(1);
+    expect(mocks.groupActiveRuns).not.toHaveBeenCalled();
+    expect(mocks.countConversations).not.toHaveBeenCalled();
+  });
+  it("rejects conflicting legacy and selected bot filters instead of broadening them", async () => {
+    const response = await fetch(`${base}?botActiveOnly=true&botStatus=paused`);
+    expect(response.status).toBe(400);
+    expect(mocks.listAgentConversations).not.toHaveBeenCalled();
+    expect(mocks.groupActiveRuns).not.toHaveBeenCalled();
+  });
+  it.each(["running", "waiting"])("keeps Agent access and pre-pagination boundaries for %s visual flows", async status => {
+    mocks.listAgentConversations.mockResolvedValueOnce([{ id: "owned", channel: "WHATSAPP" }]).mockResolvedValueOnce([]);
+    mocks.groupActiveRuns.mockResolvedValue([{ conversationId: "owned", channel: "WHATSAPP" }]);
+    const response = await fetch(`${base}?botStatus=${status}&assignment=all&limit=1`);
+    expect(response.status).toBe(200);
+    expect(mocks.listAgentConversations.mock.calls[0][0].where.AND).toContainEqual({ agentId: "agent-a" });
+    expect(mocks.groupActiveRuns.mock.calls[0][0].where.status).toEqual({ in: [status.toUpperCase()] });
+    expect(mocks.listAgentConversations.mock.calls[1][0]).toMatchObject({ take: 2, where: { tenantId: "tenant-a", AND: expect.arrayContaining([{ agentId: "agent-a" }, { id: { in: ["owned"] } }]) } });
+  });
+  it.each(["paused", "timed_pause", "paused_until_resumed"])("applies %s within the original Agent boundary before page reads", async status => {
+    const response = await fetch(`${base}?botStatus=${status}&assignment=all&limit=1`);
+    expect(response.status).toBe(200);
+    const read = mocks.listAgentConversations.mock.calls[0][0];
+    expect(read).toMatchObject({ take: 2, where: { tenantId: "tenant-a", AND: expect.arrayContaining([{ agentId: "agent-a" }, expect.objectContaining({ chatbotPaused: true })]) } });
+    expect(mocks.groupActiveRuns).not.toHaveBeenCalled();
+  });
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.listConversations.mockResolvedValue([]);
@@ -141,6 +255,7 @@ beforeEach(() => {
   mocks.findNumber.mockResolvedValue(null);
   mocks.findLatestInbound.mockResolvedValue(null);
   mocks.markRead.mockResolvedValue({ count: 0 });
+  mocks.groupActiveRuns.mockResolvedValue([]);
   mocks.findConversation.mockImplementation(async ({ where }) => {
     const row = rows.find((candidate) => (
       candidate.id === where.id && candidate.tenantId === where.tenantId &&
@@ -162,16 +277,31 @@ describe("channel rollout restrictions", () => {
     expect(mocks.markRead).not.toHaveBeenCalled();
   });
   it("refuses an unavailable direct conversation before sending or changing it", async () => {
-    vi.mocked(assertChannelAvailable).mockRejectedValueOnce(new ApiError("FORBIDDEN", 403, "Channel disabled"));
+    vi.mocked(assertConversationHistoryChannelAvailable).mockRejectedValueOnce(new ApiError("FORBIDDEN", 403, "Channel disabled"));
     expect((await fetch(`${base}/owned`)).status).toBe(403);
     expect(mocks.updateConversation).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
   });
   it("keeps disabled channels out of all-channel queries and refuses a forced channel filter", async () => {
-    vi.mocked(getEffectiveChannelAvailability).mockResolvedValueOnce({ channels: { WHATSAPP: true, INSTAGRAM: false, FACEBOOK: false, WEBCHAT: true, TELEGRAM: false }, updatedAt: null });
+    vi.mocked(getConversationHistoryChannelAvailability).mockResolvedValueOnce({ channels: { WHATSAPP: true, INSTAGRAM: false, FACEBOOK: false, WEBCHAT: true, TELEGRAM: false }, updatedAt: null });
     expect((await fetch(base)).status).toBe(200);
     expect(mocks.listAgentConversations.mock.calls[0][0].where.AND).toContainEqual({ channel: { in: ["WHATSAPP", "WEBCHAT"] } });
-    vi.mocked(getEffectiveChannelAvailability).mockResolvedValueOnce({ channels: { WHATSAPP: true, INSTAGRAM: false, FACEBOOK: true, WEBCHAT: true, TELEGRAM: false }, updatedAt: null });
+    vi.mocked(getConversationHistoryChannelAvailability).mockResolvedValueOnce({ channels: { WHATSAPP: true, INSTAGRAM: false, FACEBOOK: true, WEBCHAT: true, TELEGRAM: false }, updatedAt: null });
     expect((await fetch(`${base}?channel=INSTAGRAM`)).status).toBe(403);
+  });
+});
+
+describe("plan-excluded saved history", () => {
+  it("returns history/send capabilities separately and lets the assigned Agent read saved thread/list", async () => {
+    vi.mocked(getEffectiveChannelAvailability).mockResolvedValueOnce({ channels: { WHATSAPP: false, INSTAGRAM: false, FACEBOOK: false, WEBCHAT: false, TELEGRAM: false }, updatedAt: null });
+    const capability = await fetch(`${base}/channels`);
+    expect(capability.status).toBe(200);
+    expect(await capability.json()).toMatchObject({ data: { history: { WHATSAPP: true }, sending: { WHATSAPP: false } } });
+    expect((await fetch(`${base}?channel=WHATSAPP`)).status).toBe(200);
+    expect((await fetch(`${base}/owned`)).status).toBe(200);
+    expect((await fetch(`${base}/other-agent`)).status).toBe(404);
+    vi.mocked(assertChannelAvailable).mockRejectedValueOnce(new ApiError("FORBIDDEN", 403, "Channel excluded by plan"));
+    expect((await fetch(`${base}/owned/reply`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: "Do not send" }) })).status).toBe(403);
+    expect(mocks.send).not.toHaveBeenCalled();
   });
 });
 
@@ -379,6 +509,29 @@ describe("inbox assignment and status filters", () => {
     // The assignment filter may not replace the Agent's own scope.
     expect(mocks.listAgentConversations.mock.calls[0][0].where.agentId).not.toBeNull();
   });
+
+  it("combines the selected member with number, tenant and custom chat scope before pagination", async () => {
+    mocks.findNumber.mockResolvedValue({ isPrimary: false });
+    const response = await fetch(`${base}?assignment=assigned&assignedAgentId=agent-b&wabaNumberId=line-b&includePrimaryFallback=true`, {
+      headers: { "x-test-role": UserRole.TEAM_LEAD, "x-test-scope": "assigned" },
+    });
+    expect(response.status).toBe(200);
+    expect(mocks.listConversations).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        tenantId: "tenant-a", agentId: { not: null }, channel: "WHATSAPP", wabaNumberId: "line-b",
+        AND: expect.arrayContaining([{ agentId: "agent-a" }, { agentId: "agent-b", agent: { tenantId: "tenant-a" } }]),
+      }),
+      take: 26,
+    }));
+  });
+
+  it("does not let an Agent use a named member filter", async () => {
+    const response = await fetch(`${base}?assignedAgentId=agent-b`);
+    expect(response.status).toBe(200);
+    expect(mocks.listConversations).not.toHaveBeenCalled();
+    expect(mocks.listAgentConversations.mock.calls[0][0].where.AND).toEqual(expect.arrayContaining([{ agentId: "agent-a" }]));
+    expect(JSON.stringify(mocks.listAgentConversations.mock.calls[0][0].where)).not.toContain("agent-b");
+  });
 });
 
 describe("direct conversation authorization", () => {
@@ -511,7 +664,7 @@ describe("WhatsApp conversation chatbot pause", () => {
   it("pauses for a set time when asked, so the pause ends on its own", async () => {
     const until = new Date(Date.now() + 120 * 60_000);
     mocks.updateChatbotPause.mockResolvedValueOnce({
-      id: "owned", chatbotPaused: true, chatbotPausedUntil: until, contactId: "contact-a", isActive: true, wabaNumberId: null, wabaNumber: null,
+      id: "owned", channel: "WHATSAPP", chatbotPaused: true, chatbotPausedUntil: until, contactId: "contact-a", isActive: true, wabaNumberId: null, wabaNumber: null,
     });
     const res = await updatePause("owned", true, UserRole.AGENT, 120);
     expect(res.status).toBe(200);
@@ -524,14 +677,14 @@ describe("WhatsApp conversation chatbot pause", () => {
   });
 
   it("lets the assigned agent pause and resume with scoped writes and cancels only pending runs on pause", async () => {
-    const chat = { id: "owned", contactId: "contact-a", isActive: true, wabaNumberId: null, wabaNumber: null };
+    const chat = { id: "owned", channel: "WHATSAPP", contactId: "contact-a", isActive: true, wabaNumberId: null, wabaNumber: null };
     mocks.updateChatbotPause.mockResolvedValueOnce({ ...chat, chatbotPaused: true })
       .mockResolvedValueOnce({ ...chat, chatbotPaused: false });
     const paused = await updatePause("owned", true);
     expect(paused.status).toBe(200);
     expect((await paused.json()).data).toEqual({ id: "owned", chatbotPaused: true });
     expect(mocks.updateChatbotPause).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: "owned", tenantId: "tenant-a", contact: { tenantId: "tenant-a" }, channel: "WHATSAPP", agentId: "agent-a" },
+      where: { id: "owned", tenantId: "tenant-a", contact: { tenantId: "tenant-a" }, channel: { in: ["WHATSAPP", "INSTAGRAM", "FACEBOOK", "WEBCHAT"] }, agentId: "agent-a" },
       data: { chatbotPaused: true, chatbotPausedUntil: null },
     }));
     expect(mocks.abortChatbotRuns).toHaveBeenCalledWith({
@@ -562,13 +715,23 @@ describe("WhatsApp conversation chatbot pause", () => {
 
   it("keeps a secondary-number pause limited to runs for that conversation", async () => {
     mocks.updateChatbotPause.mockResolvedValueOnce({
-      id: "owned", chatbotPaused: true, contactId: "contact-a", isActive: true,
+      id: "owned", channel: "WHATSAPP", chatbotPaused: true, contactId: "contact-a", isActive: true,
       wabaNumberId: "secondary", wabaNumber: { tenantId: "tenant-a", isPrimary: false },
     });
     expect((await updatePause("owned", true)).status).toBe(200);
     expect(mocks.abortChatbotRuns).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ OR: [{ conversationId: "owned" }] }),
     }));
+  });
+
+  it.each(["INSTAGRAM", "FACEBOOK", "WEBCHAT"])("lets an assigned agent pause %s without aborting WhatsApp flows", async channel => {
+    mocks.updateChatbotPause.mockResolvedValueOnce({ id: "owned", channel, chatbotPaused: true, chatbotPausedUntil: null, contactId: "contact-a", isActive: true, wabaNumberId: null, wabaNumber: null });
+    expect((await updatePause("owned", true)).status).toBe(200);
+    expect(mocks.updateChatbotPause).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ tenantId: "tenant-a", agentId: "agent-a", contact: { tenantId: "tenant-a" } }) }));
+    expect(mocks.abortChatbotRuns).toHaveBeenCalledExactlyOnceWith({
+      where: { tenantId: "tenant-a", conversationId: "owned", channel, status: { in: ["RUNNING", "WAITING"] } },
+      data: expect.objectContaining({ status: "ABORTED", nativeExecutionToken: null, resumeAt: null }),
+    });
   });
 });
 
@@ -790,6 +953,8 @@ describe("team lead with a custom role limited to assigned chats (ADR-073/087)",
 // These regression fixtures model an enabled channel rollout; dedicated rollout tests cover denial.
 vi.mock("../services/channelAvailability.service", () => ({
   SUPPORTED_INBOX_CHANNELS: ["WHATSAPP", "INSTAGRAM", "FACEBOOK", "WEBCHAT"],
+  assertConversationHistoryChannelAvailable: vi.fn(async () => {}),
+  getConversationHistoryChannelAvailability: vi.fn(async () => ({ channels: { WHATSAPP: true, INSTAGRAM: true, FACEBOOK: true, WEBCHAT: true, TELEGRAM: false }, updatedAt: null })),
   assertChannelAvailable: vi.fn(async () => {}), isChannelAvailable: vi.fn(async () => true),
   getEffectiveChannelAvailability: vi.fn(async () => ({ channels: { WHATSAPP: true, INSTAGRAM: true, FACEBOOK: true, WEBCHAT: true, TELEGRAM: false }, updatedAt: null })),
 }));

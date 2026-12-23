@@ -10,12 +10,13 @@ import {
 } from "./automationEngine";
 import { conversationReaderRoles } from "./conversationAccess";
 import { sendConversationReply } from "./conversationSend.service";
+import { emitToConversation } from "../lib/realtime";
 
 // =====================================================================
 // Automation runner. Loads a tenant's active rules, matches them against a
 // conversation event via the pure engine, and applies the resulting actions.
 // `testRule` powers the dry-run endpoint; `runAutomationRules` is the entry
-// point a live event trigger (slice 3) will call.
+// point used by the live inbound event trigger.
 // =====================================================================
 
 interface ConversationRow {
@@ -242,6 +243,7 @@ export async function testRule(
   let updated = false;
   if (apply && Object.keys(computed.data).length > 0) {
     await prisma.conversation.update({ where: { id: convo.id, tenantId, ...conversationScope }, data: computed.data });
+    emitToConversation(tenantId, convo.id, "conversation:updated", { conversationId: convo.id, ...computed.data });
     updated = true;
   }
   // Auto-replies + notes only fire on a real apply, never on a dry-run preview.
@@ -310,6 +312,7 @@ export async function runAutomationRules(params: {
   let updated = false;
   if (apply && matched.length > 0 && Object.keys(computed.data).length > 0) {
     await prisma.conversation.update({ where: { id: convo.id, tenantId: params.tenantId }, data: computed.data });
+    emitToConversation(params.tenantId, convo.id, "conversation:updated", { conversationId: convo.id, ...computed.data });
     updated = true;
   }
   const messagesSent =

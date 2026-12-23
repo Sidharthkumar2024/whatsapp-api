@@ -8,10 +8,15 @@ JWT/RBAC boundary.
 
 - Secure email/password + TOTP sign-in, refresh-token rotation, iOS Keychain /
   Android Keystore storage and device-only sign-out.
-- Channel-aware Inbox with search, unread filtering and conversation timelines.
+- Channel-aware Inbox with debounced server search and unread filtering before
+  server pagination. Load more retrieves the next opaque cursor page and retains
+  loaded chats on failure. Counts describe loaded chats, not workspace totals.
+  Conversation timelines can load older history without replacing the unsent
+  draft; overlapping messages are deduplicated and visible position is retained.
   The picker reads tenant channel availability and keeps Agent assignment scope.
   WhatsApp, Instagram, Messenger and website chat are separate filters; unknown
-  or disabled channels do not expose reply tools. Telegram is not implemented.
+  or disabled channels do not expose reply tools. Telegram is not implemented;
+  its server availability no longer disables the supported native channels.
 - Agents and team leads can open **Tasks** from the Inbox to see their own assigned
   work, refresh the list, and update task status. Managers create and assign tasks
   in the web workspace.
@@ -24,6 +29,41 @@ JWT/RBAC boundary.
   held for explicit conversation review, retry or local cancellation.
 - Foreground message banners plus background/cold-start notification deep links.
 - Shared light/dark NexaFlow visual system with loading, empty and error states.
+- **Account menu → Privacy & account deletion** opens the privacy policy and
+  account/data deletion request instructions in the browser. The links carry no
+  account, workspace or session values. Requests follow the published verification
+  and retention process; opening the page, signing out and uninstalling do not
+  delete server-side data. Production fulfillment still requires operational
+  verification before a Play Data safety declaration is submitted.
+- **Account menu → Web workspace & help** opens role-appropriate SMS marketing,
+  Email marketing, Instagram chatbot, YouTube, Learn Hub and developer-document
+  links in the browser. These are web tools, not native editors. Sign in
+  separately and check the workspace shown in the browser; no app credential,
+  tenant or session is appended to these links. Feature/permission/provider
+  readiness is verified by the web workspace.
+
+## WhatsApp-first public rollout
+
+Set `EXPO_PUBLIC_META_SOCIAL_PUBLIC_ENABLED=false` when bundling the public app
+to hide new Instagram/Messenger channel choices and the Instagram chatbot web
+shortcut. Only explicit `false` changes visibility; unset/empty keeps legacy
+behavior. The EAS preview and production profiles set it to `false` (the device
+preview inherits it). Local Gradle builds must export the same flag explicitly.
+
+This is a navigation projection, separate from server channel availability and
+permissions. All-chats history and an already selected social channel remain
+accessible, with existing account and reply checks. WhatsApp Inbox, templates,
+automation, tasks and notifications are unchanged. SMS, email, YouTube and
+website chat are independent of the deferred Meta social permission review.
+The native app has no Facebook/Instagram post publisher, Meta Ads editor or
+Embedded Signup popup to remove; those browser workflows follow web rollout
+settings.
+
+The installed standalone preview bundles its JavaScript and has no configured
+OTA update path. Apply this change through a separately reviewed signed APK
+with a higher version code, retaining the existing package, signer, Firebase
+client and Android preview-push opt-in. Do not run Expo clean or reset signing
+inputs. Source tests do not establish physical notification delivery.
 
 ## Run locally
 
@@ -47,11 +87,14 @@ development build with a loopback API or Android emulator API on port 3001 or
 `@react-native-firebase/messaging` requires a development build or store build;
 push does not run in Expo Go.
 
-Fresh local database note: the repository's historical migration chain cannot
-currently bootstrap an empty schema because its first migration assumes
-`Tenant` already exists. For an isolated disposable development database, use
-`prisma db push`; do not substitute that for production migrations. The
-migration-mode repair remains tracked in `TASKS.md`.
+For a local database, use the repository's canonical migration history and
+release rehearsal. Do not use `prisma db push` as a release or upgrade workflow.
+See the migration instructions in `docs/DEPLOY_VPS.md` from the repository root.
+
+For an Android emulator preview on web port 3032, set
+`EXPO_PUBLIC_WEB_URL=http://10.0.2.2:3032` alongside the emulator API URL.
+An explicit local web origin is development-only; release HTTP overrides are
+rejected. Verified partner portal branding takes precedence over an override.
 
 ## Quality and bundle checks
 
@@ -96,14 +139,14 @@ privacy metadata and platform review are separate release requirements.
 
 Generate the Android project in a disposable checkout. The preview uses
 `com.nexaflow.ai.preview`, bundles the JavaScript, and signs the APK with
-Gradle's local debug key. Native push is disabled in this variant. It can
+Gradle's local debug key. Native push is disabled by default in this variant. It can
 run alongside the customer app without a Firebase configuration file.
 
 ```sh
 cd apps/mobile
 export APP_ENV=preview NEXAFLOW_MOBILE_PREVIEW=1
 export EXPO_PUBLIC_API_URL=https://api.nexadly.com
-npx expo prebuild --platform android --no-install
+npx expo prebuild --platform android --no-install --no-clean
 cd android
 ./gradlew :app:assembleRelease
 ```
@@ -117,6 +160,15 @@ exactly one Android client for `com.nexaflow.ai.preview`; a production-package
 client or server service-account file is rejected. This option keeps iOS
 Firebase disabled. The usual preview remains push-disabled without this opt-in.
 An installed receiver or generated bundle does not prove physical-device delivery.
+
+For a push-enabled Android release, export both `NEXAFLOW_ANDROID_PREVIEW_PUSH=1`
+and `GOOGLE_SERVICES_JSON` before prebuild **and** Gradle. Keep the client input
+outside the generated `android` directory. The installed Expo CLI cleans native
+projects unless `--no-clean` is supplied; retain the exact preview signing key
+before regeneration and verify the successor certificate against the previous
+APK. Check the final APK's Android push flag, Firebase native packages and
+`POST_NOTIFICATIONS`, then test foreground, background and notification-tap
+behavior on the physical phone.
 
 The first Android 13+ notification permission attempt waits until the app is
 active and records its install-level attempt. A later retry remains available in
@@ -133,6 +185,9 @@ provisioning. The public [Nexa Flow mobile guide](https://whatsapp.nexadly.com/m
 also covers access through the iPhone Home Screen.
 
 ## Current release boundary
+
+The current internal Android candidate and verified source/build boundaries are
+recorded in [the 5 December mobile review](../../docs/MOBILE_COMPLETION_2026-12-05.md).
 
 TypeScript, ESLint, Jest, Expo Doctor and Metro export check the source and
 bundles. Run the focused production dependency audit before the store build

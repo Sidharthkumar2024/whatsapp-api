@@ -7,41 +7,12 @@
 // partners triage + reply here. Internal notes (partner-only) are
 // supported via the same compose form.
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { PartnerShell } from "../../../src/components/PartnerShell";
-import { api, ApiClientError } from "../../../src/lib/api";
+import { usePartnerTickets, type Status, type Priority } from "./usePartnerTickets";
 
-type Status = "NEW" | "OPEN" | "PENDING_CUSTOMER" | "RESOLVED" | "CLOSED";
-type Priority = "LOW" | "MEDIUM" | "HIGH" | "URGENT";
-type SenderType = "CUSTOMER" | "PARTNER" | "SYSTEM";
 type StatusFilter = "ALL" | Status;
-
-interface TicketSummary {
-  id: string;
-  subject: string;
-  status: Status;
-  priority: Priority;
-  createdAt: string;
-  updatedAt: string;
-  lastRepliedAt: string | null;
-  resolvedAt: string | null;
-  tenant: { id: string; name: string };
-  _count: { messages: number };
-}
-
-interface TicketMessage {
-  id: string;
-  senderType: SenderType;
-  senderUserId: string | null;
-  content: string;
-  internalNote: boolean;
-  createdAt: string;
-}
-
-interface TicketDetail extends TicketSummary {
-  messages: TicketMessage[];
-}
 
 const STATUS_LABEL: Record<Status, string> = {
   NEW: "New",
@@ -95,126 +66,16 @@ export default function PartnerTicketsPage() {
     roles: ["WHITE_LABEL_ADMIN"],
   });
 
-  const [tickets, setTickets] = useState<TicketSummary[]>([]);
-  const [detail, setDetail] = useState<TicketDetail | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const { tickets, selectedId, selectTicket, detail, detailLoading, listErr, detailErr, busy, sending, accountChanged, reply, internal, refreshList, retryDetail, setReply, setInternal, handleSendReply, handleStatus, handlePriority } = usePartnerTickets(Boolean(user));
   const [filter, setFilter] = useState<StatusFilter>("ALL");
-  const [listErr, setListErr] = useState<string | null>(null);
-  const [detailErr, setDetailErr] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [reply, setReply] = useState("");
-  const [internal, setInternal] = useState(false);
-  const [sending, setSending] = useState(false);
-
-  async function refreshList() {
-    setBusy(true);
-    setListErr(null);
-    try {
-      const data = await api.get<TicketSummary[]>("/api/v1/partner/tickets");
-      setTickets(data);
-      if (data.length > 0 && !selectedId) {
-        setSelectedId(data[0].id);
-      } else if (selectedId && !data.find((t) => t.id === selectedId)) {
-        setSelectedId(data[0]?.id ?? null);
-      }
-    } catch (e) {
-      setListErr(
-        e instanceof ApiClientError
-          ? `Failed to load tickets: ${e.message}`
-          : "Failed to load tickets.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function loadDetail(id: string) {
-    setDetailErr(null);
-    try {
-      const data = await api.get<TicketDetail>(`/api/v1/partner/tickets/${id}`);
-      setDetail(data);
-    } catch (e) {
-      setDetailErr(
-        e instanceof ApiClientError
-          ? `Failed to load ticket: ${e.message}`
-          : "Failed to load ticket.",
-      );
-    }
-  }
-
-  useEffect(() => {
-    if (user) void refreshList();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user]);
-
-  useEffect(() => {
-    if (selectedId) {
-      void loadDetail(selectedId);
-    } else {
-      setDetail(null);
-    }
-  }, [selectedId]);
-
-  async function handleSendReply(e: React.FormEvent) {
-    e.preventDefault();
-    if (!selectedId || !reply.trim()) return;
-    setSending(true);
-    setDetailErr(null);
-    try {
-      await api.post(`/api/v1/partner/tickets/${selectedId}/replies`, {
-        content: reply,
-        internalNote: internal,
-      });
-      setReply("");
-      setInternal(false);
-      await Promise.all([loadDetail(selectedId), refreshList()]);
-    } catch (e) {
-      setDetailErr(
-        e instanceof ApiClientError
-          ? `Failed to send reply: ${e.message}`
-          : "Failed to send reply.",
-      );
-    } finally {
-      setSending(false);
-    }
-  }
-
-  async function handleStatus(s: Status) {
-    if (!selectedId) return;
-    setDetailErr(null);
-    try {
-      await api.patch(`/api/v1/partner/tickets/${selectedId}`, { status: s });
-      await Promise.all([loadDetail(selectedId), refreshList()]);
-    } catch (e) {
-      setDetailErr(
-        e instanceof ApiClientError
-          ? `Failed to update status: ${e.message}`
-          : "Failed to update status.",
-      );
-    }
-  }
-
-  async function handlePriority(p: Priority) {
-    if (!selectedId) return;
-    setDetailErr(null);
-    try {
-      await api.patch(`/api/v1/partner/tickets/${selectedId}`, { priority: p });
-      await Promise.all([loadDetail(selectedId), refreshList()]);
-    } catch (e) {
-      setDetailErr(
-        e instanceof ApiClientError
-          ? `Failed to update priority: ${e.message}`
-          : "Failed to update priority.",
-      );
-    }
-  }
+  const [priorityFilter, setPriorityFilter] = useState<"ALL" | Priority>("ALL");
+  const [search, setSearch] = useState("");
 
   if (loading || !user) {
     return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
   }
 
-  const filtered =
-    filter === "ALL" ? tickets : tickets.filter((t) => t.status === filter);
+  const filtered = tickets.filter(ticket => (filter === "ALL" || ticket.status === filter) && (priorityFilter === "ALL" || ticket.priority === priorityFilter) && `${ticket.subject} ${ticket.tenant.name}`.toLowerCase().includes(search.trim().toLowerCase()));
 
   const stats = {
     total: tickets.length,
@@ -222,6 +83,8 @@ export default function PartnerTicketsPage() {
     waiting: tickets.filter((t) => t.status === "PENDING_CUSTOMER").length,
     resolved: tickets.filter((t) => t.status === "RESOLVED").length,
   };
+
+  if (accountChanged) return <PartnerShell user={user} signOut={signOut}><p role="alert" className="nx-status-danger rounded-lg border p-4 text-sm">The browser account changed. Reopen Support tickets before continuing.</p></PartnerShell>;
 
   return (
     <PartnerShell user={user} signOut={signOut}>
@@ -247,7 +110,7 @@ export default function PartnerTicketsPage() {
       </header>
 
       {listErr && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+        <div role="alert" className="nx-status-danger mb-4 rounded-md border px-3 py-2 text-sm">
           {listErr}
         </div>
       )}
@@ -264,6 +127,11 @@ export default function PartnerTicketsPage() {
         <StatCard label="Resolved" value={stats.resolved} accent="emerald" />
       </div>
 
+      <section aria-label="Partner ticket filters" className="mb-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,12rem)_auto]">
+        <label className="grid gap-1 text-sm text-[var(--nx-text)]">Search tickets<input type="search" value={search} onChange={event => setSearch(event.target.value)} className="nx-workspace-field min-h-11 w-full" placeholder="Subject or customer workspace" /></label>
+        <label className="grid gap-1 text-sm text-[var(--nx-text)]">Priority<select aria-label="Filter ticket priority" value={priorityFilter} onChange={event => setPriorityFilter(event.target.value as typeof priorityFilter)} className="nx-workspace-field nx-workspace-select min-h-11">{["ALL", "LOW", "MEDIUM", "HIGH", "URGENT"].map(value => <option key={value} value={value}>{value === "ALL" ? "All priorities" : value}</option>)}</select></label>
+        <button type="button" disabled={!search && filter === "ALL" && priorityFilter === "ALL"} onClick={() => { setSearch(""); setFilter("ALL"); setPriorityFilter("ALL"); }} className="nx-workspace-button min-h-11 self-end px-3">Clear filters</button>
+      </section>
       {/* Filter pills */}
       <div className="mb-4 flex flex-wrap gap-2 text-xs">
         {(["ALL", "NEW", "OPEN", "PENDING_CUSTOMER", "RESOLVED", "CLOSED"] as const).map(
@@ -271,6 +139,7 @@ export default function PartnerTicketsPage() {
             <button
               key={s}
               type="button"
+              aria-pressed={filter === s}
               onClick={() => setFilter(s)}
               className={`rounded-full px-3 py-1 font-medium ${
                 filter === s
@@ -299,10 +168,11 @@ export default function PartnerTicketsPage() {
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setSelectedId(t.id)}
+                aria-pressed={selectedId === t.id}
+                onClick={() => selectTicket(t.id)}
                 className={`w-full px-3 py-3 text-left text-sm transition ${
                   selectedId === t.id
-                    ? "bg-emerald-50"
+                    ? "bg-[var(--nx-live-soft)]"
                     : "hover:bg-[var(--nx-surface-raised)]"
                 }`}
               >
@@ -333,7 +203,7 @@ export default function PartnerTicketsPage() {
         <main className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-sm">
           {!detail && (
             <div className="p-10 text-center text-sm text-[var(--nx-muted)]">
-              Select a ticket to view the conversation.
+              {detailErr ? <><p role="alert" className="nx-action-danger">{detailErr}</p><button type="button" className="nx-workspace-button mt-3 min-h-11 px-3" onClick={retryDetail}>Retry conversation</button></> : selectedId || detailLoading ? "Loading conversation…" : "Select a ticket to view the conversation."}
             </div>
           )}
           {detail && (
@@ -352,9 +222,10 @@ export default function PartnerTicketsPage() {
                   </div>
                   <div className="flex flex-wrap gap-1">
                     <select
+                      aria-label="Ticket status" disabled={sending}
                       value={detail.status}
                       onChange={(e) => void handleStatus(e.target.value as Status)}
-                      className="min-h-12 rounded-md border border-[var(--nx-border)] px-2 py-1 text-xs"
+                      className="nx-workspace-field nx-workspace-select min-h-11 px-2 py-1 text-xs"
                     >
                       {(
                         [
@@ -371,11 +242,12 @@ export default function PartnerTicketsPage() {
                       ))}
                     </select>
                     <select
+                      aria-label="Ticket priority" disabled={sending}
                       value={detail.priority}
                       onChange={(e) =>
                         void handlePriority(e.target.value as Priority)
                       }
-                      className="min-h-12 rounded-md border border-[var(--nx-border)] px-2 py-1 text-xs"
+                      className="nx-workspace-field nx-workspace-select min-h-11 px-2 py-1 text-xs"
                     >
                       {(["LOW", "MEDIUM", "HIGH", "URGENT"] as const).map(
                         (p) => (
@@ -390,7 +262,7 @@ export default function PartnerTicketsPage() {
               </div>
 
               {detailErr && (
-                <div className="mx-4 mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                <div role="alert" className="nx-status-danger mx-4 mt-3 rounded-md border px-3 py-2 text-xs">
                   {detailErr}
                 </div>
               )}
@@ -438,13 +310,14 @@ export default function PartnerTicketsPage() {
                 })}
               </div>
 
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3"><p className="text-xs text-[var(--nx-muted)]">{detail.status === "CLOSED" ? "Reopen this ticket to reply." : "Drafts stay with this ticket while you switch conversations."}</p><button type="button" className="nx-workspace-button min-h-11 px-3 text-xs" disabled={sending || detailLoading} onClick={retryDetail}>Refresh conversation</button></div>
               {/* Compose */}
               <form
                 onSubmit={handleSendReply}
                 className="border-t border-[var(--nx-border)] px-4 py-3"
               >
                 <textarea
-                  rows={3}
+                  rows={3} aria-label="Ticket reply" maxLength={8000} disabled={sending || detail.status === "CLOSED"}
                   value={reply}
                   onChange={(e) => setReply(e.target.value)}
                   placeholder={
@@ -462,6 +335,7 @@ export default function PartnerTicketsPage() {
                   <label className="flex items-center gap-2 text-xs text-[var(--nx-muted)]">
                     <input
                       type="checkbox"
+                      disabled={sending || detail.status === "CLOSED"}
                       checked={internal}
                       onChange={(e) => setInternal(e.target.checked)}
                       className="min-h-12 rounded border-[var(--nx-border)]"
@@ -470,7 +344,7 @@ export default function PartnerTicketsPage() {
                   </label>
                   <button
                     type="submit"
-                    disabled={sending || !reply.trim()}
+                    disabled={sending || detail.status === "CLOSED" || !reply.trim() || reply.length > 8000}
                     className="min-h-12 rounded-md bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
                   >
                     {sending

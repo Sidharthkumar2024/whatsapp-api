@@ -968,6 +968,11 @@ const buttonsHandler: NodeHandler = {
           footer,
         }),
     });
+    // Reply branches require a successful prompt send. A rejected send cannot
+    // complete the menu or wait for a reply to buttons the contact never got.
+    if (branching && typeof result.trail?.error === "string") {
+      return { ...result, nextNodeId: null, status: "FAILED" };
+    }
     if (!branching || result.trail?.sent !== true || result.trail.templateName) return result;
     return {
       ...result,

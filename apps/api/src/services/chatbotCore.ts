@@ -75,6 +75,8 @@ export interface ChatbotFlowRow {
   name: string;
   isActive: boolean;
   isPublished: boolean;
+  whatsappEnabled?: boolean;
+  nativeBindings?: Array<{ channel: string }>;
   trigger: string;
   triggerKeywords: string[];
   aiIntentEnabled: boolean;
@@ -88,6 +90,8 @@ export interface BotSummary {
   name: string;
   isActive: boolean;
   isPublished: boolean;
+  whatsappEnabled?: boolean;
+  nativeChannels?: string[];
   trigger: string;
   triggerKeywords: string[];
   aiIntentEnabled: boolean;
@@ -113,6 +117,8 @@ export function summarizeBot(flow: ChatbotFlowRow): BotSummary {
     name: flow.name,
     isActive: flow.isActive,
     isPublished: flow.isPublished,
+    ...(flow.whatsappEnabled !== undefined ? { whatsappEnabled: flow.whatsappEnabled } : {}),
+    ...(flow.nativeBindings !== undefined ? { nativeChannels: [...new Set(flow.nativeBindings.map(binding => binding.channel))] } : {}),
     trigger: flow.trigger,
     triggerKeywords: flow.triggerKeywords,
     aiIntentEnabled: flow.aiIntentEnabled,

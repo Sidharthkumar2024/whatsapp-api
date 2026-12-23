@@ -7,6 +7,8 @@ import { useCallback, useEffect, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
+import { useScopedUiSession } from "../../src/hooks/useScopedUiSession";
+import { canManagePlatformFinance, canRevealPlatformSecrets, platformActorUiKey } from "../../src/lib/platformNavigation";
 import { AccountBundleEditor, type AccountBundleOffer } from "../../src/components/partner/AccountBundleEditor";
 
 interface Tier {
@@ -24,28 +26,43 @@ const input = "w-full rounded-md border border-slate-300 px-2 py-1 text-sm";
 const toRupees = (paise: number) => String(paise / 100);
 const toPaise = (rupees: string) => Math.max(0, Math.round(Number(rupees || 0) * 100));
 
+type PageAuth = ReturnType<typeof useAuth> & { user: NonNullable<ReturnType<typeof useAuth>["user"]> };
 export default function PartnerTiersPage() {
-  const { user, loading, signOut } = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
+  const auth = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
+  if (auth.loading || !auth.user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  return <PartnerTiersWorkspace key={platformActorUiKey(auth.user)} auth={{ ...auth, user: auth.user }} />;
+}
+function PartnerTiersWorkspace({ auth }: { auth: PageAuth }) {
+  const { user, signOut } = auth;
+  const { isCurrent, invalidated } = useScopedUiSession();
+  const [readReady, setReadReady] = useState(false);
+  const canManage = canRevealPlatformSecrets(user.platformRole) && readReady && !invalidated;
+  const canManageFee = canManagePlatformFinance(user.platformRole) && readReady && !invalidated;
+
   const [data, setData] = useState<Data | null>(null);
   const [edit, setEdit] = useState<Record<string, Tier>>({});
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    if (!isCurrent()) return; setReadReady(false);
     try {
       const d = await api.get<Data>("/api/v1/admin/partner-tiers");
+      if (!isCurrent()) return; setReadReady(true);
       setData(d);
       setEdit(Object.fromEntries(d.tiers.map((t) => [t.id, t])));
     } catch (e) {
+      if (!isCurrent()) return;
       setErr(e instanceof ApiClientError ? e.message : "Unable to load partner tiers.");
     }
-  }, []);
+  }, [isCurrent]);
 
-  useEffect(() => { if (user) void load(); }, [user, load]);
+  useEffect(() => { void load(); }, [load]);
 
   const patch = (id: string, change: Partial<Tier>) => setEdit((all) => ({ ...all, [id]: { ...all[id], ...change } }));
 
   async function saveTier(id: string) {
+    if (!canManage || !isCurrent()) return;
     const t = edit[id];
     setErr(null);
     try {
@@ -57,49 +74,59 @@ export default function PartnerTiersPage() {
         trialDays: t.trialDays, referralPercent: t.referralPercent, referralMonths: t.referralMonths,
         volumeDiscounts: t.volumeDiscounts, conditions: t.conditions, isActive: t.isActive,
       });
+      if (!isCurrent()) return;
       setNotice(`${t.name} saved.`);
       await load();
     } catch (e) {
+      if (!isCurrent()) return;
       setErr(e instanceof ApiClientError ? e.message : "Unable to save the tier.");
     }
   }
 
   async function assign(partnerId: string, tierId: string) {
+    if (!canManage || !isCurrent()) return;
     setErr(null);
     try {
       await api.put(`/api/v1/admin/partner-tiers/partners/${partnerId}/tier`, { tierId: tierId || null });
+      if (!isCurrent()) return;
       setNotice("Partner tier updated.");
       await load();
     } catch (e) {
+      if (!isCurrent()) return;
       setErr(e instanceof ApiClientError ? e.message : "Unable to assign the tier.");
     }
   }
 
   async function setFeePaidUntil(partner: Partner, value: string) {
+    if (!canManageFee || !isCurrent()) return;
     const label = value ? `paid until ${value}` : "not paid";
     if (!window.confirm(`Mark ${partner.name}'s tier fee as ${label}? Use this for bank transfers or waivers.`)) return;
     setErr(null);
     try {
       await api.put(`/api/v1/admin/partner-tiers/partners/${partner.id}/tier-fee`, { paidUntil: value || null });
+      if (!isCurrent()) return;
       setNotice(`${partner.name}: tier fee ${label}.`);
       await load();
     } catch (e) {
+      if (!isCurrent()) return;
       setErr(e instanceof ApiClientError ? e.message : "Unable to update the tier fee.");
     }
   }
 
   async function setLevel(planId: string, partnerLevel: string) {
+    if (!canManage || !isCurrent()) return;
     setErr(null);
     try {
       await api.put(`/api/v1/admin/partner-tiers/plans/${planId}/partner-level`, { partnerLevel });
+      if (!isCurrent()) return;
       setNotice("Plan level updated.");
       await load();
     } catch (e) {
+      if (!isCurrent()) return;
       setErr(e instanceof ApiClientError ? e.message : "Unable to update the plan.");
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
 
   return (
     <DashboardShell user={user} signOut={signOut}>
@@ -109,6 +136,8 @@ export default function PartnerTiersPage() {
           What partners pay for their tier and for each customer account they sell. Account prices are debited from the partner wallet when they activate or renew a customer. Prices are in rupees, before GST.
         </p>
       </header>
+      {!canRevealPlatformSecrets(user.platformRole) && <p role="status" className="mb-4 text-sm text-slate-500">Tier, bundle, assignment and plan-level changes require Owner access. Tier fee dates require Owner or Finance access.</p>}
+      <button type="button" className="mb-4 rounded-md border border-slate-300 px-3 py-2 text-sm" onClick={() => void load()}>Refresh tiers</button>
       {err && <p role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</p>}
       {notice && <p role="status" className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
       {!data ? <p className="text-sm text-slate-500">Loading…</p> : (
@@ -118,7 +147,7 @@ export default function PartnerTiersPage() {
               const t = edit[tier.id] ?? tier;
               const num = (key: keyof Tier) => (e: React.ChangeEvent<HTMLInputElement>) => patch(tier.id, { [key]: Number(e.target.value) } as Partial<Tier>);
               return (
-                <div key={tier.id} className="rounded-lg border border-slate-200 bg-white p-4">
+                <div key={tier.id} className="rounded-lg border border-slate-200 bg-white p-4"><fieldset disabled={!canManage} className="min-w-0">
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <input aria-label={`${tier.code} name`} value={t.name} onChange={(e) => patch(tier.id, { name: e.target.value })} className="rounded-md border border-slate-300 px-2 py-1 text-base font-semibold" />
@@ -157,6 +186,7 @@ export default function PartnerTiersPage() {
                     <p className="text-xs text-slate-500">Both controls are off until enabled and saved. The grace period replaces trial days for newly enrolled customers. Disabling the policy stops future automatic suspensions.</p>
                   </div>
                   <AccountBundleEditor tierId={tier.id} offers={tier.accountBundles ?? []} onSaved={load} />
+                </fieldset>
                 </div>
               );
             })}
@@ -173,7 +203,7 @@ export default function PartnerTiersPage() {
                       <td className="px-3 py-2 font-medium">{p.name}</td>
                       <td className="px-3 py-2">{p.status}</td>
                       <td className="px-3 py-2">
-                        <select aria-label={`Tier for ${p.name}`} value={p.partnerTierId ?? ""} onChange={(e) => void assign(p.id, e.target.value)} className="rounded-md border border-slate-300 px-2 py-1 text-sm">
+                        <select disabled={!canManage} aria-label={`Tier for ${p.name}`} value={p.partnerTierId ?? ""} onChange={(e) => void assign(p.id, e.target.value)} className="rounded-md border border-slate-300 px-2 py-1 text-sm">
                           <option value="">No tier (accounts not charged)</option>
                           {data.tiers.filter((t) => t.isActive || t.id === p.partnerTierId).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                         </select>
@@ -181,7 +211,7 @@ export default function PartnerTiersPage() {
                       <td className="px-3 py-2">{p.partnerTierSince ? new Date(p.partnerTierSince).toLocaleDateString("en-IN") : "—"}</td>
                       <td className="px-3 py-2">
                         {(data.tiers.find((t) => t.id === p.partnerTierId)?.feePaise ?? 0) > 0 ? (
-                          <input type="date" aria-label={`Tier fee paid until for ${p.name}`} defaultValue={p.partnerTierPaidUntil?.slice(0, 10) ?? ""}
+                          <input disabled={!canManageFee} type="date" aria-label={`Tier fee paid until for ${p.name}`} defaultValue={p.partnerTierPaidUntil?.slice(0, 10) ?? ""}
                             key={p.partnerTierPaidUntil ?? "none"}
                             onBlur={(e) => { if (e.target.value !== (p.partnerTierPaidUntil?.slice(0, 10) ?? "")) void setFeePaidUntil(p, e.target.value); }}
                             className="rounded-md border border-slate-300 px-2 py-1 text-sm" />
@@ -201,7 +231,7 @@ export default function PartnerTiersPage() {
               {data.plans.map((plan) => (
                 <label key={plan.id} className="flex items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm">
                   <span>{plan.displayName || plan.name}</span>
-                  <select aria-label={`Partner level for ${plan.name}`} value={plan.partnerLevel ?? "FULL"} onChange={(e) => void setLevel(plan.id, e.target.value)} className="rounded-md border border-slate-300 px-2 py-1 text-sm">
+                  <select disabled={!canManage} aria-label={`Partner level for ${plan.name}`} value={plan.partnerLevel ?? "FULL"} onChange={(e) => void setLevel(plan.id, e.target.value)} className="rounded-md border border-slate-300 px-2 py-1 text-sm">
                     <option value="BASIC">Basic (inbox + bulk)</option>
                     <option value="FULL">Full (everything + API)</option>
                   </select>

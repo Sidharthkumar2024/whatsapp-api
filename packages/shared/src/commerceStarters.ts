@@ -1,4 +1,4 @@
-export const COMMERCE_STARTER_PROVIDERS = ["shopify", "woocommerce", "shiprocket"] as const;
+export const COMMERCE_STARTER_PROVIDERS = ["shopify", "woocommerce", "shiprocket", "chairmanage_salon", "chairmanage_restaurant"] as const;
 export type CommerceStarterProvider = (typeof COMMERCE_STARTER_PROVIDERS)[number];
 export type CommerceStarterKind = "template" | "chatbot" | "form";
 
@@ -6,6 +6,8 @@ export const COMMERCE_STARTER_PROVIDER_NAMES: Record<CommerceStarterProvider, st
   shopify: "Shopify",
   woocommerce: "WooCommerce",
   shiprocket: "Shiprocket",
+  chairmanage_salon: "Chair Manage Salon",
+  chairmanage_restaurant: "Chair Manage Restaurant & Café",
 };
 
 interface Starter<K extends CommerceStarterKind> {
@@ -401,7 +403,52 @@ const shiprocket: CommerceStarter[] = [
   }),
 ];
 
-const catalog: Record<CommerceStarterProvider, CommerceStarter[]> = { shopify, woocommerce, shiprocket };
+const chairmanage_salon: CommerceStarter[] = [
+  ...(["created", "confirmed", "reminder"] as const).map(event => template("chairmanage_salon", {
+    slug: `booking-${event}`, label: `Customer booking ${event}`, description: "Twelve ordered Chair Manage customer appointment fields. Verify and map this template in Chair Manage before enabling its existing alert worker.",
+    body: "{{1}} · {{2}}, {{3}}. Hello {{4}}. {{9}}: {{8}} with {{5}} on {{6}} at {{7}}. Estimated booking total {{10}}, available advance {{11}}, estimated remainder {{12}}. Reply here for help.",
+    examples: ["Chair Manage", "Example Salon", "Main outlet", "Asha", "Assigned stylist", "15 December", "10:30 AM", "Haircut", event === "created" ? "Booking request received" : event === "confirmed" ? "Booking confirmed" : "Booking reminder", "INR 500", "INR 100", "INR 400"],
+  })),
+  template("chairmanage_salon", {
+    slug: "staff-booking-update", label: "Assigned staff booking update", description: "Nine staff-safe fields. This draft excludes customer contact and financial details.",
+    body: "{{1}} · {{2}}, {{3}}. {{9}} for {{4}}: {{8}} assigned to {{5}} on {{6}} at {{7}}. Check your Chair Manage workspace for the current booking.",
+    examples: ["Chair Manage", "Example Salon", "Main outlet", "Asha", "Assigned stylist", "15 December", "10:30 AM", "Haircut", "Assigned booking update"],
+  }),
+  template("chairmanage_salon", {
+    slug: "paid-receipt", label: "Paid invoice receipt", description: "Five ordered Chair Manage paid-receipt fields. Body-only; no PDF attachment. Source facts must confirm the paid invoice.",
+    body: "{{1}} · {{2}}. Hello {{3}}. Invoice {{4}}: {{5}}. Reply here if you need help with this receipt.", examples: ["Chair Manage", "Example Salon", "Asha", "INV-1001", "Paid INR 500"],
+  }),
+  supportIntake("chairmanage_salon", { slug: "service-enquiry", label: "Service enquiry", description: "Collect a service enquiry and hand it to your team without inventing prices or availability.", keywords: ["salon services", "salon prices"], question: "Which service would you like to ask about? Our team will confirm the current price and availability.", subject: "service enquiry" }),
+  supportIntake("chairmanage_salon", { slug: "booking-request", label: "Booking request", description: "Collect a requested service and preferred time. This does not create or confirm a Chair Manage booking.", keywords: ["salon booking", "book salon"], question: "Which service, preferred date and time would you like? Our team will check your Chair Manage booking options.", subject: "booking request" }),
+  form("chairmanage_salon", { slug: "booking-request", label: "Booking request", description: "Draft intake for service, preferred time and contact details; staff confirm in Chair Manage.", introduction: "Send a booking request. A team member will confirm availability before your appointment is booked.", questions: [
+    { type: "SHORT_ANSWER", label: "Your name", required: true }, { type: "SHORT_ANSWER", label: "Service requested", required: true },
+    { type: "SHORT_ANSWER", label: "Preferred date and time", required: true }, { type: "PHONE", label: "Contact number", required: false },
+  ] }),
+  form("chairmanage_salon", { slug: "visit-feedback", label: "Visit feedback", description: "Collect private feedback for staff review; this does not post a public review.", introduction: "Tell our team about your visit.", questions: [
+    { type: "SHORT_ANSWER", label: "Visit or invoice reference", required: false }, { type: "MULTIPLE_CHOICE", label: "How was your visit?", required: true, options: ["Good", "Okay", "I need help"] },
+    { type: "PARAGRAPH", label: "Your feedback", required: true },
+  ] }),
+];
+
+const chairmanage_restaurant: CommerceStarter[] = [
+  template("chairmanage_restaurant", { slug: "paid-receipt", label: "Paid bill receipt", description: "Five Chair Manage paid-receipt fields for Restaurant/Café. Body-only; no PDF or second QR route.",
+    body: "{{1}} · {{2}}. Hello {{3}}. Invoice {{4}}: {{5}}. Reply here if you need help with this receipt.", examples: ["Chair Manage", "Example Café", "Asha", "BILL-1001", "Paid INR 800"] }),
+  template("chairmanage_restaurant", { slug: "order-update", label: "Order update", description: "Draft for a verified order reference and status. Installation does not connect an order-status worker.",
+    body: "An update for order {{1}} from {{2}}: {{3}}. Reply here if you need help with this order.", examples: ["ORDER-1001", "Example Café", "Ready for collection"] }),
+  template("chairmanage_restaurant", { slug: "reservation-update", label: "Reservation update", description: "Draft for staff-confirmed reservation information. Installation does not reserve a table.",
+    body: "Hello {{1}}. Your reservation update from {{2}}: {{3}}. Reply here for help with this request.", examples: ["Asha", "Example Restaurant", "Confirmed for two guests on 15 December at 7 PM"] }),
+  supportIntake("chairmanage_restaurant", { slug: "menu-enquiry", label: "Menu enquiry", description: "Collect a menu or dietary enquiry for staff. The chatbot does not invent menu prices or stock.", keywords: ["restaurant menu", "cafe menu"], question: "Which menu item or dietary requirement would you like us to check? Our team will confirm the current menu.", subject: "menu enquiry" }),
+  supportIntake("chairmanage_restaurant", { slug: "order-enquiry", label: "Order enquiry", description: "Collect an order reference and hand it to staff without changing an order or accepting payment.", keywords: ["my food order", "restaurant order"], question: "What is your order reference and what would you like our team to check?", subject: "order enquiry" }),
+  form("chairmanage_restaurant", { slug: "reservation-request", label: "Reservation request", description: "Draft request for staff to review. It does not allocate or confirm a table.", introduction: "Request a table. Our team will confirm availability separately.", questions: [
+    { type: "SHORT_ANSWER", label: "Your name", required: true }, { type: "NUMBER", label: "Number of guests", required: true },
+    { type: "SHORT_ANSWER", label: "Preferred date and time", required: true }, { type: "PARAGRAPH", label: "Additional requests", required: false },
+  ] }),
+  form("chairmanage_restaurant", { slug: "order-assistance", label: "Order assistance", description: "Collect an order reference and issue for the team to review.", introduction: "Share your order reference and the help you need.", questions: [
+    { type: "SHORT_ANSWER", label: "Order reference", required: true }, { type: "PARAGRAPH", label: "How can we help?", required: true },
+  ] }),
+];
+
+const catalog: Record<CommerceStarterProvider, CommerceStarter[]> = { shopify, woocommerce, shiprocket, chairmanage_salon, chairmanage_restaurant };
 
 export function getCommerceStarterCatalog(provider: CommerceStarterProvider): CommerceStarter[] {
   return catalog[provider].slice();

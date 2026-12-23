@@ -55,6 +55,9 @@ function formatDate(value: string | null): string {
 const DEVELOPER_RESOURCES = [
   { href: "/api-docs", title: "API reference", description: "Browse endpoints, parameters and request examples.", icon: BookOpen },
   { href: "/docs#api", title: "Integration quickstart", description: "Authenticate and verify a key before sending.", icon: ArrowUpRight },
+  { href: "/docs#channel-workflows", title: "Channel workflow guides", description: "SMS, email, Instagram and YouTube setup and public API scope.", icon: BookOpen },
+  { href: "/docs#meta-connections", title: "Meta connection setup", description: "Home connection, customer Meta billing and separate publishing or messaging setup.", icon: BookOpen },
+  { href: "/docs#youtube-authorization", title: "YouTube authorization", description: "Publishing, comment and live-chat consent, with External Testing limits.", icon: BookOpen },
   { href: "/webhooks", title: "Outgoing webhooks", description: "Subscribe to events and inspect deliveries.", icon: Webhook },
 ];
 

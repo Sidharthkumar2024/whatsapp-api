@@ -81,24 +81,46 @@ export async function storeMedia(args: {
   tenantId: string;
   ext: string;
   buffer: Buffer;
+  privateVideo?: boolean;
+  privateSocial?: boolean;
 }): Promise<StoredMedia> {
   assertSafe(args.tenantId, "tenantId");
   const ext = SAFE.test(args.ext) ? args.ext.toLowerCase() : "bin";
   const id = crypto.randomUUID();
   const fileName = `${id}.${ext}`;
-  const dir = path.join(mediaStorageDir(), args.tenantId);
+  const root = mediaStorageDir();
+  const dir = args.privateSocial ? path.join(root, ".private-social", args.tenantId)
+    : args.privateVideo ? path.join(root, ".private-youtube", args.tenantId) : path.join(root, args.tenantId);
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, fileName), args.buffer);
   return {
     id,
     fileName,
-    url: `/api/v1/media/file/${args.tenantId}/${fileName}`,
+    url: args.privateSocial ? `nexaflow-social://${args.tenantId}/${fileName}`
+      : args.privateVideo ? `nexaflow-youtube://${args.tenantId}/${fileName}` : `/api/v1/media/file/${args.tenantId}/${fileName}`,
     sizeBytes: args.buffer.length,
   };
 }
 
-export async function readMedia(args: { tenantId: string; fileName: string }): Promise<Buffer> {
+export async function readMedia(args: { tenantId: string; fileName: string; maxBytes?: number; privateVideo?: boolean; privateSocial?: boolean }): Promise<Buffer> {
   assertSafe(args.tenantId, "tenantId");
   assertSafe(args.fileName, "fileName");
-  return fs.readFile(path.join(mediaStorageDir(), args.tenantId, args.fileName));
+  const root = mediaStorageDir();
+  const filePath = args.privateSocial ? path.join(root, ".private-social", args.tenantId, args.fileName)
+    : args.privateVideo ? path.join(root, ".private-youtube", args.tenantId, args.fileName) : path.join(root, args.tenantId, args.fileName);
+  if (args.maxBytes === undefined) return fs.readFile(filePath);
+  const handle = await fs.open(filePath, "r");
+  try {
+    const buffer = Buffer.alloc(args.maxBytes + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, length, buffer.length - length, length);
+      if (!bytesRead) break;
+      length += bytesRead;
+    }
+    if (length > args.maxBytes) throw new Error("Media exceeds the size limit.");
+    return buffer.subarray(0, length);
+  } finally {
+    await handle.close();
+  }
 }

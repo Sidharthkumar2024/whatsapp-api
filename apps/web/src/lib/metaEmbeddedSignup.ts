@@ -26,6 +26,7 @@ interface FbSdk {
 declare global {
   interface Window {
     FB?: FbSdk;
+    fbAsyncInit?: () => void;
   }
 }
 
@@ -35,36 +36,76 @@ const META_SIGNUP_ORIGINS = new Set([
 ]);
 const SIGNUP_TIMEOUT_MS = 15 * 60 * 1000;
 let sdkLoad: Promise<FbSdk> | undefined;
+let initializedSdk: FbSdk | undefined;
+let initializedAppId: string | undefined;
+
+function readyMetaSdk(): FbSdk | undefined {
+  const sdk = window.FB;
+  // sdk.js first installs a queued stub and loads the real SDK separately.
+  // Capturing that stub would keep login queued even after window.FB changes.
+  return sdk && !Object.prototype.hasOwnProperty.call(sdk, "__buffer") &&
+    typeof sdk.init === "function" && typeof sdk.login === "function" ? sdk : undefined;
+}
 
 export async function loadMetaSignupSdk(appId: string) {
-  if (!window.FB && !sdkLoad) {
-    sdkLoad = new Promise<FbSdk>((resolve, reject) => {
+  let sdk = readyMetaSdk();
+  if (!sdk) {
+    sdkLoad ??= new Promise<FbSdk>((resolve, reject) => {
       const script = document.createElement("script");
       script.src = "https://connect.facebook.net/en_US/sdk.js";
       script.async = true;
-
-      const fail = () => {
+      const previous = window.fbAsyncInit;
+      let settled = false;
+      const cleanup = () => {
         window.clearTimeout(timeout);
+        script.onload = null;
+        script.onerror = null;
+        if (window.fbAsyncInit === onReady) {
+          if (previous) window.fbAsyncInit = previous;
+          else delete window.fbAsyncInit;
+        }
+      };
+      const fail = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
         script.remove();
+        // A failed bootstrap must not prevent its replacement from loading.
+        if (window.FB && Object.prototype.hasOwnProperty.call(window.FB, "__buffer")) delete window.FB;
         reject(new Error("Meta sign-in could not load. Try again."));
       };
-      const timeout = window.setTimeout(fail, 15_000);
-      script.onload = () => {
-        if (!window.FB) return fail();
-        window.clearTimeout(timeout);
-        resolve(window.FB);
+      const resolveReady = () => {
+        const current = readyMetaSdk();
+        if (settled || !current) return;
+        settled = true;
+        cleanup();
+        resolve(current);
       };
+      const onReady = () => {
+        try { previous?.(); }
+        finally { resolveReady(); }
+      };
+      const timeout = window.setTimeout(fail, 15_000);
+      window.fbAsyncInit = onReady;
+      // Also accepts an already-real SDK supplied by another script/test.
+      // Bootstrap onload alone is deliberately not sufficient.
+      script.onload = resolveReady;
       script.onerror = fail;
       document.head.appendChild(script);
     }).catch((error: unknown) => {
       sdkLoad = undefined;
       throw error;
     });
+    sdk = await sdkLoad;
   }
-
-  const sdk = window.FB ?? (await sdkLoad);
-  if (!sdk) throw new Error("Meta sign-in is unavailable.");
-  sdk.init({ appId, version: "v25.0" });
+  if (initializedSdk === sdk && initializedAppId && initializedAppId !== appId) {
+    throw new Error("The Meta app configuration changed. Reload this page before connecting.");
+  }
+  if (initializedSdk !== sdk) {
+    sdk.init({ appId, version: "v25.0" });
+    initializedSdk = sdk;
+    initializedAppId = appId;
+  }
   return sdk;
 }
 
@@ -73,6 +114,7 @@ export function launchMetaEmbeddedSignup(
   configId: string,
   signal: AbortSignal,
   browser: Pick<Window, "addEventListener" | "removeEventListener" | "setTimeout" | "clearTimeout"> = window,
+  onWaiting?: () => void,
 ): Promise<EmbeddedSignupAssets & { code: string }> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) return reject(signal.reason);
@@ -130,10 +172,14 @@ export function launchMetaEmbeddedSignup(
       () => fail(new Error("Meta signup timed out. Try again.")),
       SIGNUP_TIMEOUT_MS,
     );
+    // Meta has no reliable popup-open acknowledgement. Offer recovery without
+    // claiming the browser blocked it or cancelling a legitimate signup window.
+    const waiting = browser.setTimeout(() => { if (!settled) onWaiting?.(); }, 8_000);
     const cleanup = () => {
       if (settled) return false;
       settled = true;
       browser.clearTimeout(timeout);
+      browser.clearTimeout(waiting);
       browser.removeEventListener("message", onMessage);
       signal.removeEventListener("abort", abort);
       return true;
@@ -157,8 +203,8 @@ export function launchMetaEmbeddedSignup(
           extras: { setup: {} },
         },
       );
-    } catch (error) {
-      fail(error);
+    } catch {
+      fail(new Error("Meta sign-in could not open. Allow pop-ups for this site, then try again."));
     }
   });
 }

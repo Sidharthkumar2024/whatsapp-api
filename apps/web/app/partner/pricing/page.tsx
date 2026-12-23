@@ -11,6 +11,7 @@ import { api, ApiClientError, browserSessionIsCurrent, captureBrowserSession } f
 type RetailPrice = { id: string; displayName?: string | null; priceInPaisa: number; currency: "INR"; isActive: boolean; updatedAt: string };
 type Plan = {
   id: string; name: string; displayName: string; billingCycle: string; description: string; priceInPaisa: number;
+  platformCatalogStatus?: "CURRENT" | "RETAINED";
   features: string[]; wholesaleLevel: "BASIC" | "FULL"; retailPrice: RetailPrice | null;
 };
 type WholesaleRate = { listPricePaise: number; chargedPaise: number; nextChargePaise: number; discountPercent: number; includedRemaining: number; prepaidRemaining: number };
@@ -99,7 +100,7 @@ export default function PartnerRetailPricingPage() {
       <div className="mb-7 flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-[var(--nx-text)]">{reseller ? "Reseller pricing" : "Customer pricing"}</h1>
-          <p className="mt-1 max-w-3xl text-sm text-[var(--nx-muted)]">{reseller ? "Offer Nexa Flow plans at the published customer prices. Your annual wholesale cost comes from your assigned reseller tier." : "Review platform plans, your wholesale costs and your published white-label customer prices. Your partner plan stays separate."}</p>
+          <p className="mt-1 max-w-3xl text-sm text-[var(--nx-muted)]">{reseller ? "Offer Nexadly plans at the published customer prices. Your annual wholesale cost comes from your assigned reseller tier." : "Review platform plans, your wholesale costs and your published white-label customer prices. Your partner plan stays separate."}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Link href="/partner/plan" className="nx-workspace-button min-h-12 px-4">Partner plan</Link>
@@ -110,7 +111,7 @@ export default function PartnerRetailPricingPage() {
       {!canManage ? <div className="nx-surface p-6 text-sm text-[var(--nx-muted)]">Only the partner owner can manage customer prices.</div> : <>
         <div className="nx-surface mb-6 flex gap-3 p-5">
           <Tag className="mt-0.5 h-5 w-5 shrink-0 text-[var(--nx-brand)]" />
-          <p className="text-sm leading-6 text-[var(--nx-muted)]">{reseller ? "Customer plan names, prices and features come from the published Nexa Flow catalog. Fund your partner wallet before purchasing extra paid customer accounts." : "Prices start unpublished. Publish a price and customer-facing name to make the offer available in your customers’ Billing. Online payment also requires your configured payment provider. Saved invoices and existing payment offers keep their original names and amounts."}</p>
+          <p className="text-sm leading-6 text-[var(--nx-muted)]">{reseller ? "Customer plan names, prices and features come from the published Nexadly catalog. Fund your partner wallet before purchasing extra paid customer accounts." : "Prices start unpublished. Publish a price and customer-facing name to make the offer available in your customers’ Billing. Online payment also requires your configured payment provider. Saved invoices and existing payment offers keep their original names and amounts."}</p>
         </div>
         {error && <div role="alert" className="mb-5 rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-700 dark:text-red-300">{error}</div>}
         {notice && <div role="status" className="mb-5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-live-soft)] p-4 text-sm text-[var(--ag-green-strong)]">{notice}</div>}
@@ -134,6 +135,7 @@ export default function PartnerRetailPricingPage() {
                 <span className={`rounded-full px-3 py-1 text-xs font-medium ${plan.retailPrice?.isActive ? "bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]" : "bg-[var(--nx-surface-raised)] text-[var(--nx-muted)]"}`}>{plan.retailPrice?.isActive ? "Published" : "Unpublished"}</span>
               </div>
               <p className="text-sm leading-6 text-[var(--nx-muted)]">{plan.description}</p>
+              {plan.platformCatalogStatus === "RETAINED" && <p className="rounded-lg border border-[var(--nx-border)] p-3 text-sm leading-6 text-[var(--nx-muted)]">Existing custom offer. Your saved customer price and its original plan terms are retained separately from the current platform catalog.</p>}
               <label className="block text-sm font-medium text-[var(--nx-text)]">Customer-facing name for {name}<input maxLength={80} autoComplete="off" placeholder={plan.displayName} value={draft.displayName} disabled={saving !== null || fetching} onChange={event => setDrafts(current => ({ ...current, [plan.id]: { ...draft, displayName: event.target.value } }))} className="nx-workspace-field mt-2 min-h-12 w-full" /></label>
               <label className="block text-sm font-medium text-[var(--nx-text)]">
                 Retail price for {name}

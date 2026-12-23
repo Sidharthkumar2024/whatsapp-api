@@ -1,5 +1,6 @@
 import { publicPageMetadata } from "../../src/lib/publicSeo";
 import Link from "next/link";
+import { COMPARISONS } from "../../src/content/comparisons";
 import { ArrowRight, Check, Minus, Wrench, X } from "lucide-react";
 import { MarketingPageShell } from "../../src/components/marketing/MarketingShell";
 import { PRODUCT_NAME } from "../../src/lib/brand";
@@ -59,7 +60,7 @@ function CellView({ cell }: { cell: Cell }) {
 
 export default function ComparePage() {
   return (
-    <MarketingPageShell>
+    <MarketingPageShell light>
       <section className="border-b border-[#e4e4eb] bg-[radial-gradient(ellipse_at_top_right,#e3efcc,transparent_58%),linear-gradient(145deg,#f9fbf4_40%,#f3faf6)] px-4 pb-12 pt-12 sm:px-6 lg:px-8 lg:pt-16">
         <div className="mx-auto max-w-7xl">
           <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#34571b]">Compare</p>
@@ -69,6 +70,8 @@ export default function ComparePage() {
           </p>
         </div>
       </section>
+
+      <section className="bg-white px-6 py-14"><div className="mx-auto max-w-7xl"><h2 className="text-3xl font-bold text-slate-950">Compare named platforms</h2><p className="mt-4 max-w-2xl text-sm leading-7 text-slate-600">Published capabilities, relevant questions and a practical test checklist. Check current plans with each provider.</p><div className="mt-8 grid gap-5 md:grid-cols-3">{COMPARISONS.map(c=><Link key={c.slug} href={`/compare/${c.slug}`} className="rounded-2xl border border-green-100 bg-green-50 p-6"><h3 className="text-lg font-bold text-green-950">Nexadly vs {c.name}</h3><p className="mt-3 text-sm leading-7 text-slate-600">{c.focus}</p><span className="mt-5 inline-block text-sm font-semibold text-green-800">Read the comparison →</span></Link>)}</div></div></section>
 
       <section aria-labelledby="table-heading" className="px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
         <div className="mx-auto max-w-7xl">

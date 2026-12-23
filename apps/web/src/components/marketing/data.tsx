@@ -4,6 +4,9 @@ import {
   CalendarCheck,
   Camera,
   GitBranch,
+  FileText,
+  Users,
+  Code2,
   Inbox,
   Megaphone,
   MessagesSquare,
@@ -14,6 +17,8 @@ import {
   Workflow,
 } from "lucide-react";
 import { PRODUCT_NAME } from "../../lib/brand";
+import { FEATURE_DISCOVERY, featureDiscovery, featureDiscoveryStatus, type FeatureDiscoveryStatus } from "../../lib/featureDiscovery";
+import { isMetaPublicConnectPaused } from "../../lib/metaPublicAvailability";
 
 export const productPillars = [
   {
@@ -69,42 +74,72 @@ export const useCases = [
   "Multi-location brands",
 ];
 
-export const featurePages = {
+const completeFeaturePages = {
+  templates: {
+    title: "WhatsApp Templates", intro: "Start with an editable message, preview your variables and submit the finished template to the connected Meta account.", icon: FileText,
+    bullets: ["Search industry starters and create a blank draft.", "Preview body variables, media headers and supported buttons before submission.", "Review the approval status received from Meta.", "Use the exact approved template in eligible campaigns and conversations."],
+    workflow: ["Choose a starter", "Write your message", "Add samples", "Submit to Meta", "Review status"],
+  },
+  forms: {
+    title: "WhatsApp Forms", intro: "Collect an enquiry inside WhatsApp with editable fields, sequential screens and answers your team can use.", icon: FileText,
+    bullets: ["Choose a form starter or begin with a blank draft.", "Arrange fields and screens while checking the phone preview.", "Map compatible answers to the original recipient's contact fields.", "Publish through the connected Meta account and send within the eligible conversation window."],
+    workflow: ["Choose a starter", "Arrange fields", "Review screens", "Publish with Meta", "Review responses"],
+  },
+  contacts: {
+    title: "Contacts and Segments", intro: "Bring customer details, labels and recorded WhatsApp consent into an organised audience for your team.", icon: Users,
+    bullets: ["Preview CSV, pasted data or connected Google Sheets before import.", "Map columns and record consent before campaign use.", "Use contact fields, labels and saved groups to organise the audience.", "Review duplicates and merge only after an explicit confirmation."],
+    workflow: ["Preview import", "Map columns", "Record consent", "Organise contacts", "Build your audience"],
+  },
+  "website-chat": {
+    title: "Website Live Chat", intro: "Give visitors a clear welcome, collect the details they choose to share and bring website conversations into your team inbox.", icon: MessagesSquare,
+    bullets: ["Install your workspace widget on the website you control.", "Collect name and phone before beginning a conversation.", "Use Home and Messages to move between the welcome and chat.", "Reply through the shared inbox; the public site requires a configured support workspace."],
+    workflow: ["Configure workspace", "Install widget", "Welcome visitor", "Open conversation", "Team replies"],
+  },
+  "developer-api": {
+    title: "Developer API", intro: "Connect your applications to tenant-scoped endpoints and signed events, with clear ownership of each customer workflow.", icon: Code2,
+    bullets: ["Keep tenant API keys in your server environment.", "Use a stable event ID when triggering an existing active flow.", "Connect an existing contact and an authorised workflow target.", "Inspect responses and recorded results before retrying unconfirmed operations."],
+    workflow: ["Read the docs", "Create a key", "Connect a contact", "Send an event", "Inspect the result"],
+  },
+  "claude-mcp": {
+    title: "Claude and MCP — Coming soon", intro: "A planned way to connect AI assistants to explicitly scoped workspace tools. This connector is not available yet.", icon: Code2,
+    bullets: ["Planned tool scopes for workspace data and permitted actions.", "Planned review of the connected assistant and requested access.", "Human approval will remain necessary for consequential actions.", "Use the existing developer API and signed webhooks today; no hosted MCP endpoint is provisioned."],
+    workflow: ["Proposed connection", "Review scopes", "Choose tools", "Review actions", "Track outcomes"],
+  },
   inbox: {
     title: "Shared WhatsApp Inbox",
     intro:
-      "Give every agent a clear, accountable inbox with routing, context, labels, AI reply help, and SLA visibility.",
+      "Keep product questions, order follow-ups and customer care in a shared WhatsApp inbox, with a clear owner for each conversation.",
     icon: Inbox,
     bullets: [
-      "Team inbox with assignment, labels, notes, canned replies, and conversation status.",
-      "SLA breach indicators and first-response tracking for faster customer care.",
-      "AI reply suggestions and sentiment signals without removing human control.",
-      "Customer context, contact tags, lead links, and recent activity beside the thread.",
+      "Assign a conversation, add internal notes and use saved quick replies without losing the customer’s earlier messages.",
+      "See the saved WhatsApp reply-window countdown and first-response indicators; use an approved template when the service window is closed.",
+      "Prepare AI-assisted reply suggestions from configured knowledge, then review them before sending.",
+      "Keep contact tags, lead links and permitted customer activity beside the thread. Role and number permissions follow the operator.",
     ],
     workflow: ["Inbound message", "Auto-route", "AI assist", "Agent reply", "SLA/reporting"],
   },
   campaigns: {
     title: "Campaigns and Broadcasts",
     intro:
-      "Plan and send WhatsApp broadcasts with templates, segmentation, compliance gates, throttles, and performance reporting.",
+      "Reach opted-in shoppers with an approved WhatsApp template, a reviewed audience and delivery results your team can inspect.",
     icon: Megaphone,
     bullets: [
-      "Template-driven campaigns with audience filters that exclude opted-out contacts.",
-      "Compliance checks before sends and smart throttling to protect quality rating.",
-      "Status tracking from draft to scheduled, running, paused, completed, or failed.",
-      "Analytics for delivery, read behavior, engagement, and follow-up opportunities.",
+      "Choose opted-in contacts, saved groups, filters, a CSV or an eligible earlier campaign audience; review personalization before starting.",
+      "Check template availability, consent and sending eligibility before dispatch. Meta determines messaging limits and account quality.",
+      "Save a draft, send once or schedule it. Recurring broadcasts are available only where the account’s recurring-send feature is enabled.",
+      "Inspect Sent, Delivered, Read and Failed totals, attempt history and recorded failure reasons instead of assuming delivery.",
     ],
     workflow: ["Audience", "Template", "Compliance", "Send throttle", "Results"],
   },
   "ai-agents": {
     title: "AI Agent Builder",
     intro:
-      "Create tenant-scoped AI agents that use knowledge, tools, fallback behavior, and workflow nodes to support customers.",
+      "Configure an AI assistant around your product documents, FAQs and policies, with testing and a handover path for questions that need your team.",
     icon: Bot,
     bullets: [
       "Draft, edit, publish, disable, archive, and choose a default agent.",
       "Provider/model presets, temperature and token controls, tools, and fallback behavior.",
-      "Knowledge-base category and tag selection to keep answers grounded.",
+      "Select knowledge-base documents, categories and tags for product or policy questions. Review answers against your source material before publishing.",
       "Flow Builder AI_AGENT node lets operators route conversations through active agents.",
     ],
     workflow: ["Persona", "Knowledge", "Tools", "Test run", "Publish"],
@@ -112,13 +147,13 @@ export const featurePages = {
   workflows: {
     title: "Workflow Builder",
     intro:
-      "Design WhatsApp automations with reusable nodes for messages, conditions, delays, tags, webhooks, and AI agents.",
+      "Build no-code WhatsApp journeys for store enquiries and configured order events, then test the branches before publishing.",
     icon: GitBranch,
     bullets: [
-      "Visual flow canvas with saved node positions and per-node configuration.",
-      "Trigger flows from WhatsApp keywords, campaigns, or manual tests.",
-      "Delay and resume support with audit trails for every executed node.",
-      "AI Agent node can generate replies and pass output into message nodes.",
+      "Arrange messages, buttons, conditions, delays, contact updates and signed webhooks on a visual canvas.",
+      "Start from keywords, first messages, configured order events or an authenticated incoming webhook. Store triggers require a connected integration.",
+      "Keep drafts separate from published versions. Use the simulator to follow reply buttons and typed answers without sending a WhatsApp message.",
+      "Choose a configured AI agent or hand a customer to a teammate. Live sends still require the relevant consent, number and WhatsApp reply window.",
     ],
     workflow: ["Trigger", "Decision", "AI/tool node", "Delay", "Outcome"],
   },
@@ -138,13 +173,13 @@ export const featurePages = {
   integrations: {
     title: "Integrations and Webhooks",
     intro:
-      `Connect ${PRODUCT_NAME} to your CRM, website, booking stack, and internal tools with signed webhooks and API surfaces.`,
+      `Connect ${PRODUCT_NAME} to Shopify, WooCommerce, your website and internal tools through configured connectors, authenticated APIs and signed webhooks.`,
     icon: Plug,
     bullets: [
-      "Signed outbound webhooks for messages, leads, assignments, appointments, and more.",
-      "Provider routing, WhatsApp settings, public booking links, and API key foundations.",
-      "Retry logs and delivery status help teams debug integrations without guessing.",
-      "Designed for agencies and white-label partners managing many client accounts.",
+      "Connect Shopify through its setup flow or WooCommerce using the store’s configured credentials and webhook settings.",
+      "Use signed order events to start supported automations. Store, customer and WhatsApp consent checks stay in the send path.",
+      "Trigger an active flow from Zapier or Make with a tenant API key, an existing contact and a stable event ID.",
+      "Inspect recorded webhook and automation outcomes. Connecting a store does not automatically publish a catalog or start a campaign.",
     ],
     workflow: ["Event", "Signed webhook", "Retry", "CRM update", "Reporting"],
   },
@@ -200,14 +235,14 @@ export const featurePages = {
   },
   commerce: {
     title: "Catalog, Orders and Payments",
-    intro: "Help customers discover products, place orders and follow payment and shipping updates from WhatsApp.",
+    intro: "Connect your Shopify or WooCommerce order workflow with customer conversations, catalog sharing and configured payment or shipping updates.",
     icon: ShoppingCart,
     bullets: [
-      "Connect a Meta catalog and share supported catalog content in conversations.",
-      "Review cart orders with their customer and conversation context.",
-      "Connect Shopify or WooCommerce order events to your automations.",
+      "Save a Meta catalog connection and share supported catalog content; catalog configuration and product publication are separate actions.",
+      "Review WhatsApp cart orders with their customer and conversation context, alongside orders received from a configured store.",
+      "Use signed Shopify or WooCommerce order events in a published automation. Each store connection must be configured and verified.",
       "Explicitly import pages of Shopify variants into a selected catalog; publishing to Meta is a separate action.",
-      "Use payment links and shipping updates with their recorded payment or delivery status.",
+      "Shopify cart reminders recheck that the same checkout is still open and the customer has opted in. Payment and shipping updates follow recorded provider status.",
     ],
     workflow: ["Connect your store", "Share products", "Receive an order", "Confirm payment", "Send updates"],
   },
@@ -224,18 +259,56 @@ export const featurePages = {
     workflow: ["Add services", "Set availability", "Share a booking link", "Confirm a visit", "Send reminders"],
   },
   calling: {
-    title: "Calling from Your Business Account",
-    intro: "Manage supported calls alongside your team inbox, customer context and call history.",
+    title: "WhatsApp Calling",
+    intro: "Incoming human voice calls on eligible Meta-connected WhatsApp numbers, in the web or Android app while the app is open.",
     icon: Phone,
     bullets: [
-      "Check whether calling is available for your connected number and account.",
-      "Use the supported calling controls while your browser or Android app is open.",
+      "Check Meta eligibility and calling enablement for your connected WhatsApp number.",
+      "A customer starts the incoming call; a teammate answers in the open web or Android app.",
       "Review recorded call outcomes and related customer information.",
-      "Manage provider configuration and call flows through the existing Calling module.",
+      "Business-initiated outgoing calling is coming soon. This Beta does not include AI voice or background calling.",
     ],
-    workflow: ["Connect a provider", "Check availability", "Open the customer", "Make or answer a call", "Review the outcome"],
+    workflow: ["Connect an eligible number", "Enable calling", "Customer calls", "A teammate answers", "Review the outcome"],
   },
 } as const;
+
+
+// Public directory, detail pages, metadata and sitemap share this catalog.
+// Provider pauses retain informational previews; they never grant connection access.
+type PublicFeaturePage = {
+  title: string;
+  intro: string;
+  icon: typeof Inbox;
+  bullets: readonly string[];
+  workflow: readonly string[];
+  status?: FeatureDiscoveryStatus;
+};
+const socialPending = isMetaPublicConnectPaused("social");
+const plannedFeaturePages = Object.fromEntries(
+  FEATURE_DISCOVERY.filter(item => !["calling", "social"].includes(item.slug)).map(item => [item.slug, {
+    title: item.title, intro: item.summary, icon: Megaphone, bullets: item.details,
+    workflow: ["Preview planned scope", "Wait for availability", "Check account eligibility"],
+  }]),
+);
+export const featurePages: Record<string, PublicFeaturePage> = Object.fromEntries(
+  Object.entries({ ...completeFeaturePages, ...plannedFeaturePages }).map(([slug, page]) => {
+    const status = featureDiscoveryStatus(slug);
+    const planned = status === "coming-soon" ? featureDiscovery(slug) : undefined;
+    if (planned) return [slug, { ...page, intro: planned.summary, bullets: planned.details, status }];
+    if (socialPending && slug === "comment-to-dm") return [slug, {
+      ...page, status, intro: "Planned keyword-triggered Instagram comment and direct-message workflows.",
+    }];
+    if (socialPending && slug === "channels") return [slug, {
+      ...page, intro: "Bring WhatsApp and website conversations into the same team inbox.",
+      bullets: [
+        "Connect an official WhatsApp number and review its messaging health.",
+        "Manage website chat, YouTube publishing, email campaigns and SMS from your business account.",
+        "Give teammates access to the conversations and numbers their role permits.",
+      ],
+    }];
+    return [slug, { ...page, status }];
+  }),
+);
 
 export const fallbackFreePlan = {
   name: "Free Forever",

@@ -33,6 +33,16 @@
   background-color: var(--nx-canvas) !important;
 }
 
+.nx-console[data-portal-appearance="light"] {
+  color-scheme: light;
+  color: var(--nx-text);
+}
+
+:where(.nx-console[data-portal-appearance="light"]) :is(input, textarea)::placeholder {
+  color: var(--nx-muted);
+  opacity: 1;
+}
+
 .nx-console[data-portal-appearance="dark"],
 body:has(.nx-console[data-portal-appearance="dark"]) [data-portal-appearance-overlay] {
   --nx-canvas: #0a0a0b;
@@ -60,81 +70,81 @@ body:has(.nx-console[data-portal-appearance="dark"]) [data-portal-appearance-ove
 }
 
 /* ---------- Sidebar ---------- */
-.nx-console aside {
+.nx-console [data-portal-sidebar] {
   background: var(--nx-console-sidebar) !important;
   border-color: var(--nx-border) !important;
 }
-.nx-console aside > div:first-child {
+.nx-console [data-portal-sidebar] > div:first-child {
   background: var(--nx-console-sidebar) !important;
   border-color: var(--nx-border) !important;
 }
-.nx-console aside [class*="text-[#"] {
+.nx-console [data-portal-sidebar] [class*="text-[#"] {
   color: var(--nx-muted) !important;
 }
-.nx-console aside [class*="font-extrabold"],
-.nx-console aside [class*="font-black"] {
+.nx-console [data-portal-sidebar] [class*="font-extrabold"],
+.nx-console [data-portal-sidebar] [class*="font-black"] {
   color: var(--nx-text) !important;
 }
-.nx-console aside [class*="uppercase"] {
-  color: var(--nx-subtle) !important;
-  letter-spacing: 0.12em;
+.nx-console [data-portal-sidebar] [class*="uppercase"] {
+  color: var(--nx-muted) !important;
+  letter-spacing: 0.08em;
 }
-.nx-console aside a[data-nav-active] {
+.nx-console [data-portal-sidebar] a[data-nav-active] {
   color: var(--nx-muted) !important;
   background: transparent !important;
   box-shadow: none !important;
   font-weight: 600;
 }
-.nx-console aside a[data-nav-active]:hover {
+.nx-console [data-portal-sidebar] a[data-nav-active]:hover {
   background: var(--nx-console-nav-hover) !important;
   color: var(--nx-text) !important;
 }
-.nx-console aside a[data-nav-active="true"],
-.nx-console aside a[data-nav-active="true"]:hover,
-.nx-console aside a[aria-current="page"],
-.nx-console aside a[aria-current="page"]:hover {
+.nx-console [data-portal-sidebar] a[data-nav-active="true"],
+.nx-console [data-portal-sidebar] a[data-nav-active="true"]:hover,
+.nx-console [data-portal-sidebar] a[aria-current="page"],
+.nx-console [data-portal-sidebar] a[aria-current="page"]:hover {
   background: var(--nx-console-nav-active-bg) !important;
   color: var(--nx-console-nav-active-text) !important;
 }
-.nx-console aside a[data-nav-active] svg {
+.nx-console [data-portal-sidebar] a[data-nav-active] svg {
   color: currentColor !important;
 }
-.nx-console aside [class*="bg-[#0b8560]"],
-.nx-console aside [class*="bg-[#5c52d6]"] {
+.nx-console [data-portal-sidebar] [class*="bg-[#0b8560]"],
+.nx-console [data-portal-sidebar] [class*="bg-[#5c52d6]"] {
   background: var(--nx-console-primary-bg) !important;
   color: var(--nx-console-primary-text) !important;
 }
-.nx-console aside [class*="border-[#"] {
+.nx-console [data-portal-sidebar] [class*="border-[#"] {
   border-color: var(--nx-border) !important;
 }
-.nx-console aside button[class*="hover:bg-[#"]:hover,
-.nx-console aside a[class*="hover:bg-[#"]:not([data-nav-active]):hover {
+.nx-console [data-portal-sidebar] button[class*="hover:bg-[#"]:hover,
+.nx-console [data-portal-sidebar] a[class*="hover:bg-[#"]:not([data-nav-active]):hover {
   background: var(--nx-console-nav-hover) !important;
   color: var(--nx-text) !important;
 }
 
 /* Old dark-green panels inside the sidebar (account card, collapse button). */
-.nx-console aside :is(div, button)[class*="bg-[#172c24]"] {
+.nx-console [data-portal-sidebar] :is(div, button)[class*="bg-[#172c24]"] {
   background: var(--nx-console-nav-hover) !important;
   border-color: var(--nx-border) !important;
 }
-.nx-console aside :is(div, button)[class*="bg-[#172c24]"] [class*="text-[#"] {
+.nx-console [data-portal-sidebar] :is(div, button)[class*="bg-[#172c24]"] [class*="text-[#"] {
   color: var(--nx-text) !important;
 }
 
 /* ---------- Top bar: page title in capitals, like a console ---------- */
-.nx-console header.sticky {
-  background: color-mix(in srgb, var(--nx-surface) 92%, transparent) !important;
+.nx-console [data-portal-header] {
+  background: var(--nx-surface) !important;
   border-color: var(--nx-border) !important;
-  backdrop-filter: saturate(160%) blur(12px);
+  backdrop-filter: none;
 }
-.nx-console header.sticky .min-w-0.flex-1 > div:first-child {
+.nx-console [data-portal-header] .nx-portal-page-title {
   color: var(--nx-text) !important;
   font-family: inherit !important;
-  font-size: 0.8125rem !important;
-  font-weight: 800 !important;
-  letter-spacing: 0.06em !important;
-  text-transform: uppercase;
+  font-size: 0.875rem !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.01em !important;
+  text-transform: none;
 }
 
 /* ---------- Buttons, tabs, fields ---------- */
@@ -182,17 +192,92 @@ body:has(.nx-console[data-portal-appearance="dark"]) [data-portal-appearance-ove
 
 /* ---------- Tables: upper-case headers like a console ---------- */
 .nx-console main thead th {
-  font-size: 11px !important;
+  font-size: 12px !important;
   font-weight: 700 !important;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--nx-subtle) !important;
+  color: var(--nx-muted) !important;
 }
 
 /* ---------- Headings ---------- */
 .nx-console main h1 {
   font-weight: 800;
   letter-spacing: -0.03em;
+}
+
+/* Shared shell polish: keep content shrinkable and navigation keyboard-friendly.
+   Only marked portal chrome is targeted; Inbox panels keep their own styles. */
+.nx-console .nx-portal-content {
+  min-inline-size: 0;
+}
+.nx-console [data-portal-header]:has(> .nx-portal-header-row) {
+  height: auto;
+  min-block-size: 56px;
+}
+.nx-console [data-portal-header] > .nx-portal-header-row {
+  height: auto;
+  min-block-size: 56px;
+  flex-wrap: wrap;
+  padding-block: 6px;
+}
+.nx-console :is([data-portal-header], [data-portal-sidebar]) :is(a, button, select):focus-visible,
+.nx-console .nx-portal-content:focus-visible {
+  outline: 2px solid var(--ag-green-strong);
+  outline-offset: 2px;
+}
+.nx-console .nx-portal-content:focus-visible {
+  outline-offset: -2px;
+}
+.nx-console .nx-portal-skip-link {
+  position: fixed;
+  inset-block-start: 8px;
+  inset-inline-start: 8px;
+  z-index: 100;
+  display: inline-flex;
+  min-block-size: 44px;
+  align-items: center;
+  border-radius: 8px;
+  padding: 8px 16px;
+  background: var(--nx-console-primary-bg);
+  color: var(--nx-console-primary-text);
+  font-size: 14px;
+  font-weight: 700;
+  transform: translateY(calc(-100% - 16px));
+}
+.nx-console .nx-portal-skip-link:focus {
+  transform: none;
+  outline: 2px solid var(--ag-green-strong);
+  outline-offset: 2px;
+}
+@media (max-width: 767px) {
+  .nx-console [data-portal-header] > .nx-portal-header-row {
+    gap: 4px;
+    padding: 6px 12px;
+  }
+  .nx-console [data-portal-header] :is(.nx-header-action, .nx-portal-appearance-trigger, [data-portal-header-action]) {
+    inline-size: 44px;
+    block-size: 44px;
+    flex-shrink: 0;
+    padding: 0;
+  }
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .nx-console [data-portal-header] :is(button, a, select),
+  .nx-console [data-portal-sidebar] :is(button, a, select) {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+}
+
+/* A quiet connection heartbeat; polling and reduced-motion stay static. */
+@media (prefers-reduced-motion: no-preference) {
+  .nx-inbox-live-dot {
+    animation: nx-inbox-live-pulse 2.4s ease-in-out infinite;
+  }
+}
+@keyframes nx-inbox-live-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
 }
 
 /* Pages with their own solid green action buttons get the primary style. */

@@ -7,6 +7,8 @@ import {
 } from "@nexaflow/db";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { assertChannelAvailable, isChannelAvailable } from "./channelAvailability.service";
+import { signedSocialInboundAt } from "./nativeAiReplyOutbox.service";
+import { META_GRAPH_BASE } from "../lib/metaGraph";
 
 // =====================================================================
 // Facebook Messenger channel (T-042 follow-up). Brings Page DMs into the
@@ -23,9 +25,6 @@ import { assertChannelAvailable, isChannelAvailable } from "./channelAvailabilit
 // import). Send errors are returned; ingestion failures propagate for retry.
 // =====================================================================
 
-const META_GRAPH_BASE =
-  process.env.META_GRAPH_BASE_URL ?? "https://graph.facebook.com/v20.0";
-
 // --- Inbound parsing (pure) ---------------------------------------------
 
 export interface FbEvent {
@@ -36,6 +35,9 @@ export interface FbEvent {
   text: string;
   providerMessageId?: string;
   unsupportedMedia?: boolean;
+  inboundAt?: Date;
+  inboundReplyId?: string;
+  replyToProviderMessageId?: string;
 }
 
 function asObj(v: unknown): Record<string, unknown> {
@@ -72,7 +74,11 @@ export function parseFacebookWebhook(body: unknown): FbEvent[] {
           (pageId && recipientId && pageId !== recipientId)) continue;
       const unsupportedMedia = message.is_unsupported === true || (Array.isArray(message.attachments) && message.attachments.length > 0);
       const text = asStr(message.text) || (unsupportedMedia ? "[Attachment received. Open it in Messenger to view.]" : "");
-      if (text) out.push({ pageId: receiver, senderId, text, providerMessageId, ...(unsupportedMedia ? { unsupportedMedia: true } : {}) });
+      const inboundAt = signedSocialInboundAt(m.timestamp);
+      const inboundReplyId = asStr(asObj(message.quick_reply).payload).slice(0, 256);
+      const replyToProviderMessageId = asStr(asObj(message.reply_to).mid).slice(0, 1024);
+      if (text) out.push({ pageId: receiver, senderId, text, providerMessageId, ...(unsupportedMedia ? { unsupportedMedia: true } : {}), ...(inboundAt ? { inboundAt } : {}),
+        ...(inboundReplyId ? { inboundReplyId } : {}), ...(replyToProviderMessageId ? { replyToProviderMessageId } : {}) });
     }
   }
   return out;
@@ -111,7 +117,9 @@ export async function processFacebookEvents(events: FbEvent[]): Promise<FbOutcom
     if (!account) { outcomes.push({ ...ev, status: "no_account" }); continue; }
     const { ingestInboundChannelMessage } = await import("./channelIngest.service");
     const result = await ingestInboundChannelMessage({ tenantId: account.tenantId, channel: ConversationChannel.FACEBOOK,
-      externalId: ev.senderId, receivingAccountId: ev.pageId, providerMessageId: ev.providerMessageId, text: ev.text });
+      externalId: ev.senderId, receivingAccountId: ev.pageId, providerMessageId: ev.providerMessageId, text: ev.text,
+      ...(ev.inboundReplyId ? { inboundReplyId: ev.inboundReplyId } : {}), ...(ev.replyToProviderMessageId ? { replyToProviderMessageId: ev.replyToProviderMessageId } : {}),
+      ...(ev.inboundAt && !ev.unsupportedMedia ? { inboundAt: ev.inboundAt, nativeReplyEligible: true } : {}) });
     if (result.duplicate) { outcomes.push({ ...ev, status: "duplicate", tenantId: account.tenantId }); continue; }
     outcomes.push({ ...ev, status: "ingested", tenantId: account.tenantId });
   }
@@ -140,9 +148,10 @@ export function buildFbAttachmentPayload(recipientId: string, url: string) {
   };
 }
 
-async function postToGraph(token: string, payload: object): Promise<FbSendResult> {
+async function postToGraph(token: string, payload: object, beforeSend?: () => Promise<boolean>): Promise<FbSendResult> {
   if (!await isChannelAvailable("FACEBOOK")) return { ok: false, error: "Messenger is unavailable." };
   try {
+    if (beforeSend && !await beforeSend()) return { ok: false, error: "Automatic reply was stopped before sending." };
     const res = await fetch(`${META_GRAPH_BASE}/me/messages`, {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(15_000),
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -199,11 +208,12 @@ export async function sendFacebookReply(
   recipientId: string,
   text: string,
   receivingAccountId?: string,
+  beforeSend?: () => Promise<boolean>,
 ): Promise<FbSendResult> {
   if (!recipientId) return { ok: false, error: "No Facebook recipient id." };
   const token = await resolveFacebookToken(tenantId, receivingAccountId);
   if (!token) return { ok: false, error: "Facebook is not connected." };
-  return postToGraph(token, buildFbMessagePayload(recipientId, text));
+  return postToGraph(token, buildFbMessagePayload(recipientId, text), beforeSend);
 }
 
 /** Deliver an image attachment to a Messenger user. Never throws. */
@@ -212,9 +222,17 @@ export async function sendFacebookMediaReply(
   recipientId: string,
   url: string,
   receivingAccountId?: string,
+  beforeSend?: () => Promise<boolean>,
 ): Promise<FbSendResult> {
   if (!recipientId) return { ok: false, error: "No Facebook recipient id." };
   const token = await resolveFacebookToken(tenantId, receivingAccountId);
   if (!token) return { ok: false, error: "Facebook is not connected." };
-  return postToGraph(token, buildFbAttachmentPayload(recipientId, url));
+  return postToGraph(token, buildFbAttachmentPayload(recipientId, url), beforeSend);
+}
+
+export async function sendFacebookQuickReplies(tenantId: string, recipientId: string, text: string, choices: Array<{ id: string; title: string }>, receivingAccountId: string, beforeSend: () => Promise<boolean>): Promise<FbSendResult> {
+  const token = await resolveFacebookToken(tenantId, receivingAccountId);
+  if (!token) return { ok: false, error: "Messenger is not connected." };
+  return postToGraph(token, { recipient: { id: recipientId }, messaging_type: "RESPONSE", message: { text,
+    quick_replies: choices.map(choice => ({ content_type: "text", title: choice.title, payload: choice.id })) } }, beforeSend);
 }

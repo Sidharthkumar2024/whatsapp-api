@@ -1,5 +1,134 @@
 # NexaFlow AI Blueprint Phase Audit
 
+## Current local acceptance — 5 December 2026
+
+Final shared Calling-guide build: **`i525bEoExkYPu9elVf4Hd`**. Exact build/source hashes are recorded in the
+[pre-deployment completion report](PRE_DEPLOY_COMPLETION_2026-12-05.md) and
+[accepted verification receipt](../outputs/pre-deploy-completion-2026-12-05/accepted-verification.json).
+The accepted checks below are separate results, not totals to add to older
+or overlapping candidate runs.
+
+| Check | Accepted local result |
+|---|---|
+| API, Node 24 | **5,695 passed, 0 failed, 238 guarded skips; 5,933 total**. Skips are explicit guarded coverage, not passed cases. |
+| Real PostgreSQL marketing | **30/30 passed**. The production migration path was rehearsed on a fresh disposable local database with zero schema drift; the database was cleaned up. No production database was migrated. |
+| Browser | **266/266 passed**, zero skips, flaky cases, retries or runner errors. |
+| Normal local login | **64 observed states**, no document overflow, client errors or non-authentication writes. |
+| Separate actual Website Chat worker check | **Two BullMQ jobs and two replies**, including published-version pinning; controlled records were cleaned up and the prior queue/scheduler state restored. |
+| Android | **179 tests passed**; preview **0.2.6 / code 7** APK accepted. This does not establish physical-device or native iPhone acceptance. |
+
+Native Twilio setup/transport and scheduling validation, Email sender readiness,
+real Meta account daily metrics, shared API/worker OAuth/flags/media configuration,
+and seven Learn/developer channel guides are complete for this local scope.
+No external provider action, production release, commit or push was performed.
+
+Current sample prerequisites remain explicit: SMS is disabled without
+credentials; Email reports `TRANSPORT_NOT_CONFIGURED`; Instagram has zero
+connections; YouTube setup returns 404 for missing product provisioning. A
+private test mobile number and mailbox were supplied, but no Instagram/YouTube
+target or physical device was supplied. These local results do not prove carrier
+or mailbox delivery, provider OAuth/DM/reply acceptance, deployment or the
+broader historical blueprint/reference backlog.
+
+Earlier dated evidence below is retained with its original candidate and
+scope; this section supersedes its old pending status for the work above.
+
+## Earlier fresh marketing and chatbot acceptance — 5 December 2026
+
+Local build **`8ZLjXkunC9AjAt0vg1rEI`** passed **167/167 browser cases** with
+zero failures/skips/flakes/retries/runner errors. SMS and Email workspaces,
+dedicated Instagram visual/AI DM chatbot configuration and the three YouTube
+workflows are implemented. Broken legacy DM live controls and role-invalid
+shortcuts were removed while saved records/drafts remain. New YouTube live
+keyword replies use additive durable settings/receipts, explicit enable/stop,
+owned-room verification, pacing and uncertain-send protection.
+
+Separate API checks passed 166/166, disposable PostgreSQL cases 8/8, and
+migration/paused-worker rehearsals passed. Normal login covered 40 actual
+views without overflow/client errors/non-auth writes. The final protected
+preview snapshot is unchanged. See [the exact acceptance boundaries](FRESH_MARKETING_CHATBOTS_2026-12-05.md).
+Actual provider setup, Social Publishing provisioning and live acceptance are
+pending; flags/workers stay off. No provider effect, OAuth grant, Meta/OTP,
+production deployment or repository publish occurred. Prior overlapping counts
+below remain historical rather than a cumulative acceptance total.
+
+## Commerce and SMS screenshot acceptance — 5 December 2026
+
+Shared build **`V45vYeEdlrxecGBMoPC1m`** passed **64/64 browser cases**, zero
+skips/flakes/unexpected/runner errors. Catalog/Orders/Stores table workflows and
+SMS views preserve existing contracts, permissions and unsaved drafts. Normal
+customer login covered 28 actual views without document overflow/client errors
+or non-auth writes. Stock quantities/Meta approval/store totals, separate order
+payment/fulfillment/tracking/Shopify sync and native SMS delivery remain gaps.
+No API/schema/provider/OTP/production change. See
+[the bounded comparison and evidence](COMMERCE_SMS_UI_ALIGNMENT_2026-12-05.md).
+
+## Historical screenshot UI acceptance follow-up
+
+The preceding shared build **`LhqpiDMiqxak8f6BmNrMl`** passed **119/119 related browser
+cases**, zero skips/flakes/unexpected/runner errors. Comment to DM, Channels,
+Social Publishing, Meta campaign overview and AI editor layouts now reflect the
+supplied references using current source-backed data and controls. Daily Ads
+series/full funnel and AI commerce/hour capabilities remain backend gaps.
+No API/schema/provider/production changes occurred. See
+[the current screenshot report](SCREENSHOT_UI_ALIGNMENT_2026-12-04.md) and
+[accepted receipt](../outputs/reference-layout-2026-12-04/accepted-verification.json).
+Earlier dated candidate counts below are historical overlapping evidence.
+
+## 4 December 2026 scope reconciliation
+
+The current public name is **Nexa Flow by Nexadly**, operated by Nexadly
+Technologies Private Limited. Connected social channels and marketing add-ons
+expand the product description to an AI-powered customer automation platform;
+they do not require a company or product rename. See
+[current scope and evidence](PRODUCT_SCOPE_2026-12-04.md) for the accepted local
+changes and remaining reference gaps. Earlier phase tables below are dated
+records, not a claim that all current modules or live-provider workflows are
+complete.
+
+Current UI continuation build **`t2yZBnuCLfC37sls3GtYO`** passed **107/107
+controlled browser cases** for Inbox, Agent readiness/navigation, Partner Team
+and Admin Product Access. Final actual Inbox and Partner/Admin checks and the
+native Safari Inbox observation have separate bounded evidence. Inbox predicates
+passed 84 API/router and eight disposable PostgreSQL cases; API types, the shared
+web build and scoped lint passed. Meta/OTP remains deferred. See
+[the current report](UI_CONTINUATION_2026-12-04.md) and
+[receipt](../outputs/dec4-current-ui-backend/ui-continuation-verification.json).
+This does not complete full reference parity or live-provider acceptance.
+
+### Prior accepted candidate
+
+Prior local build **`7ImTnrCkxkZs7ua1s6hEP`** passed **111 targeted controlled
+browser cases**: 40 plan/Contacts/comment/review, 43 content/pricing/retail,
+17 operational, and 11 Billing/subscription cases. These suites are one
+111-case targeted result, not additional counts to add to earlier overlapping
+runs. The earlier `9hnrAhBO5qhz3cjPsCMZQ` candidate's **743-case broad browser
+pass** remains a separate baseline; it does not certify source changed afterward.
+
+The final actual normal-login Super Admin pass opened all **43 visible menu
+screens**, verified their headings and one main landmark each, and exercised
+**38 safe control flows** with no failed flows, client exceptions or non-auth
+writes. The final API passed **19 actual checks and all four role logins**.
+Disposable PostgreSQL acceptance passed **9 Telegram and 5 YouTube cases**.
+These database/provider fixtures, actual API checks, real page opens and browser
+fixtures are distinct evidence; no combined transaction total is implied.
+
+Admin controls follow the existing effective API policy; no policy broadening,
+plan price or fee change was made. New Telegram transport and YouTube public
+comment effects stay **default-off**. The actual sample still lacks the
+`social_scheduling` product entry, so comment automation remains unavailable
+there without provisioning. Customers with verified direct Meta connections
+continue to pay Meta directly. No live provider delivery, bot connection,
+public reply, invitation, payout or production deployment occurred in this QA.
+Remaining reference/full-parity and provider acceptance gaps stay explicit.
+
+Use [current verification](CURRENT_LOCAL_VERIFICATION_2026-12-04.md),
+[the final actual Super Admin record](SUPER_ADMIN_ACTUAL_ACCEPTANCE_2026-12-04.md)
+and [machine-readable evidence](../outputs/dec4-current-ui-backend/channel-admin-verification.json)
+for the exact candidate and separate acceptance boundaries. Earlier additive
+migration/data-preservation and production-history rehearsals remain recorded
+local evidence, not a production release.
+
 ## 21 November 2026 Inbox and partner onboarding update
 
 - Android now opens with the Nexadly Inbox welcome tour and uses the existing

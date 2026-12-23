@@ -119,6 +119,9 @@ function assertModuleAssignment(
   if (modules?.includes("VOICE_PREVIEW") && !voiceReasoningVendor(provider, baseUrl)) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Voice Preview requires an OpenAI, Claude, or Gemini connection on its standard endpoint.");
   }
+  if (provider === AiProviderKey.REPLICATE && modules?.some(module => module === "COPYWRITING" || module === "ADS_OPTIMIZER")) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Copywriting and Ads optimizer require a supported text AI provider. Replicate is for images.");
+  }
 }
 
 // ---------------------------------------------------------------------
@@ -433,7 +436,9 @@ export async function resolveProviderChain(
   const eligible = module && isCustomerText(ctx.scope, kind)
     ? rows.filter((row) => {
         const modules = modulesFromMetadata(safeParseMetadata(row.metadata));
-        return modules === null || modules.includes(module);
+        // New paid customer operations require explicit opt-in. Preserve the
+        // historical null selection for Agents and Voice Preview only.
+        return modules?.includes(module) ?? (module === "AI_AGENTS" || module === "VOICE_PREVIEW");
       })
     : rows;
   return orderProviderChain(eligible).map((row) => ({

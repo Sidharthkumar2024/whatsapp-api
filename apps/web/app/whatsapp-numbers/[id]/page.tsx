@@ -8,13 +8,14 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import Link from "next/link";
 import { ArrowUpRight, Copy, Globe2, Mail, Mic, MicOff, Pencil, Phone, PhoneOff, RefreshCw, ShieldCheck } from "lucide-react";
 import { useParams } from "next/navigation";
+import { Permissions } from "@nexaflow/shared";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError, API_BASE, tokenStore } from "../../../src/lib/api";
 import { isImpersonating } from "../../../src/lib/jwtDecode";
-import { QUALITY, limitLabel } from "../../../src/components/numbers/labels";
+import { QUALITY, limitLabel, numberConnectionStatus } from "../../../src/components/numbers/labels";
 import { SecondaryNumberSignup } from "../../../src/components/numbers/SecondaryNumberSignup";
-import { inboxDefaultNumberKey } from "../../../src/lib/inboxDefaultNumber";
+import { inboxDefaultNumberKey, readInboxDefaultNumber, saveInboxDefaultNumber } from "../../../src/lib/inboxDefaultNumber";
 
 type Tab = "overview" | "profile" | "links" | "calling" | "connection" | "settings" | "move";
 interface Overview {
@@ -45,8 +46,10 @@ const VERTICALS: Array<[string, string]> = [
 ];
 const UNAVAILABLE: Record<string, string> = {
   missing_credentials: "This number isn't connected to WhatsApp yet, so its health can't be checked.",
+  invalid_credentials: "Meta rejected this number's access token. It may have expired or been revoked. Update the connection credentials, then check again.",
   meta_unavailable: "WhatsApp didn't answer the health check. Try again in a moment.",
   disabled: "This number is disconnected.",
+  status_refresh_required: "Meta confirmed deregistration. Check the current phone status before reconnecting.",
 };
 const input = "nx-workspace-field mt-2 min-h-11 w-full";
 const profileInput = "nx-workspace-field mt-1.5 min-h-9 w-full";
@@ -102,14 +105,18 @@ export default function WhatsAppNumberPage() {
 }
 
 function WhatsAppNumberDetail({ id }: { id: string }) {
-  const { user, features, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN"] });
+  const { user, access, features, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN"] });
   const [tab, setTab] = useState<Tab>("overview");
   const [demoCall, setDemoCall] = useState<"idle" | "incoming" | "active" | "ended">("idle");
   const [demoMuted, setDemoMuted] = useState(false);
   const [calling, setCalling] = useState<boolean | null>(null);
   const [browserCalling,setBrowserCalling] = useState<boolean|null>(null);
-  useEffect(()=>{if(!user||tab!=="calling")return;let cancelled=false;void api.get<{enabled:boolean}>("/api/v1/whatsapp-calls/discovery").then(result=>{if(!cancelled)setBrowserCalling(result.enabled);}).catch(()=>{if(!cancelled)setBrowserCalling(false);});return()=>{cancelled=true;};},[user,tab]);
+  const [browserCallingError, setBrowserCallingError] = useState(false);
+  const [callingCheckedAt, setCallingCheckedAt] = useState<string | null>(null);
+  const canConfigureCalling = user?.role === "BUSINESS_ADMIN" && (!access || [Permissions.WABA_CONFIGURE, Permissions.WHATSAPP_CALL_ANSWER, Permissions.CONVERSATION_READ, Permissions.CONVERSATION_REPLY].every(permission => access.permissions.includes(permission)));
+  useEffect(()=>{if(!user||tab!=="calling")return;let cancelled=false;setBrowserCalling(null);setBrowserCallingError(false);void api.get<{enabled:boolean}>("/api/v1/whatsapp-calls/discovery").then(result=>{if(!cancelled)setBrowserCalling(result.enabled);}).catch(()=>{if(!cancelled)setBrowserCallingError(true);});return()=>{cancelled=true;};},[user,tab]);
   async function loadCalling(enabled?: boolean) {
+    if (!canConfigureCalling) return;
     setBusy(true);
     setErr(null);
     setNotice(null);
@@ -117,6 +124,7 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
     try {
       const result = enabled === undefined ? await api.get<{ enabled: boolean }>(path) : await api.put<{ enabled: boolean }>(path, { enabled });
       setCalling(result.enabled);
+      setCallingCheckedAt(new Date().toISOString());
       if (enabled !== undefined) setNotice(result.enabled === enabled ? "Meta confirmed the calling settings." : "Meta returned a different calling status.");
     } catch (error) {
       setCalling(null);
@@ -156,19 +164,20 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
   const [isInboxDefault, setIsInboxDefault] = useState(false);
   const preferenceKey = user?.tenantId ? inboxDefaultNumberKey(user.id, user.tenantId) : null;
   useEffect(() => {
-    try { setIsInboxDefault(Boolean(preferenceKey && localStorage.getItem(preferenceKey) === id)); }
+    try { setIsInboxDefault(Boolean(preferenceKey && user?.tenantId && readInboxDefaultNumber(user.id, user.tenantId) === id)); }
     catch { setIsInboxDefault(false); }
-  }, [id, preferenceKey]);
+  }, [id, preferenceKey, user?.id, user?.tenantId]);
 
   function makeInboxDefault() {
     if (!preferenceKey) return;
     setErr(null);
     try {
-      localStorage.setItem(preferenceKey, id);
+      if (!user?.tenantId) return;
+      saveInboxDefaultNumber(user.id, user.tenantId, id);
       setIsInboxDefault(true);
       setNotice("Default Inbox number saved for this browser.");
-    } catch {
-      setErr("This browser could not save the default Inbox number.");
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : "This browser could not save the default Inbox number.");
     }
   }
   const [err, setErr] = useState<string | null>(null);
@@ -202,6 +211,15 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
   const deregisterDialog = useRef<HTMLDialogElement>(null);
   const [deregisterId, setDeregisterId] = useState("");
   const [deregisterError, setDeregisterError] = useState("");
+  const [deregisterNotice, setDeregisterNotice] = useState("");
+  const [deregisterOpen, setDeregisterOpen] = useState(false);
+  const deregisterResult = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    if (deregisterNotice) {
+      deregisterResult.current?.focus();
+    }
+  }, [deregisterNotice]);
 
   async function deregister(event: FormEvent) {
     event.preventDefault();
@@ -209,14 +227,24 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
     if (busy || !number || !canDeregister || deregisterId.trim() !== number.phoneNumberId) return;
     setBusy(true);
     setDeregisterError("");
+    setDeregisterNotice("");
     setNotice(null);
     try {
       await api.post(`/api/v1/whatsapp/numbers/${encodeURIComponent(number.id)}/deregister`, {
         phoneNumberId: number.phoneNumberId,
       });
       deregisterDialog.current?.close();
-      await loadOverview();
-      setNotice("Meta confirmed deregistration.");
+      setDeregisterOpen(false);
+      setDeregisterNotice("Meta confirmed deregistration. Refreshing the current phone status…");
+      // The old connected check is stale after a confirmed provider mutation.
+      // A failed refresh must leave status unknown, rather than enabling retry.
+      setOverview(current => current ? { ...current, health: {
+        ...current.health, status: "unavailable", phoneStatus: null, reason: "status_refresh_required",
+      } } : current);
+      const refreshed = await loadOverview();
+      setDeregisterNotice(refreshed?.health.status === "available" && refreshed.health.phoneStatus
+        ? `Meta confirmed deregistration. Current phone status: ${pretty(refreshed.health.phoneStatus)}.`
+        : "Meta confirmed deregistration. The current phone status could not be checked; check status before reconnecting.");
     } catch (error) {
       setDeregisterError(error instanceof ApiClientError ? error.message : "Could not verify deregistration.");
     } finally {
@@ -317,6 +345,7 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
       if (signal?.aborted) return;
       setOverview(o);
       setLabel(o.number.label ?? "");
+      return o;
     } catch (e) {
       if (!signal?.aborted) setErr(e instanceof ApiClientError ? e.message : "Unable to load this number.");
     } finally {
@@ -445,7 +474,7 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
       await api.patch(`/api/v1/whatsapp/numbers/${encodeURIComponent(id)}`, { status: "DISABLED" });
       setOverview(current => current ? { ...current, number: { ...current.number, status: "DISABLED" } } : current);
       disconnectDialog.current?.close();
-      setNotice("Number disconnected from Nexa Flow.");
+      setNotice("Number disconnected from Nexadly.");
       await loadOverview();
     } catch (error) {
       setDisconnectError(error instanceof ApiClientError ? error.message : "Could not disconnect the number.");
@@ -466,13 +495,19 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
   }
 
   async function changeProfilePhoto(file: File) {
+    if (busy) return;
+    if (!["image/jpeg", "image/png"].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      setNotice(null);
+      setErr("Choose a JPEG or PNG photo up to 5 MB.");
+      return;
+    }
     setBusy(true); setErr(null); setNotice(null);
     try {
       const updated = await api.put<Profile>(`/api/v1/whatsapp/numbers/${encodeURIComponent(id)}/profile/photo`, undefined, {
         body: file, headers: { "Content-Type": file.type },
       });
-      setProfile(current => current ? { ...current, profilePictureUrl: updated.profilePictureUrl } : updated);
-      setNotice("Meta accepted the profile photo.");
+      setProfile(current => current ? { ...current, profilePictureUrl: updated.profilePictureUrl ?? current.profilePictureUrl } : updated);
+      setNotice("Meta accepted the profile photo. It may take a moment to appear in WhatsApp.");
     } catch (error) {
       setErr(error instanceof ApiClientError ? error.message : "Could not update the profile photo.");
     } finally { setBusy(false); }
@@ -529,12 +564,22 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
   const n = overview?.number;
   const h = overview?.health;
   const impersonating = isImpersonating(tokenStore.getAccess());
-  const canDeregister = !impersonating && n?.status === "ACTIVE" && Boolean(n.wabaId)
+  const canDeregister = !busy && !checking && !impersonating && n?.status === "ACTIVE" && Boolean(n.wabaId)
     && h?.status === "available" && h.phoneStatus?.toUpperCase() === "CONNECTED";
+  const deregisterBlockedReason = impersonating ? "Deregistration is unavailable during a support session. Sign in as the workspace owner."
+    : !n || n.status !== "ACTIVE" || !n.wabaId ? "An active Meta connection is required before deregistration."
+    : checking ? "Checking the current Meta phone status…"
+    : !h ? "Meta phone status has not been checked. Check status before deregistering."
+    : h.status !== "available" ? "Meta phone status is unavailable. Check status before deregistering."
+    : !h.phoneStatus ? "Meta did not confirm a phone status. Check status before deregistering."
+    : h.phoneStatus.toUpperCase() === "DISCONNECTED" ? "Meta reports this number is already disconnected. No further deregistration is needed."
+    : h.phoneStatus.toUpperCase() !== "CONNECTED" ? `Meta phone status is ${pretty(h.phoneStatus)}. Deregistration requires a connected number.`
+    : "";
   const canSwitchDisplayName = n?.status === "ACTIVE" && h?.status === "available"
     && ["APPROVED", "AVAILABLE_WITHOUT_REVIEW"].includes(h.nameStatus ?? "");
   const managerUrl = n?.wabaId && /^\d+$/.test(n.wabaId) ? `https://business.facebook.com/wa/manage/phone-numbers/?waba_id=${n.wabaId}` : null;
   const q = h?.qualityRating ? QUALITY[h.qualityRating.toUpperCase()] : null;
+  const connection = n ? numberConnectionStatus(n.status, h) : null;
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
@@ -566,13 +611,14 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
         <div className="space-y-4">
           <section className="nx-surface space-y-3 p-4" aria-labelledby="number-status">
             <h2 id="number-status" className="font-semibold">Status</h2>
-            <p className="text-sm text-[var(--nx-muted)]">Numbers in the same Meta business portfolio share a messaging limit.</p>
+            <p className="text-sm text-[var(--nx-muted)]">Phone verification, Meta registration and messaging availability are separate checks. Numbers in the same Meta business portfolio share a messaging limit.</p>
           {h.status === "unavailable" ? (
             <p className="rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950 p-4 text-sm text-amber-800 dark:text-amber-300">{UNAVAILABLE[h.reason ?? ""] ?? "Health isn't available right now."}</p>
           ) : (
             <dl className="grid gap-x-6 gap-y-3 py-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
               {[
-                ["Status", pretty(h.phoneStatus)],
+                ["Meta connection", connection?.label ?? "Not checked"],
+                ["Meta phone status", pretty(h.phoneStatus)],
                 ["Quality", <span key="quality" className={`rounded-full px-2 py-0.5 text-xs font-semibold ${q?.tone ?? "bg-[var(--nx-surface-raised)]"}`}>{q?.label ?? pretty(h.qualityRating)}</span>],
                 ["Messaging limit", limitLabel(h.messagingLimit)],
                 ["Display name", pretty(h.nameStatus)],
@@ -580,7 +626,7 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
                 ["Two-step PIN", <button key="pin" type="button" onClick={() => { setTab("settings"); setPinOpen(true); }} className="text-left text-blue-700 underline underline-offset-2 dark:text-blue-300">Manage PIN</button>],
                 ["Sending", pretty(h.messagingStatus)],
                 ["Phone verification", pretty(h.verificationStatus)],
-                ["Added to Nexa Flow", n ? when(n.createdAt) : "—"],
+                ["Added to Nexadly", n ? when(n.createdAt) : "—"],
                 ["Checked with Meta", when(h.checkedAt)],
               ].map(([label, value]) => (
                 <div key={String(label)} className="min-w-0">
@@ -736,6 +782,7 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
                   event.currentTarget.value = "";
                 }} />
               </label>
+              <span className="text-xs text-[var(--nx-muted)]">JPEG or PNG · up to 5 MB</span>
             </div>
             <label className="block text-xs font-semibold text-[var(--nx-muted)]"><span className="flex justify-between gap-3">About<span aria-hidden="true" className="tabular-nums text-[var(--nx-muted)]">{profile.about.length}/139</span></span>
               <input value={profile.about} maxLength={139} onChange={(e) => setProfile({ ...profile, about: e.target.value })} className={profileInput} />
@@ -842,21 +889,16 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
         </div>
       )}
 
-      {tab === "calling" && <section className="nx-surface max-w-2xl p-5">
-        <h2 className="text-lg font-semibold">WhatsApp Calling · Beta</h2>
-        <p className="mt-2 text-sm text-[var(--nx-muted)]">Manage Meta calling settings for this number.</p>
-        <p className="mt-2 text-sm text-[var(--nx-muted)]">{browserCalling===null?"Checking portal answering availability…":browserCalling?"Browser answering is activated for eligible numbers and permitted members. Meta number status remains separate.":"Browser answering is not activated for this portal. These controls change Meta settings only; confirm your calling setup before enabling."}</p>
-        {browserCalling&&<button type="button" className="nx-workspace-button mt-3 min-h-12" onClick={()=>window.dispatchEvent(new CustomEvent("nexaflow:open-calling-settings",{detail:{numberId:id}}))}>Hours, routing and call button</button>}
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button type="button" disabled={busy} className="nx-workspace-button min-h-11" onClick={() => void loadCalling()}>Check calling status</button>
-          {calling !== null && <>
-            <span role="status">{calling ? "Enabled" : "Disabled"}</span>
-            <button type="button" disabled={busy} className="nx-workspace-button nx-workspace-button-primary min-h-11" onClick={() => void loadCalling(!calling)}>
-              {calling ? "Disable calling" : "Enable calling"}
-            </button>
-          </>}
-        </div>
-        {managerUrl && <a href={managerUrl} target="_blank" rel="noreferrer" className="nx-workspace-button mt-4 min-h-11">Open WhatsApp Manager <ArrowUpRight size={16} aria-hidden="true" /></a>}
+      {tab === "calling" && <section className="nx-surface max-w-2xl space-y-4 p-5" aria-labelledby="whatsapp-calling-readiness-title">
+        <div className="flex items-start gap-3"><span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)]"><Phone size={20} aria-hidden="true" /></span><div><h2 id="whatsapp-calling-readiness-title" className="text-lg font-semibold">WhatsApp Calling · Beta</h2><p className="mt-1 text-sm text-[var(--nx-muted)]">Incoming WhatsApp audio is separate from your Twilio voice setup.</p></div></div>
+        <dl className="grid gap-3 sm:grid-cols-2">
+          <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4"><dt className="text-xs font-medium text-[var(--nx-muted)]">Browser answering</dt><dd className="mt-2 font-semibold">{browserCallingError?"Availability unavailable":browserCalling===null?"Checking availability…":browserCalling?"Available for permitted members":"Not activated for this session"}</dd><p className="mt-2 text-xs text-[var(--nx-muted)]">Portal activation, member permissions and number eligibility all apply.</p></div>
+          <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4"><dt className="text-xs font-medium text-[var(--nx-muted)]">Meta number status</dt><dd className="mt-2"><span className={`inline-flex rounded-full border px-2 py-1 text-sm ${calling===null?"nx-status-neutral":calling?"nx-status-success":"nx-status-neutral"}`}>{calling===null?"Not checked":calling?"Enabled":"Disabled"}</span></dd><p className="mt-2 text-xs text-[var(--nx-muted)]">{callingCheckedAt&&calling!==null?`Checked ${new Date(callingCheckedAt).toLocaleString()}`:"Use Check calling status to read Meta’s current number setting."}</p></div>
+        </dl>
+        {canConfigureCalling?<><p className="text-sm text-[var(--nx-muted)]">First check the number at Meta. Enabling its call button does not activate browser answering or change your hours and routing.</p><div className="flex flex-wrap gap-3"><button type="button" disabled={busy} className="nx-workspace-button min-h-12 gap-2" onClick={() => void loadCalling()}><RefreshCw size={16} aria-hidden="true" />{busy?"Checking…":"Check calling status"}</button>{calling!==null&&<button type="button" disabled={busy} className={`nx-workspace-button min-h-12 ${calling?"nx-button-danger":"nx-workspace-button-primary"}`} onClick={() => void loadCalling(!calling)}>{calling?"Disable calling":"Enable calling"}</button>}{browserCalling&&<button type="button" className="nx-workspace-button min-h-12" onClick={()=>window.dispatchEvent(new CustomEvent("nexaflow:open-calling-settings",{detail:{numberId:id}}))}>Hours, routing and call button</button>}</div></>:<p className="nx-status-info rounded-xl border p-3 text-sm">Your role can view this number. Changing calling settings requires WhatsApp configuration and call access permissions.</p>}
+        {browserCalling&&<button type="button" className="nx-workspace-button min-h-12 gap-2" onClick={()=>window.dispatchEvent(new Event("nexaflow:open-whatsapp-calls"))}><Phone size={16} aria-hidden="true" />Open live calls panel</button>}
+        {browserCallingError&&<p className="nx-status-warning rounded-xl border p-3 text-sm">Browser availability could not be checked. Reopen this tab to retry; no calling settings were changed.</p>}
+        {managerUrl&&<a href={managerUrl} target="_blank" rel="noreferrer" className="nx-workspace-button min-h-12 gap-2">Open WhatsApp Manager <ArrowUpRight size={16} aria-hidden="true" /></a>}
       </section>}
 
       {tab === "calling" && <section aria-labelledby="calling-demo-title" className="nx-surface mt-4 max-w-2xl p-5">
@@ -884,23 +926,24 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
         <div className={tab === "settings" ? "grid items-start gap-4 lg:grid-cols-2" : tab === "connection" ? "space-y-4" : "max-w-3xl space-y-4"}>
           {tab === "settings" && <form onSubmit={(e) => { e.preventDefault(); void patch({ label: label.trim() || null }, "Name saved."); }} className="nx-surface p-4">
             <h2 className="font-semibold">Name and default number</h2>
-            <p className="mt-1 text-sm text-[var(--nx-muted)]">Choose what your team calls this number and which number opens first in Inbox.</p>
+            <p className="mt-1 text-sm text-[var(--nx-muted)]">Choose what your team calls this number. The Inbox default applies only to this browser; it does not change your primary Meta number.</p>
             <label className="mt-4 block text-sm font-medium">Name in this panel
               <input id="number-label" value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Sales line" className={input} />
             </label>
             <div className="mt-3 flex flex-wrap gap-2">
               <button type="submit" disabled={busy || (label.trim() || null) === n.label} className="nx-workspace-button nx-workspace-button-primary">Save</button>
               <button type="button" disabled={!preferenceKey || n.status !== "ACTIVE" || isInboxDefault} onClick={makeInboxDefault} className="nx-workspace-button">
-                {isInboxDefault ? "Default for Inbox" : "Make default"}
+                {isInboxDefault ? "Inbox default" : "Make Inbox default"}
               </button>
             </div>
           </form>}
           {tab === "connection" && <section id="reconnect-number" className="nx-surface scroll-mt-24 space-y-3 p-4">
             <h2 className="font-semibold">Reconnect</h2>
+            {connection && <div className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-sm"><p className="font-medium">{connection.label}</p><p className="mt-1 text-[var(--nx-muted)]">{connection.detail}</p>{n.status === "ACTIVE" && h?.phoneStatus?.toUpperCase() === "PENDING" && <p className="mt-2">A saved Meta connection and verified phone do not complete Cloud API registration. Review the registration step below. Meta determines when this number can send messages.</p>}<button type="button" onClick={() => setTab("overview")} className="nx-workspace-button mt-2 min-h-9">View health details</button></div>}
             <p className="text-sm text-[var(--nx-muted)]">Run Meta setup again for this number. Your chats, contacts and settings stay here.</p>
             {n.isPrimary ? <Link href="/whatsapp-settings#primary-connection" className="nx-workspace-button min-h-10">Reconnect primary number</Link> :
               <SecondaryNumberSignup numberId={n.id} onConnected={({ webhookSubscribed }) => {
-                setNotice(webhookSubscribed ? "Meta connection refreshed and webhook subscription confirmed." : "Meta connection refreshed. Retry the webhook subscription below.");
+                setNotice(webhookSubscribed ? "Meta access refreshed and webhook subscription confirmed. Check registration and messaging readiness below." : "Meta access refreshed. Check registration and retry the webhook subscription below.");
                 void loadOverview();
               }} />}
           </section>}
@@ -922,7 +965,7 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
               </div>
               <div>
                 <p className="font-medium">Verify token</p>
-                <p className="mt-1 text-[var(--nx-muted)]">Managed by Nexa Flow for the Meta webhook.</p>
+                <p className="mt-1 text-[var(--nx-muted)]">Managed by Nexadly for the Meta webhook.</p>
               </div>
             </div>
             <div className="mt-4 flex flex-wrap gap-2">
@@ -930,8 +973,9 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
               {!n.isPrimary && n.wabaId && <button type="button" className="nx-workspace-button" disabled={busy} onClick={() => void resubscribe()}>Retry webhook subscription</button>}
             </div>
             {!n.isPrimary && n.status === "ACTIVE" && n.wabaId && (
-              <details className="mt-3 border-t border-[var(--nx-border)] pt-3">
+              <details id="register-number" open={h?.phoneStatus?.toUpperCase() === "PENDING"} className="mt-3 border-t border-[var(--nx-border)] pt-3">
                 <summary className="cursor-pointer font-semibold">Register this number at Meta</summary>
+                <p className="mt-3 text-sm text-[var(--nx-muted)]">Use this number’s existing six-digit Meta two-step PIN. If two-step verification is not enabled, choose a six-digit PIN here and keep it private. Registration is separate from the SMS ownership code and business verification.</p>
                 <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={registerNumber}>
                   <label className="text-xs font-semibold text-[var(--nx-muted)]">Meta two-step PIN
                     <input type="password" inputMode="numeric" autoComplete="off" maxLength={6} pattern="[0-9]{6}" required className={`${input} block max-w-40`}
@@ -1091,7 +1135,10 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
                 </div>
               </>
             ) : (
-              <button type="button" disabled={busy} onClick={() => void patch({ status: "ACTIVE" }, "Number reconnected.")} className="nx-workspace-button nx-workspace-button-primary mt-4 min-h-11">Reconnect</button>
+              <div className="mt-3 space-y-3">
+                <p className="text-[var(--nx-muted)]">Enable the saved connection in Nexadly, then check its Meta registration and messaging status in Connection.</p>
+                <button type="button" disabled={busy} onClick={() => void patch({ status: "ACTIVE" }, "Saved connection enabled in Nexadly. Check Meta registration and messaging status in Connection.")} className="nx-workspace-button nx-workspace-button-primary min-h-11">Enable saved connection</button>
+              </div>
             )}
             <dialog ref={disconnectDialog} aria-labelledby="disconnect-title"
               onCancel={event => { if (busy) event.preventDefault(); }}
@@ -1110,7 +1157,7 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
                 </div>
               </> : <>
                 <h2 id="disconnect-title" className="text-lg font-semibold">Disconnect this number?</h2>
-                <p className="mt-3 text-sm text-[var(--nx-muted)]">Messaging stops in Nexa Flow. The number stays registered with Meta and your history stays here.</p>
+                <p className="mt-3 text-sm text-[var(--nx-muted)]">Messaging stops in Nexadly. The number stays registered with Meta and your history stays here.</p>
                 <form className="mt-4 space-y-4" onSubmit={disconnectNumber}>
                   <label className="block text-sm font-medium">
                     {confirmPhone ? "Type the phone number" : "Type the phone number ID"}
@@ -1127,25 +1174,31 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
               </>}
             </dialog>
           </section>}
-          {tab === "move" && <section className="nx-surface border-red-200 p-4 dark:border-red-900">
-            <h2 className="font-semibold">Danger zone</h2>
+          {tab === "move" && <section className="nx-surface border-red-200 p-4 dark:border-red-900" aria-labelledby="number-deregister-heading">
+            <h2 id="number-deregister-heading" className="font-semibold">Danger zone</h2>
             <p className="mt-1 text-sm text-[var(--nx-muted)]">Deregistering stops this number from working on the WhatsApp API across providers.</p>
-            <button type="button" className="nx-workspace-button nx-action-danger mt-3" disabled={busy}
-              onClick={() => { setDeregisterId(""); setDeregisterError(""); deregisterDialog.current?.showModal(); }}>Deregister number…</button>
+            {deregisterBlockedReason && <p id="deregister-eligibility" className="mt-3 text-sm text-[var(--nx-muted)]">{deregisterBlockedReason}</p>}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" className="nx-workspace-button nx-action-danger" disabled={!canDeregister}
+                aria-describedby={deregisterBlockedReason ? "deregister-eligibility" : undefined}
+                onClick={() => { setDeregisterId(""); setDeregisterError(""); setDeregisterNotice(""); setDeregisterOpen(true); deregisterDialog.current?.showModal(); }}>Deregister number…</button>
+              <button type="button" className="nx-workspace-button" disabled={busy || checking} onClick={() => void loadOverview()}>{checking ? "Checking…" : "Check status"}</button>
+            </div>
+            {deregisterNotice && <p ref={deregisterResult} role="status" tabIndex={-1} className="mt-3 text-sm font-medium">{deregisterNotice}</p>}
+            {!deregisterOpen && deregisterError && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{deregisterError}</p>}
             <dialog ref={deregisterDialog} aria-labelledby="deregister-title" onCancel={event => { if (busy) event.preventDefault(); }}
+              onClose={() => setDeregisterOpen(false)}
               className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 text-[var(--nx-text)] backdrop:bg-slate-950/50">
               <h2 id="deregister-title" className="text-lg font-semibold">Deregister number?</h2>
-              <p className="mt-3 text-sm text-[var(--nx-muted)]">{impersonating
-                ? "Only the workspace owner can deregister a number."
-                : canDeregister ? "Confirm the phone number ID to deregister this number at Meta." : "A connected Meta number is required."}</p>
-              <form className="mt-4 space-y-4" onSubmit={deregister}>
+              <p className="mt-3 text-sm text-[var(--nx-muted)]">{busy ? "Waiting for Meta to confirm deregistration…" : deregisterBlockedReason || "Confirm the phone number ID to deregister this number at Meta."}</p>
+              <form className="mt-4 space-y-4" onSubmit={deregister} aria-busy={busy}>
                 <label className="block text-sm font-medium">Phone number ID
-                  <input className={input} value={deregisterId} disabled={busy} onChange={event => setDeregisterId(event.target.value)} />
+                  <input className={input} value={deregisterId} disabled={busy || !canDeregister} onChange={event => setDeregisterId(event.target.value)} />
                 </label>
                 {deregisterError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{deregisterError}</p>}
                 <div className="flex justify-end gap-2">
                   <button type="button" className="nx-workspace-button" disabled={busy} onClick={() => deregisterDialog.current?.close()}>Cancel</button>
-                  <button type="submit" className="nx-workspace-button nx-action-danger" disabled={busy || !canDeregister || deregisterId.trim() !== n.phoneNumberId}>Deregister</button>
+                  <button type="submit" className="nx-workspace-button nx-action-danger" disabled={busy || !canDeregister || deregisterId.trim() !== n.phoneNumberId}>{busy ? "Deregistering…" : "Deregister"}</button>
                 </div>
               </form>
             </dialog>

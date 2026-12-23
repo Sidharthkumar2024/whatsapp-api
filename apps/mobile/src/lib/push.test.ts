@@ -14,6 +14,7 @@ jest.mock("@react-native-firebase/messaging", () => ({
   getToken: jest.fn(),
   requestPermission: jest.fn(),
   onMessage: jest.fn(),
+  onTokenRefresh: jest.fn(),
   onNotificationOpenedApp: jest.fn(),
   getInitialNotification: jest.fn(),
 }));
@@ -37,6 +38,8 @@ const originalAppState = AppState.currentState;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(authSession.generation).mockReturnValue(0);
+  jest.mocked(api.post).mockResolvedValue({});
   Object.defineProperties(Platform, {
     OS: { configurable: true, value: "android" },
     Version: { configurable: true, value: 33 },
@@ -49,9 +52,14 @@ beforeEach(() => {
   jest.mocked(SecureStore.setItemAsync).mockImplementation(async (_key, value) => { attempted = value; });
   jest.mocked(SecureStore.deleteItemAsync).mockImplementation(async () => { attempted = null; });
   useNotification.getState().clear();
+  jest.mocked(messaging.getInitialNotification).mockResolvedValue(null);
+  jest.mocked(messaging.onTokenRefresh).mockReturnValue(jest.fn());
+  jest.mocked(messaging.onMessage).mockReturnValue(jest.fn());
+  jest.mocked(messaging.onNotificationOpenedApp).mockReturnValue(jest.fn());
 });
 
 afterEach(() => {
+  useNotification.getState().clear();
   jest.restoreAllMocks();
   Object.defineProperties(Platform, { OS: platformProperties.OS, Version: platformProperties.Version });
   AppState.currentState = originalAppState;
@@ -215,4 +223,88 @@ it("handles foreground, tapped and cold-start notifications and stops after sign
   expect(router.push).toHaveBeenCalledTimes(2);
   expect(foregroundCleanup).toHaveBeenCalledTimes(1);
   expect(openCleanup).toHaveBeenCalledTimes(1);
+});
+
+
+it("uploads a rotated FCM token for the same permitted signed-in session without asking again", async () => {
+  const unsubscribe = jest.fn();
+  jest.mocked(messaging.onTokenRefresh).mockReturnValue(unsubscribe);
+  jest.mocked(PermissionsAndroid.check).mockResolvedValue(true);
+  const controller = new AbortController();
+  const cleanup = await wirePushHandlers({ push: jest.fn() }, controller.signal);
+  expect(messaging.onTokenRefresh).toHaveBeenCalledTimes(1);
+  const onRefresh = jest.mocked(messaging.onTokenRefresh).mock.calls[0][1];
+  await onRefresh("rotated-android-token");
+  expect(api.post).toHaveBeenCalledWith("/api/v1/devices", { fcmToken: "rotated-android-token", platform: "ANDROID" });
+  expect(messaging.getToken).not.toHaveBeenCalled();
+  expect(PermissionsAndroid.request).not.toHaveBeenCalled();
+  controller.abort(); cleanup();
+  expect(unsubscribe).toHaveBeenCalledTimes(1);
+  jest.mocked(api.post).mockClear();
+  await onRefresh("late-after-signout");
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+
+it("does not re-register a rotated token when Android alerts are denied", async () => {
+  jest.mocked(PermissionsAndroid.check).mockResolvedValue(false);
+  const cleanup = await wirePushHandlers({ push: jest.fn() }, new AbortController().signal);
+  await jest.mocked(messaging.onTokenRefresh).mock.calls[0][1]("denied-token");
+  expect(api.post).not.toHaveBeenCalled(); expect(PermissionsAndroid.request).not.toHaveBeenCalled();
+  cleanup();
+});
+
+it.each(["account", "abort"])("discards token rotation after %s changes during permission lookup", async change => {
+  let resolve!: (value: boolean) => void;
+  jest.mocked(PermissionsAndroid.check).mockReturnValueOnce(new Promise(done => { resolve = done; }));
+  jest.mocked(authSession.generation).mockReturnValue(20);
+  const controller = new AbortController();
+  const cleanup = await wirePushHandlers({ push: jest.fn() }, controller.signal);
+  const registering = jest.mocked(messaging.onTokenRefresh).mock.calls[0][1]("old-account-token");
+  if (change === "account") jest.mocked(authSession.generation).mockReturnValue(21);
+  else controller.abort();
+  resolve(true); await registering;
+  expect(api.post).not.toHaveBeenCalled(); cleanup();
+});
+
+it("ignores foreground content and notification taps immediately after the account epoch changes", async () => {
+  jest.mocked(authSession.generation).mockReturnValue(30);
+  const router = { push: jest.fn() };
+  const cleanup = await wirePushHandlers(router, new AbortController().signal);
+  jest.mocked(authSession.generation).mockReturnValue(31);
+  jest.mocked(messaging.onMessage).mock.calls[0][1]({ data: { conversationId: "old-private-chat" }, notification: { title: "Old account", body: "Private text" }, fcmOptions: {} });
+  jest.mocked(messaging.onNotificationOpenedApp).mock.calls[0][1]({ data: { conversationId: "old-private-chat" }, fcmOptions: {} });
+  expect(useNotification.getState().notice).toBeNull(); expect(router.push).not.toHaveBeenCalled();
+  cleanup();
+});
+
+it("reads existing iOS permission on token refresh without requesting it again", async () => {
+  Object.defineProperty(Platform, "OS", { configurable: true, value: "ios" });
+  jest.mocked(messaging.hasPermission).mockResolvedValue(messaging.AuthorizationStatus.PROVISIONAL);
+  const cleanup = await wirePushHandlers({ push: jest.fn() }, new AbortController().signal);
+  await jest.mocked(messaging.onTokenRefresh).mock.calls[0][1]("new-ios-token");
+  expect(api.post).toHaveBeenCalledWith("/api/v1/devices", { fcmToken: "new-ios-token", platform: "IOS" });
+  expect(messaging.requestPermission).not.toHaveBeenCalled(); cleanup();
+});
+
+it("handles a token upload failure without logging the token and leaves later refreshes available", async () => {
+  const warning = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  jest.mocked(PermissionsAndroid.check).mockResolvedValue(true);
+  jest.mocked(api.post).mockRejectedValueOnce(new Error("fixture-sensitive-token"));
+  const cleanup = await wirePushHandlers({ push: jest.fn() }, new AbortController().signal);
+  const refresh = jest.mocked(messaging.onTokenRefresh).mock.calls[0][1];
+  await refresh("fixture-sensitive-token");
+  expect(JSON.stringify(warning.mock.calls)).not.toContain("fixture-sensitive-token");
+  await refresh("recovered-token");
+  expect(api.post).toHaveBeenLastCalledWith("/api/v1/devices", { fcmToken: "recovered-token", platform: "ANDROID" });
+  cleanup();
+});
+
+it("cleans partially installed native listeners if setup fails", async () => {
+  const rotated = jest.fn(), foreground = jest.fn();
+  jest.mocked(messaging.onTokenRefresh).mockReturnValue(rotated);
+  jest.mocked(messaging.onMessage).mockReturnValue(foreground);
+  jest.mocked(messaging.onNotificationOpenedApp).mockImplementationOnce(() => { throw new Error("listener unavailable"); });
+  await expect(wirePushHandlers({ push: jest.fn() }, new AbortController().signal)).rejects.toThrow("listener unavailable");
+  expect(rotated).toHaveBeenCalledTimes(1); expect(foreground).toHaveBeenCalledTimes(1);
 });

@@ -1,6 +1,7 @@
 // Plain link metadata is built from the inventories that render the pages.
 // The interactive header receives these records without the page bodies/icons.
 import { featurePages } from "../data";
+import { PUBLIC_PRODUCTS } from "../../../content/products";
 import { INDUSTRIES } from "../industries";
 
 export interface PublicNavigationLink { label: string; href: string; description?: string }
@@ -11,9 +12,9 @@ export interface PublicNavigationItem extends PublicNavigationLink {
 }
 
 const featureCategory: Record<string, string> = {
-  inbox: "Conversations & customers", channels: "Conversations & customers", "comment-to-dm": "Conversations & customers", calling: "Conversations & customers",
-  campaigns: "Marketing & automation", social: "Marketing & automation", workflows: "Marketing & automation", "ai-agents": "Marketing & automation",
-  commerce: "Commerce & operations", appointments: "Commerce & operations", integrations: "Commerce & operations", analytics: "Commerce & operations", compliance: "Commerce & operations",
+  inbox: "Conversations & customers", contacts: "Conversations & customers", "website-chat": "Conversations & customers", channels: "Conversations & customers", "comment-to-dm": "Conversations & customers", calling: "Conversations & customers",
+  campaigns: "Marketing & automation", templates: "Marketing & automation", forms: "Marketing & automation", social: "Marketing & automation", workflows: "Marketing & automation", "ai-agents": "Marketing & automation",
+  commerce: "Commerce & operations", "developer-api": "Commerce & operations", "claude-mcp": "Commerce & operations", appointments: "Commerce & operations", integrations: "Commerce & operations", analytics: "Commerce & operations", compliance: "Commerce & operations",
 };
 const featureGroups = new Map<string, PublicNavigationLink[]>([
   ["Conversations & customers", []], ["Marketing & automation", []], ["Commerce & operations", []],
@@ -21,7 +22,7 @@ const featureGroups = new Map<string, PublicNavigationLink[]>([
 for (const [slug, page] of Object.entries(featurePages)) {
   const category = featureCategory[slug] ?? "More platform tools";
   const items = featureGroups.get(category) ?? [];
-  items.push({ label: page.title, href: `/features/${slug}`, description: page.intro });
+  items.push({ label: page.title + (page.status==="coming-soon" ? " · Coming soon" : ""), href: `/features/${slug}`, description: page.intro });
   featureGroups.set(category, items);
 }
 const serviceIndustries = new Set(["clinics", "salons-and-spas", "education", "restaurants", "services"]);
@@ -29,6 +30,7 @@ const industryLinks = (service: boolean) => INDUSTRIES.filter(industry => servic
   .map(industry => ({ label: industry.name, href: `/industries/${industry.slug}`, description: industry.short }));
 
 export const PUBLIC_NAVIGATION: readonly PublicNavigationItem[] = [
+  {label:"Products",href:"/platform-products",description:"Choose a workflow and understand its setup.",overviewLabel:"Explore Nexadly products",groups:[{label:"Customer workflows",links:PUBLIC_PRODUCTS.map(p=>({label:p.title,href:`/platform-products/${p.slug}`,description:p.intro}))}]},
   { label: "Features", href: "/features", description: "Explore the tools behind every customer journey.", overviewLabel: "Explore all platform features",
     groups: [...featureGroups].filter(([, items]) => items.length).map(([label, items]) => ({ label, links: items })) },
   { label: "Solutions", href: "/industries", description: "Find the workflows that fit your business.", overviewLabel: "Explore all industries",
@@ -41,10 +43,13 @@ export const PUBLIC_NAVIGATION: readonly PublicNavigationItem[] = [
         { label: "White-label account", href: "/partners/white-label", description: "Prepare your own brand and customer portal." },
       ] },
     ] },
-  { label: "Resources", href: "/learn", description: "Guides, planning tools and help for your next step.", overviewLabel: "Visit Nexa Flow Learn",
+  { label: "Resources", href: "/learn", description: "Guides, planning tools and help for your next step.", overviewLabel: "Visit Nexadly Learn",
     groups: [
       { label: "Learn & build", links: [
-        { label: "Nexa Flow Learn", href: "/learn", description: "Browse setup guides and product walkthroughs." },
+        { label: "Nexadly Learn", href: "/learn", description: "Browse setup guides and product walkthroughs." },
+        { label: "Template library", href: "/template-library", description: "Browse our editable industry and language starters." },
+        { label: "Journal", href: "/blog", description: "Original guides for commerce, bookings and customer support." },
+        { label: "Product tour", href: "/product-tour", description: "Watch the original product film and interactive demos." },
         { label: "Search guides", href: "/learn/search", description: "Find a guide for a feature or question." },
         { label: "Developer docs", href: "/docs", description: "Connection steps, API keys and signed webhooks." },
         { label: "API quickstart", href: "/docs#api", description: "Review authenticated request examples." },

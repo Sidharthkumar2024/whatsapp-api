@@ -5,7 +5,10 @@
 // Secrets are stored envelope-encrypted server-side; this UI only ever sees
 // a masked last4 unless you explicitly reveal. English-first.
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
+import { Permissions, RolePermissions, type AuthUserPublic } from "@nexaflow/shared";
+import { canEditPlatformOperations, canRevealPlatformSecrets, platformActorUiKey } from "../../src/lib/platformNavigation";
+import { useScopedUiSession } from "../../src/hooks/useScopedUiSession";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -27,7 +30,17 @@ interface Secret {
 }
 
 export default function SecretVaultPage() {
-  const { user, features, loading, signOut } = useAuth({ required: true });
+  const { user, access, features, loading, signOut } = useAuth({ required: true });
+  if (loading || !user) return <div className="p-8 text-sm text-slate-500">Loading...</div>;
+  const canRead = RolePermissions[user.role].includes(Permissions.SECRET_VAULT_MANAGE) && (!access || access.permissions.includes(Permissions.SECRET_VAULT_MANAGE));
+  const canEdit = canRead && (user.role !== "SUPER_ADMIN" || canEditPlatformOperations(user.platformRole));
+  const canReveal = canRead && (user.role !== "SUPER_ADMIN" || canRevealPlatformSecrets(user.platformRole));
+  return canRead ? <SecretVaultWorkspace key={platformActorUiKey(user, access?.permissions)} user={user} features={features} signOut={signOut} canEdit={canEdit} canReveal={canReveal} />
+    : <DashboardShell user={user} features={features} signOut={signOut}><p role="status">Secret vault requires permission to manage secrets.</p></DashboardShell>;
+}
+
+function SecretVaultWorkspace({ user, features, signOut, canEdit, canReveal }: { user: AuthUserPublic; features: ReturnType<typeof useAuth>["features"]; signOut: ReturnType<typeof useAuth>["signOut"]; canEdit: boolean; canReveal: boolean }) {
+  const { isCurrent, invalidated } = useScopedUiSession();
   const [items, setItems] = useState<Secret[]>([]);
   const [provider, setProvider] = useState<string>("OPENAI");
   const [label, setLabel] = useState("");
@@ -36,21 +49,22 @@ export default function SecretVaultPage() {
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  async function refresh() {
+  const refresh = useCallback(async () => {
+    if (!isCurrent()) return;
     try {
       setErr(null);
-      setItems(await api.get<Secret[]>("/api/v1/secret-vault?includeDisabled=true"));
+      const result = await api.get<Secret[]>("/api/v1/secret-vault?includeDisabled=true");
+      if (isCurrent()) setItems(result);
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to load secrets.");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Unable to load secrets.");
     }
-  }
+  }, [isCurrent]);
 
-  useEffect(() => {
-    if (user) void refresh();
-  }, [user]);
+  useEffect(() => { void refresh(); }, [refresh]);
 
   async function addSecret(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!canEdit || busy || !isCurrent()) return;
     setBusy(true);
     setErr(null);
     setNotice(null);
@@ -60,64 +74,70 @@ export default function SecretVaultPage() {
         label: label.trim(),
         value,
       });
+      if (!isCurrent()) return;
       setLabel("");
       setValue("");
       setNotice(`Secret "${created.label}" stored. Reference id: ${created.id}`);
       await refresh();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to store secret.");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Unable to store secret.");
     } finally {
-      setBusy(false);
+      if (isCurrent()) setBusy(false);
     }
   }
 
   async function test(id: string) {
+    if (!canEdit || busy || !isCurrent()) return;
     setErr(null);
     setNotice(null);
     try {
       const r = await api.post<{ ok: boolean; message: string }>(`/api/v1/secret-vault/${id}/test`, {});
+      if (!isCurrent()) return;
       setNotice(`${r.ok ? "OK" : "Failed"}: ${r.message}`);
       await refresh();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Test failed.");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Test failed.");
     }
   }
 
   async function rotate(id: string) {
+    if (!canEdit || busy || !isCurrent()) return;
     const next = window.prompt("Enter the new secret value (rotates the stored key):");
-    if (!next) return;
+    if (!next || !canEdit || !isCurrent()) return;
     try {
       await api.post(`/api/v1/secret-vault/${id}/rotate`, { value: next });
+      if (!isCurrent()) return;
       setNotice("Secret rotated.");
       await refresh();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Rotate failed.");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Rotate failed.");
     }
   }
 
   async function reveal(id: string) {
-    if (!window.confirm("Reveal this secret in plaintext? This is audited.")) return;
+    if (!canReveal || !isCurrent()) return;
+    if (!window.confirm("Reveal this secret in plaintext? This is audited.") || !isCurrent()) return;
     try {
       const r = await api.post<{ value: string }>(`/api/v1/secret-vault/${id}/reveal`, {});
+      if (!isCurrent()) return;
       window.alert(`Secret value:\n\n${r.value}`);
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Reveal failed.");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Reveal failed.");
     }
   }
 
   async function remove(id: string) {
-    if (!window.confirm("Delete this secret? Anything referencing it will lose access.")) return;
+    if (!canEdit || busy || !isCurrent()) return;
+    if (!window.confirm("Delete this secret? Anything referencing it will lose access.") || !isCurrent()) return;
     try {
       await api.delete(`/api/v1/secret-vault/${id}`);
       await refresh();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Delete failed.");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Delete failed.");
     }
   }
 
-  if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading...</div>;
-  }
+  if (invalidated) return <p role="status" className="p-8 text-sm">The browser account changed. Reopen Secret vault to continue.</p>;
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
@@ -137,8 +157,9 @@ export default function SecretVaultPage() {
         <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700 break-all">{notice}</div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[340px,1fr]">
-        <form onSubmit={addSecret} className="h-fit rounded-md border border-slate-200 bg-white p-4 shadow-sm">
+      {!canEdit && <p role="status" className="nx-surface mb-4 p-3 text-sm">Your platform role is read-only. Secret hints remain visible; changes and tests require Owner or Operations. Plaintext reveal is Owner-only.</p>}
+      <div className={`grid gap-6 ${canEdit ? "lg:grid-cols-[340px,1fr]" : ""}`}>
+        {canEdit && <form onSubmit={addSecret} className="h-fit rounded-md border border-slate-200 bg-white p-4 shadow-sm">
           <h2 className="text-base font-semibold text-slate-950">Add secret</h2>
           <label className="mt-4 block text-sm font-medium text-slate-700">
             Provider
@@ -157,7 +178,7 @@ export default function SecretVaultPage() {
           <button type="submit" disabled={busy} className="mt-5 w-full rounded-md bg-slate-950 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
             {busy ? "Storing..." : "Store secret"}
           </button>
-        </form>
+        </form>}
 
         <section className="rounded-md border border-slate-200 bg-white shadow-sm">
           {items.length === 0 ? (
@@ -189,10 +210,10 @@ export default function SecretVaultPage() {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
-                        <button onClick={() => void test(s.id)} className="mr-2 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">Test</button>
+                        {canEdit && <><button onClick={() => void test(s.id)} className="mr-2 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">Test</button>
                         <button onClick={() => void rotate(s.id)} className="mr-2 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">Rotate</button>
-                        <button onClick={() => void reveal(s.id)} className="mr-2 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">Reveal</button>
-                        <button onClick={() => void remove(s.id)} className="rounded-md border border-red-200 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-50">Delete</button>
+                        </>}{canReveal && <button onClick={() => void reveal(s.id)} className="mr-2 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50">Reveal</button>}
+                        {canEdit && <button onClick={() => void remove(s.id)} className="rounded-md border border-red-200 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-50">Delete</button>}
                       </td>
                     </tr>
                   ))}

@@ -433,7 +433,8 @@ export default function AnalyticsPage() {
           ) : null}
           <p className="mt-3 text-xs text-slate-500">
             Per-second smoothing limit: {summary.sendQuota.perSecondLimit}/sec.
-            Monthly volume is controlled by wallet/rates and provider limits.
+            Monthly sends follow your workspace safety cap and provider limits.
+            Direct Meta customers pay Meta for messaging.
           </p>
         </section>
       )}

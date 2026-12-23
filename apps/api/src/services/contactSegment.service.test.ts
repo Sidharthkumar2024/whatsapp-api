@@ -60,6 +60,11 @@ describe("normalizeSources", () => {
   it("returns [] for non-arrays", () => {
     expect(normalizeSources("WEBSITE")).toEqual([]);
   });
+  it("preserves inbound social, website chat and click-to-WhatsApp sources", () => {
+    expect(normalizeSources(["instagram", "facebook", "webchat", "ctwa", "INSTAGRAM"])).toEqual([
+      "INSTAGRAM", "FACEBOOK", "WEBCHAT", "CTWA",
+    ]);
+  });
 });
 
 describe("countMatches", () => {
@@ -83,6 +88,14 @@ describe("createSegment / updateSegment / getSegment", () => {
     const seg = await createSegment("t1", { name: "Ads", sources: ["meta_ads", "junk"] });
     expect(seg.sources).toEqual(["META_ADS"]);
     expect(seg.matchCount).toBe(7);
+  });
+
+  it("keeps a saved social audience limited to the same tenant and sources", async () => {
+    mocks.create.mockImplementation((a: { data: Record<string, unknown> }) => dbSegment(a.data));
+    const seg = await createSegment("t1", { name: "Social contacts", sources: ["instagram", "facebook", "webchat"] });
+    expect(seg.sources).toEqual(["INSTAGRAM", "FACEBOOK", "WEBCHAT"]);
+    expect(mocks.create.mock.calls[0][0].data).toMatchObject({ tenantId: "t1", sources: seg.sources });
+    expect(mocks.count).toHaveBeenCalledWith({ where: { tenantId: "t1", source: { in: seg.sources } } });
   });
 
   it("404s on a missing segment", async () => {

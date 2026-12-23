@@ -16,7 +16,8 @@ import { getWebUrl } from "./platformSettings.service";
 import { getCustomerPlanCheckoutTax } from "./customerPlanCheckoutTax.service";
 import { canScheduleDirectDowngrade } from "./customerPlanDowngrade.service";
 import { queueSubscriptionLifecycleEmail } from "./subscriptionLifecycle.service";
-import { lockTenantPlans } from "./customerPlanLock.service";
+import { lockCustomerPlanCatalog, lockTenantPlans } from "./customerPlanLock.service";
+import { selectCurrentCustomerCatalogPlans } from "./customerCatalogRevision";
 import {
   addPlanMonths, customerPlanPeriodMonths, directPlanRank, matchesUpgradeFunding, readUpgradeFunding,
   unusedTermCredit, type UpgradeFunding,
@@ -26,7 +27,7 @@ export { addPlanMonths } from "./customerPlanUpgrade.service";
 export { lockTenantPlans } from "./customerPlanLock.service";
 
 const openStates = ["CREATED", "PENDING"] as const;
-const checkoutPlans = new Set<string>([PlanName.SOLO, PlanName.GROWTH, PlanName.PRO]);
+const checkoutPlans = new Set<string>([PlanName.SOLO, PlanName.GROWTH, PlanName.PRO, PlanName.PRO_PLUS]);
 const linkLifetimeMs = 60 * 60_000;
 export const customerPlanCheckoutGateways = ["RAZORPAY", "SWIFTUPI"] as const;
 type CheckoutGateway = typeof customerPlanCheckoutGateways[number];
@@ -332,6 +333,7 @@ export async function beginCustomerPlanCheckout(input: {
   if (gateway === "RAZORPAY" && !canStartRazorpayCheckout()) throw checkoutUnavailable();
   const now = new Date();
   const checkout = await prisma.$transaction(async tx => {
+    await lockCustomerPlanCatalog(tx);
     await lockTenantPlans(tx, input.tenantId);
     const [tenant, plan, current, existing, prior] = await Promise.all([
       tx.tenant.findUnique({ where: { id: input.tenantId }, select: { type: true, parentTenantId: true, status: true } }),
@@ -350,6 +352,12 @@ export async function beginCustomerPlanCheckout(input: {
         throw new ApiError(ErrorCodes.CONFLICT, 409, "This checkout key already belongs to a different offer.");
       }
       return prior;
+    }
+    const publishedPlans = selectCurrentCustomerCatalogPlans(await tx.plan.findMany({
+      select: { id: true, name: true, billingCycle: true },
+    }));
+    if (!publishedPlans.some(candidate => candidate.id === input.planId)) {
+      throw new ApiError(ErrorCodes.CONFLICT, 409, "The plan catalog changed. Reload Billing and review the current offer.");
     }
     if (gateway === "SWIFTUPI" && !swiftUpi) throw checkoutUnavailable();
     if (existing?.status === "REVIEW") throw new ApiError(ErrorCodes.CONFLICT, 409, "Your last payment is being reviewed. Contact Support before making another purchase.");

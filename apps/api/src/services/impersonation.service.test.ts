@@ -200,3 +200,19 @@ describe("DANGEROUS_ACTION_PATTERNS sanity", () => {
     ).toBe(true);
   });
 });
+
+
+describe("support credential boundaries", () => {
+  it.each([
+    ["POST", "/api/v1/api-keys"], ["PATCH", "/API/V1/API-KEYS/key"],
+    ["DELETE", "/api/v1/api-keys/key"], ["POST", "/api/v1/2fa/enroll"],
+    ["POST", "/api/v1/2fa/recovery-codes/regenerate"],
+  ])("blocks %s %s for support while preserving the owner operation", (method, path) => {
+    expect(() => assertNotDangerousAction({ impersonating: true, method, path })).toThrow();
+    expect(() => assertNotDangerousAction({ impersonating: false, method, path })).not.toThrow();
+  });
+  it("keeps support reads available", () => {
+    expect(isDangerousAction("GET", "/api/v1/api-keys")).toBe(false);
+    expect(isDangerousAction("GET", "/api/v1/2fa/status")).toBe(false);
+  });
+});

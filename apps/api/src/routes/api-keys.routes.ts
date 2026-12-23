@@ -24,11 +24,15 @@ import {
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import { getApiMonthUsage } from "../services/apiUsageMonth.service";
 import { buildPublicOpenApiSpec } from "../services/openApi.service";
+import { assertOwnCredentialMutation } from "../services/impersonation.service";
 
 const router = Router();
 
 router.use(
   requireAuth,
+  (req: RequestWithAuth, _res, next) => {
+    try { assertOwnCredentialMutation(req); next(); } catch (error) { next(error); }
+  },
   requireTenantScope,
   requireFeature("developerPortal"),
   requirePermission(Permissions.API_KEYS_MANAGE),

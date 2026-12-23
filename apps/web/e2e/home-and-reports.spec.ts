@@ -13,10 +13,18 @@ async function fixture(page: Page, baseURL: string, account: {
   localPreview?: boolean;
   metaBilling?: "action_required" | "available" | "unknown";
   numberStatus?: "ACTIVE" | "DISABLED";
+  isPrimary?: boolean;
 } = {}) {
   const origin = new URL(baseURL).origin;
   const reportRequests: string[] = [];
   const homeRequests: string[] = [];
+  let homeGate: Promise<void> | null = null;
+  let finishHome: (() => void) | undefined;
+  let failHome = false;
+  let billingGate: Promise<void> | null = null;
+  let finishBilling: (() => void) | undefined;
+  const billingRequests: string[] = [];
+  const healthRequests: string[] = [];
   const campaignRequests: string[] = [];
   const exports: string[] = [];
   let failSetup = true;
@@ -55,16 +63,23 @@ async function fixture(page: Page, baseURL: string, account: {
         if (failSummary) return error("Activity temporarily unavailable.");
         return success({ scope: account.role === "SUPER_ADMIN" ? "platform" : "tenant", totals: { activeConversations: 23, messagesToday: 82, messagesMonth: 227, contacts: 40 } });
       case "/api/v1/whatsapp/numbers":
-        return success(account.connected || account.localPreview ? [{ id: "support", label: "Support number", displayPhoneNumber: "+12025550101", status: account.numberStatus ?? "ACTIVE", qualityRating: "YELLOW", hasOwnToken: account.ownsNumberToken ?? !!account.connected }] : []);
+        return success(account.connected || account.localPreview ? [{ id: "support", label: "Support number", displayPhoneNumber: "+12025550101", status: account.numberStatus ?? "ACTIVE", qualityRating: "YELLOW", hasOwnToken: account.ownsNumberToken ?? !!account.connected, isPrimary: account.isPrimary ?? false }] : []);
       case "/api/v1/whatsapp/config":
         return success({ metaBillingDirect: !!account.metaBilling });
       case "/api/v1/whatsapp/config/meta-billing/recheck":
+        billingRequests.push(url.pathname);
+        if (billingGate) await billingGate;
         return success({ status: account.metaBilling ?? "unknown" });
+      case "/api/v1/whatsapp/numbers/support/health":
+        healthRequests.push("support");
+        return success({ status: "available", checkedAt: "2026-12-10T12:00:00Z", qualityRating: "GREEN", messagingLimit: "1000", phoneStatus: "CONNECTED", nameStatus: "APPROVED", verificationStatus: "VERIFIED", messagingStatus: "AVAILABLE", reason: null });
       case "/api/v1/whatsapp/numbers/capacity":
         return success({ used: account.connected && account.numberStatus !== "DISABLED" ? 1 : 0, limit: 3 });
       case "/api/v1/analytics/home": {
         const number = url.searchParams.get("wabaNumberId");
         homeRequests.push(number ?? "");
+        if (homeGate) await homeGate;
+        if (failHome) return error("WhatsApp activity temporarily unavailable.");
         const totals = number === "support" ? { sent: 10, delivered: 8, read: 6, received: 9 }
           : { sent: 0, delivered: 0, read: 0, received: 0 };
         return success({
@@ -118,6 +133,14 @@ async function fixture(page: Page, baseURL: string, account: {
   return {
     reportRequests,
     homeRequests,
+    billingRequests,
+    healthRequests,
+    holdBilling: () => { billingGate = new Promise<void>(resolve => { finishBilling = resolve; }); },
+    finishBilling: () => { finishBilling?.(); billingGate = null; },
+    holdHome: () => { homeGate = new Promise<void>(resolve => { finishHome = resolve; }); },
+    finishHome: () => { finishHome?.(); homeGate = null; },
+    failHome: () => { failHome = true; },
+    restoreHome: () => { failHome = false; },
     campaignRequests,
     exports,
     restoreSetup: () => { failSetup = false; },
@@ -133,8 +156,10 @@ test("Home preserves Inbox access while retrying and minimizing setup", async ({
   await page.goto("/dashboard");
   const home = page.getByRole("main");
   await expect(home.getByRole("link", { name: "Open inbox" })).toHaveAttribute("href", "/inbox");
-  const connect = home.getByRole("region", { name: "Connect WhatsApp Business" }).getByRole("link", { name: "Connect now" });
-  await expect(connect).toHaveAttribute("href", "/whatsapp-settings");
+  const connection = home.getByRole("region", { name: "Connect WhatsApp Business" });
+  const connect = connection.getByRole("button", { name: "Connect now" });
+  await expect(connect).toBeDisabled();
+  await expect(connection.getByRole("link", { name: "Other setup options" })).toHaveAttribute("href", "/whatsapp-settings");
   await expect(home.getByRole("region", { name: "WhatsApp Business connected" })).toHaveCount(0);
   await expect(home.getByText("Setup progress could not be loaded.")).toBeVisible();
   data.restoreSetup();
@@ -158,12 +183,86 @@ test("Home preserves Inbox access while retrying and minimizing setup", async ({
   await expect(activity.getByRole("link", { name: "Open reports" })).toHaveAttribute("href", "/reports/overview");
 });
 
+for (const width of [1440, 390]) {
+  test(`Home refreshes the selected number activity and recovers a failed refresh at ${width}px`, async ({ page, baseURL }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const data = await fixture(page, baseURL!, { connected: true });
+    await page.goto("/dashboard?number=support", { waitUntil: "domcontentloaded" });
+    const activity = page.getByRole("region", { name: "WhatsApp activity", exact: true });
+    const refresh = activity.getByRole("button", { name: "Refresh WhatsApp activity", exact: true });
+    await expect(activity.getByText("80.0%", { exact: true })).toBeVisible();
+    const initial = data.homeRequests.length;
+    data.holdHome();
+    await refresh.click();
+    await expect(refresh).toBeDisabled();
+    await expect(activity).toHaveAttribute("aria-busy", "true");
+    await expect.poll(() => data.homeRequests.length).toBe(initial + 1);
+    expect(data.homeRequests.at(-1)).toBe("support");
+    data.finishHome();
+    await expect(refresh).toBeEnabled();
+    await expect(activity.getByText("80.0%", { exact: true })).toBeVisible();
+    data.failHome();
+    await refresh.click();
+    await expect(activity.getByRole("alert")).toContainText("WhatsApp activity temporarily unavailable.");
+    data.restoreHome();
+    await activity.getByRole("button", { name: "Retry WhatsApp activity", exact: true }).click();
+    await expect(activity.getByText("80.0%", { exact: true })).toBeVisible();
+    expect(data.homeRequests.every(numberId => numberId === "support")).toBe(true);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+}
+
 test("Home links to Meta payment when Meta confirms a billing issue", async ({ page, baseURL }) => {
   await fixture(page, baseURL!, { connected: true, metaBilling: "action_required" });
   await page.goto("/dashboard");
   const warning = page.getByRole("region", { name: "Meta payment needs attention" });
   await expect(warning.getByRole("link", { name: "Review Meta payment" })).toHaveAttribute("href", "/whatsapp-settings#meta-payment");
 });
+
+for (const width of [1440, 390]) {
+  test(`Home keeps one primary health card through all-number navigation and delayed billing at ${width}px`, async ({ page, baseURL }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const duplicateKeys: string[] = [];
+    page.on("console", message => { if (/same key|unique ["']key["']|Encountered two children/i.test(message.text())) duplicateKeys.push(message.text()); });
+    const data = await fixture(page, baseURL!, { connected: true, primaryConfigured: true, isPrimary: true, metaBilling: "action_required" });
+    data.holdBilling();
+    await page.goto("/dashboard");
+    const health = page.getByRole("region", { name: "Selected number health", exact: true });
+    const warning = page.getByRole("region", { name: "Meta payment needs attention", exact: true });
+    const assertSingleHealth = async () => {
+      await expect(health).toHaveCount(1);
+      await expect(health.getByRole("link", { name: "Number details", exact: true })).toHaveAttribute("href", "/whatsapp-numbers/support");
+    };
+    await expect.poll(() => data.billingRequests.length).toBeGreaterThan(0);
+    await assertSingleHealth();
+    await expect(warning).toHaveCount(0);
+    data.finishBilling();
+    await expect(warning).toHaveCount(1);
+    await assertSingleHealth();
+    for (let pass = 0; pass < 3; pass++) {
+      // Real Next links preserve the client tree while conditional siblings change.
+      await page.getByRole("link", { name: "Review number", exact: true }).click();
+      await expect(page).toHaveURL(/\/dashboard\?number=support$/);
+      await assertSingleHealth();
+      const activity = page.getByRole("region", { name: "WhatsApp activity", exact: true });
+      const before = data.homeRequests.length;
+      await activity.getByRole("button", { name: "Refresh WhatsApp activity", exact: true }).click();
+      await expect.poll(() => data.homeRequests.length).toBeGreaterThan(before);
+      await expect(activity).toHaveAttribute("aria-busy", "false");
+      await assertSingleHealth();
+      await page.getByRole("banner").getByRole("button", { name: "WhatsApp numbers", exact: true }).click();
+      await page.getByRole("dialog", { name: "WhatsApp numbers", exact: true }).getByRole("link", { name: "All numbers", exact: true }).click();
+      await expect(page).toHaveURL(/\/dashboard$/);
+      await expect(warning).toHaveCount(1);
+      await assertSingleHealth();
+    }
+    await health.getByRole("button", { name: "Check Meta health", exact: true }).click();
+    await expect.poll(() => data.healthRequests.length).toBe(1);
+    await expect(health.getByRole("button", { name: "Recheck now", exact: true })).toBeEnabled();
+    await assertSingleHealth();
+    expect(duplicateKeys).toEqual([]);
+  });
+}
 
 test("Home prioritizes WhatsApp activity when only a secondary number is configured", async ({ page, baseURL }) => {
   const fixtureData = await fixture(page, baseURL!, { connected: true, primaryConfigured: false });
@@ -253,14 +352,14 @@ test("Home opens Analytics with its selected number and matches its dark palette
   await expect(tools.getByRole("link", { name: /Chatbots/ })).toHaveAttribute("href", "/chatbot");
   await page.getByRole("button", { name: "Appearance", exact: true }).click();
   await page.getByRole("button", { name: "Dark", exact: true }).click();
-  await expect(tools.getByRole("link", { name: /Templates/ })).toHaveCSS("background-color", "rgb(27, 41, 35)");
+  await expect(tools.getByRole("link", { name: /Templates/ })).toHaveCSS("background-color", "rgb(20, 20, 22)");
   await expect(home.getByRole("link", { name: "New campaign" })).toHaveCount(0);
   const analytics = home.getByRole("link", { name: "Open analytics" });
   await expect(analytics).toHaveAttribute("href", "/dashboard/analytics?number=support");
   await analytics.hover();
   await page.mouse.down();
   try {
-    await expect(analytics).toHaveCSS("background-color", "rgb(32, 70, 55)");
+    await expect(analytics).toHaveCSS("background-color", "rgb(22, 48, 31)");
   } finally {
     await page.mouse.move(0, 0);
     await page.mouse.up();
@@ -278,7 +377,7 @@ test.describe("Home in a local time zone", () => {
     await page.goto("/dashboard");
     const home = page.getByRole("main");
     await expect(home.getByRole("heading", { name: "Good evening, Test" })).toBeVisible();
-    await expect(home.getByRole("region", { name: "Connect WhatsApp Business" }).getByRole("link", { name: "Connect now" })).toBeVisible();
+    await expect(home.getByRole("region", { name: "Connect WhatsApp Business" }).getByRole("button", { name: "Connect now" })).toBeVisible();
     await expect(home.getByRole("region", { name: "WhatsApp Business connected" })).toHaveCount(0);
     await expect(home.getByRole("region", { name: "Number needs attention" })).toHaveCount(0);
   });
@@ -316,24 +415,24 @@ test("Dark header popups keep green open and selected states with visible icons"
     page.getByRole("link", { name: "Ask Nexa Flow", exact: true }),
   ]) {
     await control.hover();
-    await expect(control).toHaveCSS("background-color", "rgb(36, 53, 45)");
-    await expect(control.locator("svg").first()).toHaveCSS("color", "rgb(232, 241, 236)");
+    await expect(control).toHaveCSS("background-color", "rgb(27, 27, 31)");
+    await expect(control.locator("svg").first()).toHaveCSS("color", "rgb(244, 244, 245)");
   }
 
-  const numbers = page.getByRole("button", { name: "WhatsApp numbers" });
+  const numbers = page.getByRole("banner").getByRole("button", { name: "WhatsApp numbers", exact: true });
   await numbers.click();
   const popup = page.getByRole("dialog", { name: "WhatsApp numbers" });
   await expect(numbers).toHaveAttribute("aria-expanded", "true");
-  await expect(numbers).toHaveCSS("background-color", "rgb(32, 70, 55)");
-  await expect(numbers.locator("svg").first()).toHaveCSS("color", "rgb(141, 217, 183)");
-  await expect(popup).toHaveCSS("background-color", "rgb(27, 41, 35)");
-  await expect(popup.getByRole("link", { name: "All numbers" })).toHaveCSS("background-color", "rgb(32, 70, 55)");
+  await expect(numbers).toHaveCSS("background-color", "rgb(22, 48, 31)");
+  await expect(numbers.locator("svg").first()).toHaveCSS("color", "rgb(134, 239, 172)");
+  await expect(popup).toHaveCSS("background-color", "rgb(20, 20, 22)");
+  await expect(popup.getByRole("link", { name: "All numbers" })).toHaveCSS("background-color", "rgb(22, 48, 31)");
   await page.keyboard.press("Escape");
   await expect(numbers).toBeFocused();
   await expect(popup).toBeHidden();
 
   await appearance.click();
-  await expect(appearance).toHaveCSS("background-color", "rgb(32, 70, 55)");
+  await expect(appearance).toHaveCSS("background-color", "rgb(22, 48, 31)");
   await expect(page.getByRole("button", { name: "Dark", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
 

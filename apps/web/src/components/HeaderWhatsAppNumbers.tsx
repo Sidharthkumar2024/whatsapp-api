@@ -149,7 +149,7 @@ function WhatsAppNumberMenu({ className, destination }: { className?: string; de
                 <ChevronDown aria-hidden="true" className="size-4 shrink-0 transition-transform group-open:rotate-180" />
               </summary>
               <div className="mt-1 grid justify-items-center gap-2 rounded-xl bg-[var(--nx-surface-raised)] p-3">
-                <Image src="/brand/mobile-app-qr.png" width={148} height={148} alt="QR code for the Nexa Flow mobile guide" unoptimized className="size-[148px] rounded-md bg-white" />
+                <Image src="/brand/mobile-app-qr.png" width={148} height={148} alt="QR code for the Nexadly mobile guide" unoptimized className="size-[148px] rounded-md bg-white" />
                 <p className="text-center text-sm text-[var(--nx-muted)]">Scan with your phone camera to open the Android &amp; iPhone guide.</p>
                 <Popover.Close asChild>
                   <a href={ANDROID_PREVIEW_APK_URL} className="nx-workspace-button nx-workspace-button-primary min-h-10">

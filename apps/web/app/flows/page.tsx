@@ -12,6 +12,8 @@ interface FlowSummary {
   description: string | null;
   isActive: boolean;
   isPublished: boolean;
+  whatsappEnabled?: boolean;
+  nativeBindings?: Array<{ channel: "INSTAGRAM" | "FACEBOOK" | "WEBCHAT" }>;
   timeoutMinutes: number;
   interactions: number;
   trigger: string;
@@ -345,7 +347,7 @@ export default function FlowsPage() {
               Build a flow from plain English
             </h2>
             <p className="mt-1 text-xs text-slate-600">
-              Describe the WhatsApp automation. NexaFlow will create an inactive
+              Describe the WhatsApp automation. Nexadly will create an inactive
               draft you can open in the visual editor.
             </p>
           </div>
@@ -412,6 +414,7 @@ export default function FlowsPage() {
                 <tr className="border-b border-slate-100 text-left text-xs uppercase tracking-wide text-slate-500">
                   <th className="px-4 py-3 font-medium">Bot Name</th>
                   <th className="px-4 py-3 font-medium">Interactions</th>
+                  <th className="px-4 py-3 font-medium">Channels</th>
                   <th className="px-4 py-3 font-medium">Bot Timeout</th>
                   <th className="px-4 py-3 font-medium">State</th>
                   <th className="px-4 py-3 font-medium">Active</th>
@@ -440,6 +443,10 @@ export default function FlowsPage() {
                       )}
                     </td>
                     <td className="px-4 py-3 text-slate-600">{f.interactions ?? 0}</td>
+                    <td className="px-4 py-3 text-slate-600">{[
+                      ...(f.whatsappEnabled !== false ? ["WhatsApp"] : []),
+                      ...Array.from(new Set((f.nativeBindings ?? []).map(row => ({ INSTAGRAM: "Instagram", FACEBOOK: "Messenger", WEBCHAT: "Website chat" })[row.channel]))),
+                    ].join(", ") || "None enabled"}</td>
                     <td className="whitespace-nowrap px-4 py-3 text-slate-600">
                       ⏱ {f.timeoutMinutes} Minutes
                     </td>

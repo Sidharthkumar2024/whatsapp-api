@@ -113,11 +113,21 @@ describe("deleteGroup / listMembers", () => {
     expect(mocks.mDeleteMany).toHaveBeenCalledWith({ where: { groupId: "g1" } });
     expect(mocks.gDelete).toHaveBeenCalledWith({ where: { id: "g1" } });
   });
-  it("maps members to contact id/name/phone", async () => {
+  it("returns channel identity for members within the same tenant", async () => {
     mocks.gFindFirst.mockResolvedValue(dbGroup());
-    mocks.mFindMany.mockResolvedValue([{ contactId: "c1" }]);
-    mocks.cFindMany.mockResolvedValue([{ id: "c1", name: "Asha", phoneNumber: "+15551234567" }]);
+    mocks.mFindMany.mockResolvedValue([{ contactId: "c1" }, { contactId: "c2" }]);
+    mocks.cFindMany.mockResolvedValue([
+      { id: "c1", name: "Asha", phoneNumber: "+15551234567", channel: "WHATSAPP" },
+      { id: "c2", name: "Mira", phoneNumber: "instagram:account:sender", channel: "INSTAGRAM" },
+    ]);
     const members = await listMembers("t1", "g1");
-    expect(members).toEqual([{ contactId: "c1", name: "Asha", phoneNumber: "+15551234567" }]);
+    expect(members).toEqual([
+      { contactId: "c1", name: "Asha", phoneNumber: "+15551234567", channel: "WHATSAPP" },
+      { contactId: "c2", name: "Mira", phoneNumber: "instagram:account:sender", channel: "INSTAGRAM" },
+    ]);
+    expect(mocks.cFindMany).toHaveBeenCalledWith({
+      where: { tenantId: "t1", id: { in: ["c1", "c2"] } },
+      select: { id: true, name: true, phoneNumber: true, channel: true },
+    });
   });
 });

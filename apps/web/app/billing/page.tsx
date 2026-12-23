@@ -1,11 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { FormEvent, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
-import { api, ApiClientError } from "../../src/lib/api";
-import { showPlatformLink } from "../../src/lib/platformNavigation";
+import { ApiClientError } from "../../src/lib/api";
+import { platformActorUiKey, showPlatformLink } from "../../src/lib/platformNavigation";
+import { useScopedPlatformApi } from "../../src/hooks/useScopedPlatformApi";
+import { PlanEntitlementsPanel } from "../../src/components/PlanEntitlementsPanel";
 
 const billingTools = [
   { href: "/invoices", label: "Invoice records & template" },
@@ -55,6 +58,35 @@ interface PlanDraft {
   apiAccessEnabled: boolean;
 }
 
+type PublicCatalogPlan = Pick<Plan, "id" | "name" | "priceInPaisa" | "billingCycle">;
+type CatalogStatus = "current" | "historical" | "unverified";
+
+function verifiedPublicCatalog(plans: Plan[], catalog: PublicCatalogPlan[] | null): PublicCatalogPlan[] | null {
+  if (!Array.isArray(catalog) || !catalog.length || catalog.some(offer => !offer || typeof offer.id !== "string" ||
+    typeof offer.name !== "string" || !Number.isSafeInteger(offer.priceInPaisa) || typeof offer.billingCycle !== "string") ||
+    new Set(catalog.map(plan => plan.id)).size !== catalog.length) return null;
+  if (["SOLO", "GROWTH", "PRO", "PRO_PLUS"].some(name => catalog.filter(offer => offer.name === name && offer.billingCycle === "annual").length > 1)) return null;
+  return catalog.every(offer => plans.some(plan => plan.id === offer.id && plan.name === offer.name &&
+    plan.priceInPaisa === offer.priceInPaisa && plan.billingCycle === offer.billingCycle)) ? catalog : null;
+}
+
+function planCatalogStatus(plan: Plan, catalog: PublicCatalogPlan[] | null): CatalogStatus {
+  if (!catalog) return "unverified";
+  if (catalog.some(offer => offer.id === plan.id)) return "current";
+  return ["SOLO", "GROWTH", "PRO", "PRO_PLUS"].includes(plan.name) && plan.billingCycle === "annual" &&
+    catalog.some(offer => offer.name === plan.name && offer.billingCycle === plan.billingCycle)
+    ? "historical" : "unverified";
+}
+
+function catalogStatusLabel(status: CatalogStatus) {
+  return status === "current" ? "Current offer" : status === "historical" ? "Historical" : "Status unavailable";
+}
+
+function orderCatalogPlans(plans: Plan[], catalog: PublicCatalogPlan[] | null) {
+  const rank = { current: 0, unverified: 1, historical: 2 };
+  return [...plans].sort((a, b) => rank[planCatalogStatus(a, catalog)] - rank[planCatalogStatus(b, catalog)]);
+}
+
 interface Subscription {
   id: string;
   status: string;
@@ -77,8 +109,9 @@ interface Subscription {
 
 interface PlanRequest {
   id: string;
-  tenant: { id: string; name: string; status: string };
-  user: { id: string; name: string; email: string };
+  tenant: { id: string; name: string; status: string } | null;
+  user: { id: string; name: string; email: string } | null;
+  activationStatus?: "REQUESTED" | "ACTIVE" | "SUPERSEDED" | "UNAVAILABLE";
   currentPlan: { displayName?: string; planName?: string } | null;
   requestedPlan: {
     requestedPlanId?: string;
@@ -183,48 +216,92 @@ function findPlanByRequest(plans: Plan[], requestedPlan: string | null) {
 }
 
 export default function BillingPage() {
-  const { user, loading, signOut } = useAuth({
+  return <Suspense fallback={<p role="status" className="p-8 text-sm">Loading…</p>}><BillingRoute /></Suspense>;
+}
+
+function BillingRoute() {
+  const params = useSearchParams();
+  const auth = useAuth({
     required: true,
     roles: ["SUPER_ADMIN"],
   });
+  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm">Loading…</p>;
+  return <BillingWorkspace key={`${platformActorUiKey(auth.user, auth.access?.permissions)}:${params?.toString() ?? ""}`} auth={auth} requestedTenantId={params?.get("tenant")?.trim() || null} />;
+}
+
+function BillingWorkspace({ auth, requestedTenantId }: { auth: ReturnType<typeof useAuth>; requestedTenantId: string | null }) {
+  const { user, loading, signOut } = auth;
+  const { api, isCurrent, invalidated } = useScopedPlatformApi();
+  const canManage = Boolean(user && (user.platformRole ?? "OWNER") === "OWNER");
+  const [readReady, setReadReady] = useState(false);
+  const [assigning, setAssigning] = useState(false);
+  const subscriptionPending = useRef(false), readVersion = useRef(0);
   const [billing, setBilling] = useState<BillingResponse | null>(null);
+  const [publicCatalog, setPublicCatalog] = useState<PublicCatalogPlan[] | null>(null);
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [tenantId, setTenantId] = useState("");
   const [planId, setPlanId] = useState("");
   const [status, setStatus] = useState("ACTIVE");
   const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
   const [planDraft, setPlanDraft] = useState<PlanDraft | null>(null);
+  const [policyDirty, setPolicyDirty] = useState(false);
   const [requestedPlan, setRequestedPlan] = useState<string | null>(null);
   const [savingPlan, setSavingPlan] = useState(false);
   const [activatingRequestId, setActivatingRequestId] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [requestFeedback, setRequestFeedback] = useState<{ id: string; message: string; failed?: boolean } | null>(null);
+  const feedback = useRef<HTMLDivElement>(null);
+  const selection = useRef({ requestedPlan, editingPlanId, tenantId });
+  useLayoutEffect(() => { selection.current = { requestedPlan, editingPlanId, tenantId }; }, [requestedPlan, editingPlanId, tenantId]);
 
-  async function loadBilling() {
+  const loadBilling = useCallback(async (selectedTenantId?: string) => {
+    if (!isCurrent()) return;
+    const version = ++readVersion.current;
+    setReadReady(false);
+    setPublicCatalog(null);
     setErr(null);
     try {
-      const [billingData, tenantData] = await Promise.all([
+      const [billingData, tenantData, catalogData] = await Promise.all([
         api.get<BillingResponse>("/api/v1/admin/billing"),
         api.get<Tenant[]>("/api/v1/tenants?limit=100"),
+        api.get<PublicCatalogPlan[]>("/api/v1/pricing/plans").catch(() => null),
       ]);
-      const selectedPlan = findPlanByRequest(billingData.plans, requestedPlan);
+      if (!isCurrent() || version !== readVersion.current) return;
+      const selectedId = selectedTenantId || selection.current.tenantId || requestedTenantId;
+      const availableTenants = tenantData.filter((tenant) => tenant.status !== "DELETED");
+      if (selectedId && !availableTenants.some((tenant) => tenant.id === selectedId)) {
+        const selected = await api.get<Tenant>(`/api/v1/tenants/${encodeURIComponent(selectedId)}`);
+        if (!isCurrent() || version !== readVersion.current) return;
+        if (!selected || selected.id !== selectedId || selected.status === "DELETED") {
+          throw new ApiClientError("NOT_FOUND", 404, "The selected customer is unavailable. Reopen Billing from an existing customer.");
+        }
+        availableTenants.unshift(selected);
+      }
+      const verifiedCatalog = verifiedPublicCatalog(billingData.plans, catalogData);
+      const selectedPlan = findPlanByRequest(orderCatalogPlans(billingData.plans, verifiedCatalog), selection.current.requestedPlan);
       setBilling(billingData);
-      setTenants(tenantData.filter((tenant) => tenant.status !== "DELETED"));
+      setPublicCatalog(verifiedCatalog);
+      setTenants(availableTenants);
       setPlanId((current) => selectedPlan?.id || current || billingData.plans[0]?.id || "");
-      setTenantId((current) => current || tenantData[0]?.id || "");
+      setTenantId(selectedId || availableTenants[0]?.id || "");
       if (selectedPlan) {
         setEditingPlanId(selectedPlan.id);
         setPlanDraft(planToDraft(selectedPlan));
-      } else if (!editingPlanId && billingData.plans[0]) {
+      } else if (!selection.current.editingPlanId && billingData.plans[0]) {
         setEditingPlanId(billingData.plans[0].id);
         setPlanDraft(planToDraft(billingData.plans[0]));
       }
+      setReadReady(true);
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Failed to load billing");
+      if (isCurrent() && version === readVersion.current) setErr(e instanceof ApiClientError ? e.message : "Failed to load billing");
     }
-  }
+  }, [api, isCurrent, requestedTenantId]);
 
   function startEditPlan(plan: Plan) {
+    if (savingPlan || !isCurrent()) return;
+    if (editingPlanId !== plan.id && policyDirty && !window.confirm("Discard unsaved channel policy changes before opening another plan?")) return;
+    if (!isCurrent()) return;
     setEditingPlanId(plan.id);
     setPlanDraft(planToDraft(plan));
     setNotice(null);
@@ -233,7 +310,7 @@ export default function BillingPage() {
 
   async function savePlan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!editingPlanId || !planDraft) return;
+    if (!canManage || !readReady || !isCurrent() || savingPlan || !editingPlanId || !planDraft) return;
     setSavingPlan(true);
     setErr(null);
     setNotice(null);
@@ -258,18 +335,21 @@ export default function BillingPage() {
         creativeStudioEnabled: planDraft.creativeStudioEnabled,
         apiAccessEnabled: planDraft.apiAccessEnabled,
       });
+      if (!isCurrent()) return;
       setNotice(`${updated.displayName} updated. Public pricing will refresh from this catalog.`);
       setPlanDraft(planToDraft(updated));
       await loadBilling();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Failed to update plan");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Failed to update plan");
     } finally {
-      setSavingPlan(false);
+      if (isCurrent()) setSavingPlan(false);
     }
   }
 
   async function assignPlan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!canManage || !readReady || !isCurrent() || subscriptionPending.current || !tenantId || !planId) return;
+    subscriptionPending.current = true; setAssigning(true);
     setErr(null);
     setNotice(null);
     try {
@@ -278,6 +358,7 @@ export default function BillingPage() {
         planId,
         status,
       });
+      if (!isCurrent()) return;
       setNotice(
         status === "ACTIVE"
           ? "Subscription created and tenant limits updated."
@@ -285,38 +366,52 @@ export default function BillingPage() {
       );
       await loadBilling();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Failed to create subscription");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Failed to create subscription");
+    } finally {
+      subscriptionPending.current = false;
+      if (isCurrent()) setAssigning(false);
     }
   }
 
   async function activatePlanRequest(request: PlanRequest) {
+    if (!canManage || !readReady || !isCurrent() || subscriptionPending.current || !request.tenant ||
+      (request.activationStatus && request.activationStatus !== "REQUESTED")) return;
     const requestedPlanId = request.requestedPlan?.requestedPlanId;
     if (!requestedPlanId) {
       setErr("This request is missing a requested plan id.");
       return;
     }
+    subscriptionPending.current = true;
     setErr(null);
     setNotice(null);
+    setRequestFeedback(null);
     setActivatingRequestId(request.id);
     try {
       await api.post("/api/v1/admin/subscriptions", {
         tenantId: request.tenant.id,
         planId: requestedPlanId,
         status: "ACTIVE",
+        planRequestId: request.id,
       });
+      if (!isCurrent()) return;
       setTenantId(request.tenant.id);
       setPlanId(requestedPlanId);
       setStatus("ACTIVE");
+      setRequestFeedback({ id: request.id, message: "Requested plan is active." });
       setNotice(
         `${request.tenant.name} is now on ${
           request.requestedPlan?.requestedDisplayName ?? "the requested plan"
         }; tenant limits were updated from the plan catalog.`,
       );
-      await loadBilling();
+      await loadBilling(request.tenant.id);
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Failed to activate plan request");
+      if (isCurrent()) {
+        const message = e instanceof ApiClientError ? e.message : "Failed to activate plan request";
+        setErr(message); setRequestFeedback({ id: request.id, message: `Activation failed: ${message}`, failed: true });
+      }
     } finally {
-      setActivatingRequestId(null);
+      subscriptionPending.current = false;
+      if (isCurrent()) setActivatingRequestId(null);
     }
   }
 
@@ -324,15 +419,20 @@ export default function BillingPage() {
     setRequestedPlan(readRequestedPlanFromWindow());
   }, []);
 
+  useEffect(() => { if (err || notice) feedback.current?.focus(); }, [err, notice]);
+
   useEffect(() => {
     if (!user) return;
     void loadBilling();
-  }, [user, requestedPlan]);
+  }, [user, requestedPlan, loadBilling]);
 
   const planMap = useMemo(() => {
     return new Map((billing?.plans ?? []).map((plan) => [plan.id, plan]));
   }, [billing]);
+  const orderedPlans = useMemo(() => orderCatalogPlans(billing?.plans ?? [], publicCatalog), [billing, publicCatalog]);
+  const editingPlan = editingPlanId ? planMap.get(editingPlanId) : undefined;
 
+  if (invalidated) return <p role="status" className="p-8 text-sm">The browser account changed. Reopen Billing to continue.</p>;
   if (loading || !user) {
     return <div className="p-10 text-sm text-slate-500">Loading...</div>;
   }
@@ -346,7 +446,11 @@ export default function BillingPage() {
         <p className="mt-1 text-sm text-slate-500">
           Manage software plans and subscriptions. Businesses with direct billing pay Meta for WhatsApp messages.
         </p>
+        {canManage && <Link href="#assign-plan" className="nx-workspace-button mt-3 inline-flex min-h-11 items-center px-4">Assign plan</Link>}
       </header>
+
+      {!canManage && <p role="status" className="nx-surface mb-4 p-3 text-sm">Your role can review billing. Plan changes, subscription assignment and activation require Owner access.</p>}
+      {!readReady && err && <button type="button" className="nx-workspace-button mb-4 min-h-11 px-4" onClick={() => void loadBilling()}>Retry billing data</button>}
 
       {visibleBillingTools.length > 0 && <details className="mb-6 rounded-xl border border-slate-200 bg-white p-4">
         <summary className="cursor-pointer text-sm font-semibold text-slate-900">
@@ -363,16 +467,7 @@ export default function BillingPage() {
         </ul>
       </details>}
 
-      {err && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-          {err}
-        </div>
-      )}
-      {notice && (
-        <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
-          {notice}
-        </div>
-      )}
+      {(err || notice) && <div ref={feedback} tabIndex={-1} role={err ? "alert" : "status"} className={`mb-4 rounded-md border p-3 text-sm ${err ? "border-red-200 bg-red-50 text-red-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}`}>{err || notice}</div>}
       {requestedPlan && (
         <div className="mb-4 rounded-md border border-slate-200 bg-white p-3 text-sm text-slate-700">
           Requested public plan: <span className="font-semibold">{requestedPlan}</span>.
@@ -520,7 +615,7 @@ export default function BillingPage() {
           <tbody className="divide-y divide-slate-100">
             {billing?.planRequests.map((request) => (
               <tr key={request.id}>
-                <td className="px-4 py-3 font-medium">{request.tenant.name}</td>
+                <td className="px-4 py-3 font-medium">{request.tenant?.name ?? "Customer unavailable"}</td>
                 <td className="px-4 py-3">
                   <div className="font-medium">
                     {request.requestedPlan?.requestedDisplayName ?? "-"}
@@ -536,8 +631,8 @@ export default function BillingPage() {
                   {request.currentPlan?.displayName ?? request.currentPlan?.planName ?? "None"}
                 </td>
                 <td className="px-4 py-3 text-slate-600">
-                  <div>{request.user.name}</div>
-                  <div className="text-xs text-slate-500">{request.user.email}</div>
+                  <div>{request.user?.name ?? "Former account"}</div>
+                  <div className="text-xs text-slate-500">{request.user?.email}</div>
                 </td>
                 <td className="px-4 py-3 text-slate-500">
                   {new Date(request.createdAt).toLocaleString()}
@@ -547,13 +642,16 @@ export default function BillingPage() {
                     type="button"
                     onClick={() => activatePlanRequest(request)}
                     disabled={
-                      activatingRequestId === request.id ||
+                      !canManage || !readReady || assigning ||
+                      activatingRequestId !== null ||
+                      !request.tenant || (request.activationStatus !== undefined && request.activationStatus !== "REQUESTED") ||
                       !request.requestedPlan?.requestedPlanId
                     }
                     className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {activatingRequestId === request.id ? "Activating..." : "Activate"}
+                    {activatingRequestId === request.id ? "Activating..." : request.activationStatus === "ACTIVE" ? "Active" : request.activationStatus === "SUPERSEDED" ? "Superseded" : request.activationStatus === "UNAVAILABLE" ? "Unavailable" : "Activate"}
                   </button>
+                  {requestFeedback?.id === request.id && <p role={requestFeedback.failed ? "alert" : "status"} className={`mt-2 text-xs ${requestFeedback.failed ? "text-red-700" : "text-emerald-700"}`}>{requestFeedback.message}</p>}
                 </td>
               </tr>
             ))}
@@ -570,8 +668,10 @@ export default function BillingPage() {
 
       <section className="mb-6 grid gap-6 lg:grid-cols-[1fr_360px]">
         <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
-          <div className="border-b border-slate-200 px-4 py-3 text-sm font-semibold">
-            Plans
+          <div className="border-b border-slate-200 px-4 py-3">
+            <h2 className="text-sm font-semibold">Plans</h2>
+            <p className="mt-1 text-xs leading-5 text-slate-600">Current offers match the public customer catalog. Historical rows remain for existing subscriptions and checkout records.</p>
+            {readReady && !publicCatalog && <p role="status" className="mt-1 text-xs leading-5 text-amber-800">Current offer status could not be verified. Reload Billing before relying on a catalog label.</p>}
           </div>
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
@@ -585,11 +685,12 @@ export default function BillingPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {billing?.plans.map((plan) => (
+              {orderedPlans.map((plan) => (
                 <tr key={plan.id}>
                   <td className="px-4 py-3">
                     <div className="font-medium">{plan.displayName}</div>
                     <div className="text-xs text-slate-500">{plan.name}</div>
+                    <span className={`mt-1 inline-flex rounded-md border px-2 py-0.5 text-xs font-medium ${planCatalogStatus(plan, publicCatalog) === "current" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-slate-200 bg-slate-50 text-slate-600"}`}>{catalogStatusLabel(planCatalogStatus(plan, publicCatalog))}</span>
                   </td>
                   <td className="px-4 py-3">
                     {formatCurrencyFromPaisa(plan.priceInPaisa)}
@@ -609,6 +710,7 @@ export default function BillingPage() {
                   <td className="px-4 py-3 text-right">
                     <button
                       type="button"
+                      disabled={savingPlan}
                       onClick={() => startEditPlan(plan)}
                       className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                     >
@@ -634,10 +736,13 @@ export default function BillingPage() {
               onSubmit={savePlan}
               className="rounded-lg border border-slate-200 bg-white p-4"
             >
-              <h2 className="text-sm font-semibold">Public Plan Editor</h2>
+              <fieldset disabled={savingPlan || !readReady || !canManage} className="min-w-0">
+              <h2 className="text-sm font-semibold">Plan editor</h2>
               <p className="mt-1 text-xs text-slate-500">
-                These values power the website pricing cards and subscription limits.
-                WhatsApp usage is wallet/rate based; the message field below is only an optional safety cap.
+                {editingPlan && planCatalogStatus(editingPlan, publicCatalog) === "historical"
+                  ? "This historical row is retained for existing subscriptions and checkouts. Editing it does not make it a current public offer. "
+                  : "Plan limits apply to subscriptions using this exact plan ID. Current offers also appear in the public customer catalog. "}
+                Meta bills verified customer connections directly. The message field below is an optional safety cap.
               </p>
               <label className="mt-4 block text-sm">
                 <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500">
@@ -767,13 +872,18 @@ export default function BillingPage() {
               >
                 {savingPlan ? "Saving..." : "Save Plan"}
               </button>
+              </fieldset>
             </form>
           )}
 
+          {editingPlanId && <PlanEntitlementsPanel key={editingPlanId} planId={editingPlanId} canManage={canManage} onDirtyChange={setPolicyDirty} />}
+
           <form
+            id="assign-plan"
             onSubmit={assignPlan}
-            className="rounded-lg border border-slate-200 bg-white p-4"
+            className="scroll-mt-6 rounded-lg border border-slate-200 bg-white p-4"
           >
+            <fieldset disabled={!canManage || !readReady || assigning || activatingRequestId !== null}>
             <h2 className="text-sm font-semibold">Assign Plan</h2>
             <p className="mt-1 text-xs text-slate-500">
               Create an active subscription and apply the plan limits to the tenant.
@@ -803,9 +913,9 @@ export default function BillingPage() {
                 onChange={(event) => setPlanId(event.target.value)}
                 className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
               >
-                {billing?.plans.map((plan) => (
+                {orderedPlans.map((plan) => (
                   <option key={plan.id} value={plan.id}>
-                    {plan.displayName} - {formatCurrencyFromPaisa(plan.priceInPaisa)}
+                    {plan.displayName} - {formatCurrencyFromPaisa(plan.priceInPaisa)}/{plan.billingCycle} · {catalogStatusLabel(planCatalogStatus(plan, publicCatalog))}
                   </option>
                 ))}
               </select>
@@ -829,7 +939,7 @@ export default function BillingPage() {
               disabled={!tenantId || !planId}
               className="mt-4 w-full rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              Create Subscription
+              {assigning ? "Creating subscription…" : "Create Subscription"}
             </button>
             {planId && planMap.get(planId) && (
               <p className="mt-3 text-xs text-slate-500">
@@ -838,6 +948,7 @@ export default function BillingPage() {
                 {formatCompact(planMap.get(planId)!.aiCreditsPerMonth)} AI credits.
               </p>
             )}
+            </fieldset>
           </form>
         </div>
       </section>

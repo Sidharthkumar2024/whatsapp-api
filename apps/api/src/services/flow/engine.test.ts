@@ -4,6 +4,8 @@
 // replaced by an in-memory FlowRun store.
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { readFileSync } from "node:fs";
+import { ApiError, ErrorCodes } from "@nexaflow/shared";
 
 interface FakeRun {
   id: string;
@@ -179,6 +181,49 @@ vi.mock("./aiNodes", () => ({ aiFlowNodeHandlers: {} }));
 
 import { executeFlowRun, isReplyRecord, readRunLimits, startFlowRun, visitsSinceLastReply } from "./engine";
 import { simulateFlow } from "./simulator";
+import { createFlowSchema, validateFlowDefinition, validateIncomingTrigger } from "./flowValidation";
+import { matchesConditionGroups, matchesTriggerKeyword, triggerOptionsOf } from "./conditionGroups";
+
+describe("Nexadly own-test menu draft", () => {
+  const bundle = JSON.parse(readFileSync(new URL("../../../../../outputs/nexadly-test-assets-2026-12-11/drafts.json", import.meta.url), "utf8")) as { visualFlow: unknown };
+  const draft = createFlowSchema.parse(bundle.visualFlow);
+  const options = triggerOptionsOf(draft.definition.nodes) as { keywordMatch: "exact"; conditions: unknown };
+  const previewFlow = { nodes: JSON.stringify(draft.definition.nodes), edges: null };
+
+  it("validates the complete menu while retaining both inactive and WhatsApp-off gates", () => {
+    expect(draft).toMatchObject({ isActive: false, isPublished: false, whatsappEnabled: false });
+    expect(() => validateIncomingTrigger(draft.trigger, draft.triggerKeywords, draft.definition.nodes)).not.toThrow();
+    expect(() => validateFlowDefinition(draft.definition, true)).not.toThrow();
+    expect(matchesTriggerKeyword("  Nexadly Test  ", draft.triggerKeywords[0], options.keywordMatch)).toBe(true);
+    expect(matchesTriggerKeyword("nexadly test something", draft.triggerKeywords[0], options.keywordMatch)).toBe(false);
+    const recipient = { contactPhone: "+91 75100 20067" };
+    expect(matchesConditionGroups(options.conditions, { ...recipient, whatsappNumber: "+1 (555) 634-4618" })).toBe(true);
+    expect(matchesConditionGroups(options.conditions, { ...recipient, whatsappNumber: "+15550000000" })).toBe(false);
+    expect(matchesConditionGroups(options.conditions, { whatsappNumber: "+15556344618", contactPhone: "+919999999999" })).toBe(false);
+    expect(matchesConditionGroups(options.conditions, { whatsappNumber: "+15556344618" })).toBe(false);
+    expect(matchesConditionGroups(options.conditions, {})).toBe(false);
+  });
+
+  it.each(["demo", "support", "callback"])("previews the %s button through the real simulator without dispatch", (buttonId) => {
+    const pending = simulateFlow(previewFlow, { triggerText: "nexadly test" });
+    expect(pending.status).toBe("PAUSED");
+    expect(pending.awaitingReply?.buttons.map(button => button.id)).toEqual(["demo", "support", "callback"]);
+    const result = simulateFlow(previewFlow, { replies: [{ kind: "button", nodeId: "menu", buttonId }] });
+    expect(result.status).toBe("COMPLETED");
+    expect(result.steps.map(step => step.nodeId)).toEqual(["start", "menu", buttonId, "done"]);
+    expect(result.transcript?.some(entry => entry.speaker === "bot" && /Please share|Please describe/.test(entry.text))).toBe(true);
+    expect(mocks.sendText).not.toHaveBeenCalled();
+    expect(mocks.sendButtons).not.toHaveBeenCalled();
+  });
+
+  it("routes a typed reply and rejects a stale or unknown button without sending", () => {
+    const typed = simulateFlow(previewFlow, { replies: [{ kind: "text", nodeId: "menu", text: "I need help" }] });
+    expect(typed.status).toBe("COMPLETED");
+    expect(typed.steps.map(step => step.nodeId)).toEqual(["start", "menu", "typed", "done"]);
+    expect(simulateFlow(previewFlow, { replies: [{ kind: "button", nodeId: "menu", buttonId: "unknown" }] }).status).toBe("FAILED");
+    expect(mocks.sendText).not.toHaveBeenCalled();
+  });
+});
 
 function seedFlow(nodes: unknown[]): string {
   const id = `flow-${mocks.flows.size + 1}`;
@@ -566,6 +611,47 @@ describe("executeFlowRun — reply button sends", () => {
     expect(mocks.sendButtons).toHaveBeenCalledWith(expect.objectContaining({ buttons }));
     expect(JSON.parse(run.trail).at(-1).nodeId).toBe("end");
   });
+
+  it("fails a reply menu when the provider rejects its prompt instead of reporting completion", async () => {
+    const message = "WhatsApp connection authentication failed. Update this number's access token.";
+    mocks.sendButtons.mockRejectedValue(new ApiError(ErrorCodes.BAD_REQUEST, 502, message));
+    const run = start(true);
+
+    await executeFlowRun(run.id);
+
+    expect(run).toMatchObject({ status: "FAILED", error: message, resumeAt: null, completedAt: expect.any(Date) });
+    expect(JSON.parse(run.trail).at(-1).result).toEqual({ error: message, code: ErrorCodes.BAD_REQUEST });
+    expect(JSON.parse(run.context).waitingForReply).not.toBe(true);
+    expect(mocks.sendButtons).toHaveBeenCalledTimes(1);
+    expect(mocks.logMessage).not.toHaveBeenCalled();
+    expect(mocks.sendText).not.toHaveBeenCalled();
+  });
+
+  it("preserves legacy linear button-send error continuation", async () => {
+    mocks.sendButtons.mockRejectedValue(new ApiError(ErrorCodes.BAD_REQUEST, 502, "Provider rejected the message"));
+    const run = start(false);
+
+    await executeFlowRun(run.id);
+
+    expect(run.status).toBe("COMPLETED");
+    expect(JSON.parse(run.trail).map((entry: { nodeId: string }) => entry.nodeId)).toEqual(["prompt", "end"]);
+    expect(mocks.sendButtons).toHaveBeenCalledTimes(1);
+    expect(mocks.logMessage).not.toHaveBeenCalled();
+  });
+
+  it.each(["opted_out", "closed_window"])("keeps an intentionally skipped %s reply menu completed", async (reason) => {
+    if (reason === "opted_out") mocks.getContact.mockResolvedValue({ id: "contact-1", phoneNumber: "+911234567890", optedOut: true });
+    else mocks.scheduledChat.mockResolvedValue({ contactId: "contact-1", lastInboundAt: new Date(Date.now() - 48 * 60 * 60 * 1000) });
+    const run = start(true);
+
+    await executeFlowRun(run.id);
+
+    expect(run.status).toBe("COMPLETED");
+    expect(run.error).toBeUndefined();
+    expect(JSON.parse(run.trail).at(-1).result).toEqual({ skipped: reason === "opted_out" ? "contact opted out or missing" : "WhatsApp reply window closed" });
+    expect(mocks.sendButtons).not.toHaveBeenCalled();
+    expect(mocks.logMessage).not.toHaveBeenCalled();
+  });
 });
 
 describe("contact-only reply prompts", () => {
@@ -617,6 +703,19 @@ describe("executeFlowRun — conversation sender scope", () => {
     expect(mocks.sendText).toHaveBeenCalledWith(expect.objectContaining({ phoneNumberId: "secondary-phone", accessToken: "secondary-token", previewUrl: true }));
     expect(mocks.logMessage).toHaveBeenCalledWith({ data: expect.objectContaining({ conversationId: "conversation-1", metaMessageId: "wamid.text" }) });
     expect(JSON.parse(run.trail).at(-1).result).toMatchObject({ sent: true });
+  });
+
+  it("preserves a normal message's existing send-error continuation", async () => {
+    mocks.sendText.mockRejectedValue(new ApiError(ErrorCodes.BAD_REQUEST, 502, "Provider rejected the message"));
+    const flowId = seedFlow([{ id: "reply", type: "MESSAGE", config: { text: "Reply" }, next: "end" }, { id: "end", type: "END" }]);
+    const run = seedRun(flowId, { contactId: "contact-1", conversationId: "conversation-1" });
+
+    await executeFlowRun(run.id);
+
+    expect(run.status).toBe("COMPLETED");
+    expect(JSON.parse(run.trail).map((entry: { nodeId: string }) => entry.nodeId)).toEqual(["reply", "end"]);
+    expect(mocks.sendText).toHaveBeenCalledTimes(1);
+    expect(mocks.logMessage).not.toHaveBeenCalled();
   });
 
   it("does not send when a bound number is absent from the run's account", async () => {

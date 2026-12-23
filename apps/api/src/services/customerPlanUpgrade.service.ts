@@ -2,7 +2,7 @@ import type { Prisma } from "@nexaflow/db";
 
 const dayMs = 86_400_000;
 const historicalActivationWindowMs = 10 * 60_000;
-const ranks = ["STARTER", "SOLO", "GROWTH", "PRO"];
+const ranks = ["STARTER", "SOLO", "GROWTH", "PRO", "PRO_PLUS"];
 
 export type UpgradeFunding = {
   checkoutId: string;
@@ -33,6 +33,8 @@ export function customerPlanPeriodMonths(cycle: string) {
     case "annual":
     case "yearly":
       return 12;
+    case "quarterly":
+      return 3;
     case "monthly":
       return 1;
     default:

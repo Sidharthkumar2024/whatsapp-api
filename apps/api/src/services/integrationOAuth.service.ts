@@ -1,3 +1,5 @@
+import { assertIntegrationConnectionCapacity } from "./planConnectionLimits.service";
+import { assertPlanIntegrationAllowed } from "./planEntitlements.service";
 import crypto from "node:crypto";
 import {
   IntegrationProvider,
@@ -37,6 +39,9 @@ type OAuthMetadata = {
   shopDomain?: string;
   browserNonceHash?: string;
   accountsUrl?: string;
+  purpose?: "DISCOUNTS";
+  integrationId?: string;
+  upgradeSecretId?: string | null;
 };
 
 function hash(value: string) {
@@ -174,7 +179,13 @@ export async function startIntegrationOAuth(args: {
   label?: string;
   config?: Record<string, unknown>;
   syncMode?: "IMPORT" | "EXPORT" | "BIDIRECTIONAL";
+  purpose?: "DISCOUNTS";
+  integrationId?: string;
 }) {
+  await assertPlanIntegrationAllowed(args.tenantId, args.provider);
+  if (args.purpose && (args.provider !== "SHOPIFY" || !args.integrationId)) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Discount authorization requires an existing Shopify connection.");
+  }
   const metadata: OAuthMetadata = {
     label: args.label?.trim(),
     config: args.config,
@@ -246,16 +257,34 @@ export async function startIntegrationOAuth(args: {
   }
   if (args.provider === IntegrationProvider.SHOPIFY) {
     const creds = shopifyCredentials();
-    const shopDomain = normalizeShopDomain(
+    let shopDomain = args.purpose === "DISCOUNTS" ? "" : normalizeShopDomain(
       typeof args.config?.shopDomain === "string" ? args.config.shopDomain : "",
     );
+    if (args.purpose === "DISCOUNTS") {
+      const actor = await prisma.user.findFirst({ where: { id: args.userId, tenantId: args.tenantId, status: "ACTIVE", tenant: { status: "ACTIVE" } },
+        select: { role: true, customRole: { select: { tenantId: true, permissions: true } } } });
+      const required = [Permissions.INTEGRATION_MANAGE, Permissions.COMMERCE_MANAGE];
+      if (!actor || required.some(permission => !RolePermissions[actor.role]?.includes(permission) || actor.customRole &&
+        (actor.customRole.tenantId !== args.tenantId || !actor.customRole.permissions.includes(permission)))) {
+        throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Current integration and commerce permissions are required to authorize discounts.");
+      }
+      const existing = args.integrationId ? await prisma.integration.findFirst({ where: { id: args.integrationId, tenantId: args.tenantId,
+        provider: "SHOPIFY", authMethod: "OAUTH", status: "CONNECTED" }, select: { id: true, label: true, externalAccountLabel: true, config: true, secretId: true } }) : null;
+      if (!existing?.externalAccountLabel) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Connect this Shopify store before authorizing discounts.");
+      shopDomain = normalizeShopDomain(existing.externalAccountLabel);
+      metadata.purpose = "DISCOUNTS";
+      metadata.integrationId = existing.id;
+      metadata.upgradeSecretId = existing.secretId;
+      metadata.label = existing.label;
+      metadata.config = existing.config && typeof existing.config === "object" && !Array.isArray(existing.config) ? existing.config as Record<string, unknown> : {};
+    }
     metadata.shopDomain = shopDomain;
-    metadata.config = { ...(args.config ?? {}), shopDomain };
+    metadata.config = { ...(metadata.config ?? {}), shopDomain };
     const redirectUri = await callbackUrl("shopify");
     const browserCookie = await createBoundState({ ...args, metadata }, redirectUri);
     const params = new URLSearchParams({
       client_id: creds.clientId,
-      scope: "read_orders,read_products",
+      scope: args.purpose === "DISCOUNTS" ? "read_orders,read_products,write_discounts" : "read_orders,read_products",
       redirect_uri: redirectUri,
       state: browserCookie.state,
     });
@@ -343,12 +372,14 @@ async function saveOAuthIntegration(args: {
   };
   const save = async (tx: Prisma.TransactionClient) => {
     let previousId: string | undefined;
-    if (requiresBrowserBinding(args.state.provider)) {
+    {
       const user = await tx.user.findFirst({
         where: { id: args.state.userId, tenantId: args.state.tenantId, status: "ACTIVE", tenant: { status: "ACTIVE" } },
-        select: { role: true },
+        select: { role: true, customRole: { select: { tenantId: true, permissions: true } } },
       });
-      if (!user || !RolePermissions[user.role]?.includes(Permissions.INTEGRATION_MANAGE)) {
+      const required = metadata.purpose === "DISCOUNTS" ? [Permissions.INTEGRATION_MANAGE, Permissions.COMMERCE_MANAGE] : [Permissions.INTEGRATION_MANAGE];
+      if (!user || required.some(permission => !RolePermissions[user.role]?.includes(permission) || user.customRole &&
+        (user.customRole.tenantId !== args.state.tenantId || !user.customRole.permissions.includes(permission)))) {
         throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Connector permissions have changed.");
       }
     }
@@ -370,7 +401,13 @@ async function saveOAuthIntegration(args: {
         orderBy: { createdAt: "asc" },
         select: { id: true },
       }))?.id;
+      if (metadata.purpose === "DISCOUNTS") {
+        const upgrade = await tx.integration.findFirst({ where: { ...claim, id: metadata.integrationId, tenantId: args.state.tenantId,
+          status: "CONNECTED", secretId: metadata.upgradeSecretId }, select: { id: true } });
+        if (!upgrade || upgrade.id !== previousId) throw new ApiError(ErrorCodes.CONFLICT, 409, "The Shopify connection changed during discount authorization. Start again.");
+      }
     }
+    await assertIntegrationConnectionCapacity(tx, args.state.tenantId, args.state.provider, previousId);
     const secret = await tx.secretVaultEntry.create({
       data: {
         scope: SecretScope.CUSTOMER,
@@ -543,6 +580,9 @@ export async function completeShopifyOAuth(args: { state: string; code: string; 
   }
   if (typeof token.scope !== "string" || !token.scope.split(",").map((scope) => scope.trim()).includes("read_orders")) {
     throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Shopify did not grant read access to orders.");
+  }
+  if (metadata.purpose === "DISCOUNTS" && !token.scope.split(",").map(scope => scope.trim()).includes("write_discounts")) {
+    throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Shopify did not grant permission to create discounts. The existing connection was preserved.");
   }
   return saveOAuthIntegration({
     state,

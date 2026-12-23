@@ -125,7 +125,7 @@ export async function provisionDirectWorkspace(input: SignupInput) {
               email: user.email,
               role: user.role,
               method: google ? "google" : "password",
-              requestedPlan: requestedPlan?.name ?? selectedPlanName ?? null,
+              requestedPlan: normalizeRequestedPlanName(selectedPlanName) ?? requestedPlan?.id ?? selectedPlanName ?? null,
               selectedPlan: { id: freePlan.id, name: freePlan.name, displayName: freePlan.displayName },
               subscriptionId: subscription.id,
             }),

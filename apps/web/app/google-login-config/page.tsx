@@ -157,7 +157,7 @@ export default function GoogleLoginConfigPage() {
             Allowed email domains <span className="font-normal text-slate-400">(optional, comma-separated)</span>
             <input value={allowedDomains} onChange={(e) => setAllowedDomains(e.target.value)} placeholder="acme.com, partner.io" className={inputCls} />
             <span className="mt-1 block text-xs text-slate-500">
-              Leave empty to allow verified Google accounts from any email domain. The user must confirm the connection from their NexaFlow account.
+              Leave empty to allow verified Google accounts from any email domain. The user must confirm the connection from their Nexadly account.
             </span>
           </label>
         </div>

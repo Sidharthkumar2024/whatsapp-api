@@ -2517,3 +2517,467 @@ Format:
   DM rules still only match; sending them is separate work.
 - **Migration**: `20261127120000_comment_to_dm` (new columns with defaults,
   new table). Existing rules keep working as Instagram rules.
+
+## ADR-096 — Explicit native-channel AI replies
+
+- **Date**: 2026-12-02
+- **Status**: Accepted for local implementation and verification. Production
+  activation and live-provider acceptance are separate. Independent backend
+  review and eleven isolated PostgreSQL acceptance cases passed on 2026-12-02;
+  model/provider/compliance boundaries were mocked.
+- **Context**: The owner's fresh reference comparison established a real bot
+  connection-binding requirement. WhatsOmni's AI-bot creation dialog lists
+  Instagram, Messenger and Website live chat. Nexa Flow already ingests these
+  channels into the human Inbox, but its default AI agent and visual flow
+  sender resolve only WhatsApp conversations. Reusing that sender would risk
+  replying on the wrong channel or treating a provider user ID as a phone.
+- **Decision**:
+  - Preserve the WhatsApp default-bot switch, visual graphs, sender resolution,
+    billing and consent path. This slice adds native **text-only AI replies**,
+    not social execution of WhatsApp visual flows, comment-to-flow continuation
+    or an omnichannel fallback that silently enables itself.
+  - Add an explicit tenant-scoped agent binding for a channel and receiving
+    account. Instagram uses the verified Instagram account ID; Messenger uses
+    its connected Page ID; Website uses that workspace's widget identity.
+    Enforce one bot owner per tenant/channel/account with a database unique
+    key. Bindings default to disabled. The service validates live ownership,
+    connection state and channel/feature availability; request tenant IDs are
+    never authoritative. Binding mutations retain the existing AI manage
+    permission and are audited. Replacing one bot's bindings never steals
+    another bot's connection.
+  - API contract under `/api/v1/ai-agents`:
+    `GET /channel-options` returns safe labels, account IDs, availability and
+    the current bound bot; `GET /:id/channel-bindings` returns that bot's saved
+    bindings; `PUT /:id/channel-bindings` replaces that bot's explicit binding
+    set after validating all entries. Disabled/disconnected saved bindings can
+    be removed. Never return provider tokens or secrets.
+  - Persist a native reply job as part of the inbound transaction, using a
+    tenant/inbound-message uniqueness key. Social messages must originate from
+    the existing signed webhook and exact receiving account. Website retries
+    use a stable client message ID so a transient response failure cannot
+    spend AI or reply twice. Existing clients without the optional ID retain
+    their human-chat ingestion behavior. Only eligible fresh text is queued.
+    Do not invoke a model inside the webhook or public request.
+  - Use the existing queue/worker boundary plus a bounded durable-outbox sweep
+    so Redis unavailability does not lose a persisted job. Atomically claim
+    work before model use. A job that may have run the model or issued a send
+    is never blindly retried after a crash. Record skipped, failed and unknown
+    outcomes distinctly; a provider timeout does not count as confirmed sent.
+    Stale RUNNING/SENDING claims are reconciled after one hour to UNKNOWN,
+    with a failed pending Inbox message and human handoff. The outbox is never
+    reset to PENDING. A failed Redis startup retries registration after thirty
+    seconds; persisted pending work remains in PostgreSQL.
+  - Before both model use and send, recheck the active tenant and parent,
+    enabled product/channel, exact connected account, current binding and
+    active agent, conversation/contact ownership, pause/handoff state and AI
+    chat/spend limits. A human reply, pause, account replacement or later
+    inbound while the model runs invalidates that pending response. Native
+    transport uses the receiving account and provider user ID, never the
+    WhatsApp sender or synthetic phone key.
+  - Social auto-replies use the standard messaging session conservatively;
+    persist/use the signed provider event time so delayed webhook ingestion
+    cannot reopen an expired window. Do not use human-agent exceptions,
+    promotional tags or comment-private-reply privileges for this AI path.
+    Website replies remain visible through its current stored thread and
+    stream/poll transport. AI failure/limits/human escalation hand the thread
+    to the existing team Inbox. Only supported native actions may execute;
+    WhatsApp template and phone-specific tools are excluded.
+  - All schema changes are additive with indexes and generated migrations in
+    both migration tracks. Existing rows have no enabled native binding.
+    Local acceptance uses isolated sample data and mocked model/provider
+    boundaries; real connection, permission and delivery checks remain open.
+- **Rollback**: Disable/remove native bindings, stop the new worker and deploy
+  the previous application revision. Preserve job/binding history and additive
+  tables during rollback; no existing conversation, contact, graph or ledger
+  data is rewritten or dropped. Production migration application needs its
+  normal release review and verified backup.
+- **Consequences**: Customers can intentionally assign AI to supported native
+  connections while human Inbox and the existing WhatsApp product keep their
+  established behavior. Visual social graphs and comment-started flows need a
+  separate runtime plan. Source filtering is a correction to existing contact
+  attribution, not automatic group membership or inferred WhatsApp consent.
+
+## ADR-097 — Native visual graph execution and verified comment continuation
+
+- **Date/status:** 2026-12-02; accepted for local implementation after the
+  owner's full-backend request and the runtime/continuation design review.
+- **Reuse:** preserve WhatsApp graph execution, billing, consent, versioning
+  and default-agent behavior. Extend `FlowRun`, its engine and node registry
+  with explicit native context/handlers rather than copying the graph engine.
+  Native graphs use the same pinned publication, variables, branches, waits,
+  loop limits and run history, with an explicit channel capability manifest.
+- **Bindings/API:** under authenticated `/api/v1/flows`, expose safe
+  `/channel-options`, `/channel-capabilities`, and `/:id/channel-bindings`
+  GET/PUT. Bindings contain channel, receiving account, enabled (default false)
+  and numeric priority (default 100). Multiple native flows may bind an account;
+  match by priority then stable flow ID. Validate the active published graph and
+  exact account at activation, publication/rollback and runtime. Existing flows
+  without native bindings remain WhatsApp flows. Unsupported channel nodes or
+  settings produce errors containing node ID and channel, never a successful
+  no-op or an implicit WhatsApp send.
+- **Routing:** one transactional inbound outbox/claim selects, in order, an
+  existing native wait, a verified comment continuation, an explicitly bound
+  matching native flow, or the existing explicit native AI fallback. A consumed
+  event cannot produce both graph and fallback output. Native flow starts and
+  resumes are queued and serialized per conversation. No heavy work runs in a
+  webhook. Contact/tenant/account identity, credential fingerprint, channel and
+  product access, agent/flow/binding lifecycle, pause and human takeover are
+  checked before side effects. Social eligibility uses signed event time and
+  the conservative standard 24-hour window; delay/timeout jobs cannot reopen it.
+- **Execution receipts:** native steps checkpoint execution separately from
+  the existing trail. A durable per-run/node/visit effect claim precedes model,
+  remote send, webhook or non-idempotent mutation. Completed results may be
+  replayed into state without repeating the side effect. An interrupted or
+  unconfirmed effect is UNKNOWN and halts the run for human review. Native
+  run/turn ownership and CAS transitions prevent inbound/delay executors from
+  running a node concurrently. WhatsApp runs keep their established path.
+- **Capabilities:** support native text, image, supported reply buttons,
+  typed questions, wait/delay/timeout, pure branches/variables, compatible CRM
+  actions and explicit human transfer. AI-agent nodes reuse the agent/knowledge
+  runner with native tool restrictions and AI caps. WhatsApp template, form,
+  payment, catalog, phone/opt-in and location-specific nodes are rejected for
+  native binding. Additional formats require their own verified adapters.
+  Website interactive content is stored and exposed by its existing poll/stream
+  API; only confirmed outbound content is visible to visitors.
+- **Comments:** a private reply sends at most once within the provider's
+  comment window. Its confirmed provider recipient/message IDs arm a bounded
+  continuation record; sending the private reply does not open a normal DM
+  session. Only a subsequent signed DM from that account/recipient may claim
+  the target once. Never infer a Messenger PSID from a public comment author,
+  synthesize an inbound message, or silently choose among conflicting targets.
+  Active native waits retain precedence. Recheck target/rule/account at consume.
+  Provider-unsupported moderation (including Instagram like writes) is rejected;
+  supported actions retain distinct confirmed/failed/unknown outcomes.
+- **Acceptance/rollback:** additive generated migrations in both tracks;
+  real local database race, replay, session, version, capability and takeover
+  checks plus mocked provider transports. Disable native flow bindings/comment
+  continuations and stop their queued execution to roll back; retain additive
+  history/tables and the preceding native AI implementation. No production
+  migration or real provider delivery is claimed by local acceptance.
+
+## ADR-098 — Signed Meta account lifecycle event ledger
+
+**Accepted, 2 December 2026.** The owner is onboarding Nexadly as a Tech
+Provider with customers paying Meta directly. Embedded Signup requires
+`account_update`; the existing signed WhatsApp webhook ignored it.
+
+- Validate account updates with the configured app secret even in development;
+  the legacy unsigned message-fixture bypass does not apply. Persist the small
+  DB-only event transaction before ACK; return a retryable failure on DB errors.
+- For partner events, `value.waba_info.waba_id` identifies the customer WABA;
+  `entry.id` may identify the partner portfolio. Match one unambiguous saved
+  primary/secondary account owner. Check supplied owner and app IDs against saved
+  verified/legacy owner identity and configured app. Unknown or mismatched
+  identities cannot provision or alter a workspace.
+- Add an indexed tenant-scoped account-event ledger, with a unique hash of
+  allowlisted facts, WABA, event and signed provider time. Serialize account
+  ingestion to make duplicate claims and ordering atomic. This is a system
+  audit record, not a user mutation; do not invent a human AuditLog actor.
+- Retain only documented IDs, enum-like lifecycle facts and timestamps. Never
+  persist the raw callback, access tokens, arbitrary reasons or unknown fields.
+  Adverse current events may update existing account health/warning mirrors;
+  positive/unknown events are facts only and require an explicit health recheck.
+  Out-of-order events cannot overwrite a newer lifecycle warning.
+- Keep primary credentials, server-verified direct billing ownership, wallet
+  rules and operator ACTIVE/DISABLED flags unchanged. No credit-line sharing,
+  automatic wallet/BSP fallback, reconnection, provisioning or Meta calls.
+- Generate additive migrations in both migration tracks. Rollback disables the
+  account-update branch while retaining the ledger and existing connections.
+  Local signed fixture/race tests do not certify Meta app approval or live
+  delivery. Reference: Meta's current account_update webhook and Embedded Signup
+  implementation documentation.
+
+## ADR-102 — Supported channel and connector plan policy
+
+- **Status:** design review, 3 December 2026.
+- **Decision:** add optional `Plan.entitlements` as a strict versioned document
+  containing supported channel access/connection caps and actual connector
+  allowlist/connection cap. Null or omitted settings preserve the current plan.
+  Zero caps reject new active connections; reconnecting an existing identity is
+  allowed. The existing WhatsApp number cap and the policy cap intersect.
+- **Enforcement:** current plan, product, parent/tenant and global gates remain
+  an intersection. Capacity checks and connection writes share a tenant lock;
+  credential refresh cannot be used to switch to a new identity above the cap.
+  Workers recheck enabled/allowlisted services. History and disconnect remain.
+- **Concurrency:** separate owner-only policy save compares the observed plan
+  policy revision and audits old/new policy. It does not submit or change prices.
+- **Scope:** only implemented channel and connector types. Do not expose
+  monthly quotas until the owning dispatch/creation paths enforce durable usage.
+  Existing connections and billing records are not migrated or deleted.
+  Website chat has one implicit account per workspace, with no separate saved
+  setup identity. Its policy controls access only; a connection cap is rejected
+  rather than counting visitors, bots or unrelated WhatsApp-link widgets.
+  Connector policy counts and gates the actual catalog only. Dedicated payment
+  and incoming webhook setup retain their existing module controls; those
+  provider enums are not advertised as common catalog connectors.
+
+## ADR-100 — Explicit native visual-flow channel controls
+
+- **Status:** implementation in progress, 3 December 2026.
+- **Decision:** expose the existing native bindings/capabilities APIs beside the
+  visual editor. A distinct WhatsApp checkbox preserves the legacy default.
+  Native connections require a published active graph and retain account-local
+  priority. No select action performs a write; explicit Save submits the whole
+  configuration. Preserve unavailable saved rows for explicit removal.
+- **Concurrency:** return a deterministic configuration revision and compare it
+  under the existing flow row lock before replacing bindings. New browser
+  clients always submit it; older API clients retain their existing contract.
+  Browser account changes invalidate the editor's channel controls.
+- **Scope:** no replacement graph engine, new transports, wallet or pricing
+  changes. Server capability validation remains authoritative. Separate runtime
+  integration tests establish local behavior; live Meta delivery needs a real
+  connected account and is not inferred from browser fixtures.
+
+## ADR-099 — Typed Email designs and durable SMS schedules
+
+**Accepted for scoped local implementation, 3 December 2026.** The owner
+requested the confirmed WhatsOmni feature/control gaps, retaining Nexa Flow
+branding and working WhatsApp behavior. The messaging slice follows the task
+plan; root coordinates its additive shared schema and migration checkpoint.
+
+- Extend reusable Email content with an optional versioned design of bounded
+  heading, text, image, CTA/button and divider blocks. The server validates the
+  same typed document used by the editor, escapes all user text, accepts only
+  safe HTTPS links/images and generates fixed HTML plus a plain-text fallback.
+  Never accept arbitrary caller HTML. Existing plain-text templates and clients
+  remain supported. Editing plain body content without a design clears a visual
+  design instead of silently sending obsolete visual content.
+- Preview is an explicit sandboxed view of that renderer. Image upload reuses
+  existing storage and media validation under the existing marketing-management
+  permission. Save, reopen, reuse and campaign sending use the same document;
+  changing format requires explicit operator action and retains the plain
+  fallback. Existing accepted-transport and opted-out contact rules remain.
+- Reuse the SMS send log as the per-recipient schedule/outbox, with additive
+  scheduled/claim/actor/contact/idempotency metadata. Only explicitly scheduled
+  rows enter the due scanner, so old send logs are never dispatched. Snapshot
+  the existing audience at schedule time and recheck contact ownership, recipient
+  identity, opt-out, workspace/partner status, actor permission and enabled
+  gateway before the atomic due claim and immediately before the HTTP write.
+- Cancellation wins only before the durable send claim. A recorded accepted
+  gateway response is distinct from delivered-to-phone; explicit gateway
+  rejection is FAILED. An unconfirmed response or interrupted claimed send is
+  UNKNOWN, shown for operator review and never automatically retried. Redis
+  failure retains the database schedule, and startup can recover its scanner.
+- SMS templates are tenant-scoped content only. They do not send on save or
+  create a new audience/consent system. Existing provider presets retain their
+  configurable generic-gateway contract; native provider integrations and
+  delivery receipts are not inferred from the preset name.
+- Validate scoped CRUD/RBAC, safe rendering, durable race/cancel/rejection
+  behavior, schema migration preservation and full UI button outcomes on local
+  fixture data. Real provider acceptance, sender approvals, receipt processing
+  and deployment remain separate acceptance. Rollback stops the schedule worker
+  and returns to the previous application while retaining additive data/history.
+
+## ADR-103 — Durable Email campaign snapshot and recipient claims
+
+**Accepted for local implementation, 3 December2026.** The owner requires the
+full marketing backend, beyond reusable content and a transient send loop.
+Reuse existing segments, sender transports, typed designs and email-only
+unsubscribe; do not add a new audience system or alter WhatsApp billing/consent.
+
+- Persist an immutable EmailMarketingCampaign with explicit draft/send/schedule
+  intent and tenant+client-request identity. Snapshot up to500 eligible contacts,
+  deduplicate normalized email addresses, and create EmailMarketingDelivery rows
+  under one transaction. Foreign audiences, changed idempotency payloads and
+  invalid designs are rejected. Existing plain content remains supported.
+- A due worker locks the campaign before claiming one pending delivery. This
+  serializes cancellation/start with claims. Cancel removes only pending work;
+  an already claimed write may finish and remains visible. Persist each accepted,
+  failed, skipped, cancelled or unknown recipient and derive campaign status.
+- Recheck the original operator's TEAM_MANAGE and CAMPAIGN_SEND, workspace and
+  parent status, campaign entitlement, exact contact/email and address-level
+  email-only opt-out immediately before provider write. Retain the shared
+  optedOut exclusion without setting WhatsApp opt-out during email unsubscribe.
+- SMTP/Resend acceptance is distinct from inbox delivery. Stable provider keys
+  accompany each claim. Definite recipient rejection can be FAILED; lost or
+  interrupted acknowledgement is UNKNOWN and never automatically repeated.
+  Marketing mail cannot fall back to another transport after an uncertain write.
+  A post-send database failure retains a diagnostic claim, never a false FAILED.
+- The legacy broadcast API enqueues the same durable campaign and reports queued
+  counts with zero sent at submission. New UI provides draft/send/schedule,
+  history/details, refresh, explicit draft start and cancellation. Repeated
+  clicks reuse a request identity; no content is sent on template save or preview.
+- Root owns additive schema/migration and queue registration. Verify real local
+  database/HTTP races, unknown outcomes, consent and UI controls with provider
+  doubles. Stop the worker and retain campaign/delivery history for rollback.
+  Production sender approval, delivery receipts and deployment remain separate.
+
+## ADR-101 — Support thread identity and existing-data Admin filters
+
+**Accepted, 3 December 2026.** The approved reference-control pass found that
+Partner support could display an old ticket response after selecting another
+ticket, while a reply still targeted the new selection. Guard request/session
+identity, retain drafts by ticket, and serialize mutations. A changed browser
+account invalidates the surface; no old draft may cross that boundary.
+
+Add Partner search/priority/clear filters over its existing authorized ticket
+set, Platform Staff search/status/role filters over its existing roster, and a
+SuperAdmin workspace selector over the existing tenant-scoped ticket filter.
+Workspace options expose only ticket-owning workspace IDs/names under the same
+platform ticket read guard. No global customer/user administration permission is
+inferred from this endpoint. These changes add no assignee field, quota schema,
+entitlement, price, credential or billing route. Preserve reply/internal-note
+scope and verify stale requests, draft switching, failures and role boundaries.
+
+## ADR-105 — Scoped Inbox discovery before pagination
+
+**Accepted for local implementation, 4 December 2026.** MeAPI's authenticated
+Inbox exposes additional activity controls; retain Nexa Flow components and
+the existing conversation-read boundary. Add bounded server search and
+composable call/missed-call, referral and active-visual-flow predicates before
+offset/cursor pagination. Existing callers without these parameters retain
+their behavior. A phone-masked operator cannot probe hidden numbers through a
+new search predicate. Hidden campaign messages do not enter message search.
+
+Call history requires the current calling capability and freshly revalidated
+actor/number scope, and never returns signalling or call control secrets. From
+ads uses saved signed referral fields. Bot active is explicitly our persisted
+unpaused RUNNING/WAITING visual-flow state; the reference button's exact backend
+meaning was not observed. Do not fabricate an AI activity inference. As FlowRun
+has no Conversation relation, first find at most 5,001 eligible conversation
+IDs under all current base restrictions; above 5,000 return FILTER_TOO_BROAD
+with narrowing guidance. Never silently truncate, scan another tenant or add
+a foreign key that changes existing conversation-delete behavior.
+
+Debounced search, request cancellation and endpoint/session-bound snapshots
+prevent late queries or another account from replacing the visible list. Keep
+the existing quick-reply workflow, selected draft and normal Inbox filters.
+No schema, provider operation, budget, wallet or direct Meta billing changes.
+
+## ADR-104 — Recover temporary identity-check failures without losing sign-in
+
+**Accepted for local implementation, 4 December 2026.** The actual screen sweep
+found that `/auth/me` 429 was treated as a confirmed sign-out. Its helper
+swallowed every failure; the route gate then cleared credentials. Platform
+renewal had the same clear-on-any-error behavior. Keep API authentication and
+rate limits authoritative and unchanged; do not add an auth/permission cache.
+
+- Confirmed401/403 keep the existing rejected-session contract. Network, 429,
+  server or malformed-success failures remain distinct typed temporary errors.
+  Strict auth gates receive renewal failures instead of proceeding on an
+  unverified bearer; ordinary access consumers keep their non-throwing contract.
+  Renewal promises stay shared and bound to the original browser session.
+- Protected pages expose no user or permissions until a fresh identity check
+  succeeds. A root-layout client recovery surface works before any portal shell
+  can render. Retry is explicit, with numeric/HTTP-date Retry-After support,
+  a 24-hour maximum display wait and a 15-second identity/renewal request bound.
+  No timer automatically repeats a request. Existing saved drafts are untouched.
+- A gate's own confirmed clear/redirect is terminal, so cookie bootstrapping
+  cannot restart during navigation. Account replacement invalidates old results;
+  logout removes old recovery actions/timers. Google/passkey completion keeps
+  newly installed tokens on temporary verification failure and still rejects
+  confirmed denials or changed originating sessions.
+- The shared recovery provider also remounts page-owned state when one known
+  non-null session identity is replaced by another. This closes the interval
+  where a page can render the former account's lists, selected IDs or dialogs
+  after the new identity check but before its data loads. Ordinary token rotation,
+  initial anonymous cookie bootstrap and a confirmed clear do not remount.
+  Realistic distinct-account fixtures hold both identity and list responses,
+  reject old-ID requests under the replacement bearer and preserve same-user
+  unsent forms across rotation.
+- Verification covers typed/malformed failures, strict/default renewal sharing,
+  confirmed rejection, capped waits, deferred old-account responses, saved-draft
+  recovery and platform denial with sign-in navigation held pending. Rollback
+  restores the prior frontend; there is no schema, API, rate or billing change.
+
+## ADR-106 — Customer-owned WhatsApp Ads preparation and scoped first-touch reporting
+
+**Accepted for local implementation, 4 December 2026.** Fresh authenticated
+MeAPI inspection confirms that its preparation workflow hands ad creation,
+review and payment to the customer's own Meta account. Implement that behavior
+with Nexa Flow components; do not call the existing paid Marketing API draft
+creator or alter AdPlan, wallet, billing, provider routing or general chatbots.
+
+- Add a separate tenant-owned WhatsAppAdSetup with exact Meta phone identity,
+  bounded display labels/prefill, optional reviewed published-flow reference,
+  creator and revision. A stable client request key plus canonical hash prevents
+  duplicate creates or payload substitution. Updates compare the revision.
+- Validate current operator/tenant/parent/feature and visible owned number at
+  each read/write. A saved missing number/flow remains a disclosed unavailable
+  choice, never silently reassigned. No connection token is returned or stored
+  here. Selecting a flow is reviewed metadata and does not retarget triggers.
+- Saving, preview and clipboard actions make no provider write. A phone test
+  is a prefilled external link, not an automatic send. New chatbot starts in
+  the existing inactive draft editor and still requires publication.
+- Results use signed saved WhatsApp first-referral fields, current number and
+  assignment/chat/export permissions, bounded date ranges and honest ad/day
+  groups. Do not fabricate placement, paid spend or a conversion from a click.
+  The older CTWA report may reuse the same scoped service without changing its
+  response contract. CSV exports follow the same filters and formula defenses.
+- Durable lead follow-up, repeated referrals and explicit conversion signals
+  require their own policy/outbox design and acceptance. The setup table is
+  not a shortcut for storing or dispatching those automations in arbitrary JSON.
+- Root owns the additive generated migration, canonical fresh/upgrade rehearsal
+  and route registration. Rollback restores the preceding app while retaining
+  the additive setup records; no destructive migration is needed. Live Meta
+  acceptance and production deployment remain separate.
+
+## 4 December 2026 — Customer-owned AI copywriting and ad analysis
+
+AI Studio remains a reusable text-draft workspace. The customer explicitly selects
+`COPYWRITING` or `ADS_OPTIMIZER` on a customer TEXT provider in the existing Hub.
+Legacy null module selections preserve AI Agent/Voice Preview behavior and do not
+automatically opt a key into these new operations. No schema migration is needed.
+
+`POST /ai/copy` and Meta's optimizer use only the current tenant's CUSTOMER Hub
+context and active owned vault keys. They do not call the platform Anthropic
+helper, assert a Nexa wallet balance or debit it. Other callers of the legacy AI
+helper keep their existing behavior. BYOK usage tokens are recorded; absent
+provider prices are not presented as free usage. The provider's bill controls.
+
+Permission/feature-gated, private no-store capability endpoints expose only
+configuration availability and a setup explanation. They do not decrypt keys,
+perform a live provider test or claim model/billing readiness. Generate rechecks
+the selected module and active own key; a disconnected connection or removed
+module fails closed. Support/impersonation and non-customer actors cannot spend
+customer keys through these routes. The new operations use the existing pinned
+public HTTPS request transport with redirect rejection, a 1 MiB response cap and
+bounded schema-validated JSON. Invalid output is not applied. Public failures do
+not echo provider payloads or credentials.
+
+Manual Meta/Google account reporting, Ads planner fields and WhatsApp Ads
+setup/results remain independent of AI. Meta Ads concerns the connected ad
+account; WhatsApp Ads saves the opening message and reads stored conversation
+attribution. Publication, ad budgets and provider payment remain separate. Ad
+image editing retains its own tested customer OpenAI-key requirements.
+
+Local acceptance for this slice is tracked in
+`docs/CUSTOMER_AI_SETUP_2026-12-04.md`. It does not establish live provider delivery.
+
+
+## YouTube live-chat chatbot and marketing workspaces — 5 December 2026
+
+The user explicitly requested SMS marketing, email marketing, Instagram DM
+chatbots, a fresh cleanup and all three YouTube capabilities (publishing/Shorts,
+comments and live-stream chat). Instagram reuses existing versioned native flows
+and fallback AI bindings. Comment-to-DM remains its own continuation workflow.
+Dedicated navigation makes those receiving-channel differences visible; it does
+not grant channel or product access. Broken links into Business-Admin-only
+editors are removed for Team Leads without changing server authorization.
+
+YouTube live rooms use separate additive YouTubeLiveChatSettings and
+YouTubeLiveChatReceipt tables instead of masquerading as DMs or video comment
+threads. Tenant-composite setting relations and unique per-account message
+receipts bind every decision to the verified channel, broadcast and live room.
+Approved keyword text, explicit consent/enable, a separate default-off install
+flag, provider-paced polling and durable claims precede public sends. Uncertain
+insert results are never automatically resent. Existing encrypted SocialAccount
+OAuth and youtube.force-ssl grants are reused with explicit same-channel
+re-authorization; upload permission alone cannot activate room replies.
+
+The migration creates two tables and indexes without rewriting legacy rows or
+financial/auth records. Historical and production tracks use identical generated
+SQL. Fresh/upgrade rehearsals precede the isolated preview upgrade; production
+application remains a separate release. Rollback disables room settings and the
+flag/stops its worker, retaining receipt history and additive tables.
+
+SMS/Email sender/template/schedule/history boundaries keep existing APIs and
+permission checks. Fresh views remain mounted to preserve drafts. No customer
+data, functioning provider integration, prices or saved credentials are removed
+as part of the UI cleanup. Live-provider actions are excluded from local QA.
+
+## Chair Manage conditional template submission —13 December2026
+
+The existing shared Chair Manage connector requires exact approved body-only template evidence and conditional, event-idempotent submission. Add a tenant/event-unique ApiTemplateSendAttempt ledger independent of key and Inbox-message deletion: HTTP logs cascade with API keys, and ordinary Message rows are created after acceptance, so neither can safely prevent resubmission after a lost response. Persist SENDING before external I/O and retain ACCEPTED/UNCERTAIN/CANCELLED outcomes; never automatically retry a claimed event. Raw keys and rendered variables are excluded from the ledger. Existing provider abstraction, direct-Meta billing, compliance, throttle and signed webhook pipeline remain authoritative. External Meta content is verified at the final boundary, with local authority rechecked afterward; this is point-in-time verification, not an atomic lock inside Meta.
+
+Use the existing serializable starter importer for distinct Salon and Restaurant/Café catalogs. Installation creates drafts and inactive/unpublished chatbots; it does not approve/publish Meta assets or write Chair Manage bookings/orders. Human WhatsApp Calling, device dialing and optional AI voice calling remain distinct. See docs/CHAIRMANAGE_CONNECTOR.md for the exact client-compatible contract, migration/rollback rules and remaining cross-product acceptance limits.

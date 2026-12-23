@@ -40,6 +40,17 @@ export interface FlowExecutionContext {
   vars: Record<string, unknown>;
   /** The most recent inbound message text (if triggered by message). */
   triggerText?: string;
+  native?: {
+    channel: "INSTAGRAM" | "FACEBOOK" | "WEBCHAT" | "TELEGRAM";
+    accountId: string;
+    accountFingerprint: string;
+    sourceMessageId: string;
+    inboundAt: Date;
+    bindingId: string;
+    bindingUpdatedAt: Date;
+    executionToken: string;
+    receiptId?: string;
+  };
 }
 
 export interface NodeRunResult {

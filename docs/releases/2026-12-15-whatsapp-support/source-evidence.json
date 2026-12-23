@@ -1,0 +1,122 @@
+{
+  "scope": "Official support contact and twelve bounded runtime fixes; source publication is separate from deployment and provider readiness.",
+  "officialSupportPhone": "+919355990081",
+  "runtimeSourceManifestSha256": "a4c7bc7f3d93c8228b40df8e924c3d308a8c180cd7d6811dd5ad60f54b37f0e8",
+  "runtimeFiles": [
+    {
+      "path": "apps/api/src/services/numberManagement.service.ts",
+      "beforeSha256": "7600735083df85c9857a831210b78e48979473914820224bcff29c9b2b59735d",
+      "afterSha256": "a0c5abddcff7a2dd54e7e9c846654b17150b7fe3b546a0507b6372e58e1e4bc3",
+      "bytes": 23483,
+      "beforeBytes": 19474,
+      "newFile": false
+    },
+    {
+      "path": "apps/web/app/billing/page.tsx",
+      "beforeSha256": "14cb45e1d5859fcf4f2d9b7182a68386e82fc0bc4d9bbfd1235cc26e1a8c1b65",
+      "afterSha256": "17f806f69df3baa35c7c099eb918d47a975ccf6c4f1b7e132b43ee7794d82c41",
+      "bytes": 46259,
+      "beforeBytes": 42759,
+      "newFile": false
+    },
+    {
+      "path": "apps/web/app/contact-us/page.tsx",
+      "beforeSha256": "00f5bd51dd5a2620bee4d56fa624699204f14b63884c0be291c156c794fa2729",
+      "afterSha256": "2803ea08f47c0befb63b7494194d586428df4d4e95e2a80aa5cbadfe43b05d7b",
+      "bytes": 1606,
+      "beforeBytes": 1532,
+      "newFile": false
+    },
+    {
+      "path": "apps/web/app/contacts/page.tsx",
+      "beforeSha256": "fb61fa74ed35e55a9eff8964598c7dd509431ad0d4287870a155f48c03551157",
+      "afterSha256": "81d1da355d69dd890d1b8361912197f3d8c79fa28f2685e2d3ab4cb455107e58",
+      "bytes": 65591,
+      "beforeBytes": 64075,
+      "newFile": false
+    },
+    {
+      "path": "apps/web/app/inbox/page.tsx",
+      "beforeSha256": "b3172605b3c2a1ea1767cd16abe7d63d934f72be4bd374246d40ef7739865b86",
+      "afterSha256": "60d8a40cdb0161df1acf0dbb077798f68d486912ef363961b96355e29527dd49",
+      "bytes": 7692,
+      "beforeBytes": 7712,
+      "newFile": false
+    },
+    {
+      "path": "apps/web/app/whatsapp-numbers/[id]/page.tsx",
+      "beforeSha256": "2e5a1efed96313e0bdb1094de1b1f067b949fd87446599ac7957260f8d8f8bfc",
+      "afterSha256": "18094c31eba8075e5f2c449fbde2b57a2a322e54f8ef8cacf5f26facec21778a",
+      "bytes": 89411,
+      "beforeBytes": 87098,
+      "newFile": false
+    },
+    {
+      "path": "apps/web/app/whatsapp-numbers/page.tsx",
+      "beforeSha256": "132015be88c422d1018ec58e65c3315e57412b4a8e21e6db21d71ca59dd0576d",
+      "afterSha256": "e7b308cc731766225945d2f7da552a749054a1050cb388f97c8f150d557d685c",
+      "bytes": 32440,
+      "beforeBytes": 31583,
+      "newFile": false
+    },
+    {
+      "path": "apps/web/src/components/marketing/v3/SiteChrome.tsx",
+      "beforeSha256": "fda65f339bed8b86f798c492bc6c3a8c5c66f231b9dcbb4b23361cf9035884d5",
+      "afterSha256": "eb8bbdec0ef4aa8c00d0ddcd246c8dc5b00b941adb397733e15d6a76f0ffca39",
+      "bytes": 4440,
+      "beforeBytes": 4047,
+      "newFile": false
+    },
+    {
+      "path": "apps/web/src/components/marketing/v3/landing.module.css",
+      "beforeSha256": "e2e423d72b070e66f8454d37ff4d4bed0be4abe39b1d922b78cdcedbcb380b14",
+      "afterSha256": "550ff9acb6c8cfd204e968c2884c283396a9707928bc63fcf3759ef19826d0b4",
+      "bytes": 17535,
+      "beforeBytes": 17487,
+      "newFile": false
+    },
+    {
+      "path": "apps/web/src/components/numbers/labels.ts",
+      "beforeSha256": "1e78083db6901ec94812146af9be19ccdf5679786ae78e696a71f66f49b4ce2a",
+      "afterSha256": "70ece02d872ba1cebf17934a72087eb589046a81e055a3f26b943d326b79715b",
+      "bytes": 3098,
+      "beforeBytes": 808,
+      "newFile": false
+    },
+    {
+      "path": "apps/web/src/lib/brand.ts",
+      "beforeSha256": "54f4de46b3903f89a9b0d3cff1ed2b621c8938bf0bea6958f763b1b81c7c157e",
+      "afterSha256": "849d20457b31befa20887893f68a1dc50b09fa31a32404c77d531e231b2a3d4b",
+      "bytes": 410,
+      "beforeBytes": 218,
+      "newFile": false
+    },
+    {
+      "path": "apps/web/src/lib/inboxDefaultNumber.ts",
+      "beforeSha256": "83464da2f3fe579daa9bbb749acd05977c382005ee6cc6756a195abf6a98daf3",
+      "afterSha256": "d65df50ea7f12bd8e8d8441a8fc480f3b63a69a00beff3aa007b29ee928ea187",
+      "bytes": 2581,
+      "beforeBytes": 134,
+      "newFile": false
+    }
+  ],
+  "tests": {
+    "apps/web/e2e/whatsapp-number-readiness.spec.ts": "960685eea75061255b6ed998cdf68bb08cf90b9ffec40617029d8dd298723e01",
+    "apps/web/e2e/whatsapp-number-inbox.spec.ts": "6c03d2635204880de4b0c3943a04fee4352797f32a055256ed856bbff30690df",
+    "apps/api/src/services/numberManagement.photo.test.ts": "5e06c40d50631b6f05fb3ed5a14c867ac9c652a714583cee28cf0309c4e67cad"
+  },
+  "checks": {
+    "exactApiTypecheckAndWebBuild": true,
+    "mountedNumberCases": 11,
+    "publicContactViewportWidths": [
+      390,
+      1280
+    ],
+    "providerRequestsInFixtures": 0
+  },
+  "vpsDeploymentPerformed": false,
+  "facebookPhoneFieldUpdatedInThisPreparation": false,
+  "businessVerificationSubmitted": false,
+  "automaticRegistrationOrPinCreation": false,
+  "metaPermissionExpansion": false
+}

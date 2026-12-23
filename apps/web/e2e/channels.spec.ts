@@ -69,7 +69,7 @@ test("channels show branded saved settings, real setup actions and visible comme
   await expect(card(page, "Instagram DMs").getByText("@studio", { exact: true })).toBeVisible();
   await expect(card(page, "Website live chat").getByText("Installation not checked", { exact: true })).toBeVisible();
   await expect(card(page, "WhatsApp").getByText(/Meta sign-in is configured/)).toBeVisible();
-  await expect(card(page, "Instagram DMs").getByText(/automatic Meta sign-in is not available/)).toBeVisible();
+  await expect(card(page, "Instagram DMs").getByText(/publishing sign-in below does not enable DMs/)).toBeVisible();
   for (const provider of ["whatsapp", "instagram", "messenger"]) await expect(page.locator(`[data-provider-icon="${provider}"] svg path`)).toHaveAttribute("d", /M/);
   for (const [label, href] of [["Manage WhatsApp", "/whatsapp-settings"], ["Manage Instagram", "/instagram"], ["Manage Facebook Pages", "/social"], ["Set up website chat", "/webchat"], ["Open Shopify hub", "/integrations/shopify"], ["Open store integrations", "/integrations"], ["Open orders & catalogs", "/commerce"]]) await expect(page.getByRole("link", { name: label, exact: true })).toHaveAttribute("href", href);
   await expect(card(page, "Ecommerce & store integrations").getByRole("heading", { name: "WooCommerce", exact: true })).toBeVisible();
@@ -184,7 +184,7 @@ test("mobile channel actions remain readable on hover and keyboard focus in both
     await expect(page.locator(".nx-console")).toHaveAttribute("data-portal-appearance", appearance.toLowerCase());
     await readable(page.getByRole("heading", { name: "Connected channels", exact: true }));
     await readable(card(page, "Instagram DMs").getByText("Settings saved", { exact: true }));
-    await readable(card(page, "Instagram DMs").getByText(/automatic Meta sign-in is not available/));
+    await readable(card(page, "Instagram DMs").getByText(/publishing sign-in below does not enable DMs/));
     await button.hover();
     await readable(button);
     await button.focus();

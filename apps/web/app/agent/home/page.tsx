@@ -9,11 +9,13 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { AgentShell } from "../../../src/components/AgentShell";
-import { api } from "../../../src/lib/api";
+import { ApiClientError } from "../../../src/lib/api";
+import { useScopedPlatformApi } from "../../../src/hooks/useScopedPlatformApi";
+import { platformActorUiKey } from "../../../src/lib/platformNavigation";
 
 interface Convo {
   id: string;
-  channel?: "WHATSAPP" | "INSTAGRAM" | "FACEBOOK" | "WEBCHAT";
+  channel?: "WHATSAPP" | "INSTAGRAM" | "FACEBOOK" | "WEBCHAT" | "TELEGRAM";
   isActive: boolean;
   lastMessageAt: string | null;
   lastInboundAt: string | null;
@@ -39,19 +41,38 @@ const CHANNEL_LABEL: Record<string, string> = {
   FACEBOOK: "Facebook",
   WEBCHAT: "Web chat",
   WHATSAPP: "WhatsApp",
+  TELEGRAM: "Telegram",
 };
+const QUEUE_LIMIT = 100;
 
 export default function AgentHomePage() {
-  const { user, loading, signOut } = useAuth({ required: true, roles: ["AGENT"] });
+  const auth = useAuth({ required: true, roles: ["AGENT"] });
+  if (auth.loading || !auth.user) return null;
+  return <AgentHomeWorkspace key={platformActorUiKey(auth.user, auth.access?.permissions)} user={auth.user} signOut={auth.signOut} />;
+}
+
+function AgentHomeWorkspace({ user, signOut }: { user: NonNullable<ReturnType<typeof useAuth>["user"]>; signOut: () => void }) {
+  const { api, isCurrent, invalidated } = useScopedPlatformApi();
   const [convos, setConvos] = useState<Convo[] | null>(null);
+  const [readState, setReadState] = useState<"loading" | "loaded" | "error">("loading");
+  const [error, setError] = useState<string | null>(null);
+  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
-    if (!user) return;
-    api
-      .get<Convo[]>("/api/v1/conversations?assignedToMe=true&limit=100")
-      .then((d) => setConvos(Array.isArray(d) ? d : []))
-      .catch(() => setConvos([]));
-  }, [user]);
+    const controller = new AbortController();
+    setReadState("loading"); setError(null);
+    void api.get<Convo[]>(`/api/v1/conversations?assignedToMe=true&limit=${QUEUE_LIMIT}`, { signal: controller.signal })
+      .then(data => {
+        if (controller.signal.aborted || !isCurrent()) return;
+        if (!Array.isArray(data)) throw new Error("Invalid queue response");
+        setConvos(data); setReadState("loaded");
+      })
+      .catch(error => {
+        if (controller.signal.aborted || !isCurrent()) return;
+        setError(error instanceof ApiClientError ? error.message : "Unable to load your queue."); setReadState("error");
+      });
+    return () => controller.abort();
+  }, [api, isCurrent, revision]);
 
   const stats = useMemo(() => {
     const list = convos ?? [];
@@ -75,7 +96,7 @@ export default function AgentHomePage() {
       .slice(0, 12);
   }, [convos]);
 
-  if (loading || !user) return null;
+  if (invalidated) return <p role="status" className="p-6">The browser account changed. Reopen My Queue to continue.</p>;
 
   return (
     <AgentShell user={user} signOut={signOut}>
@@ -87,35 +108,41 @@ export default function AgentHomePage() {
           Hi {user.name.split(" ")[0]} — here&apos;s what needs you.
           </p>
         </div>
-        <Link
+        <div className="flex flex-wrap gap-2"><button type="button" disabled={readState === "loading"} onClick={() => setRevision(value => value + 1)} className="nx-workspace-button min-h-11">{readState === "loading" ? "Refreshing…" : "Refresh queue"}</button><Link
           href="/agent/inbox"
           className="inline-flex w-fit items-center rounded-xl bg-[#17171f] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#292934]"
         >
           Open live inbox →
-        </Link>
+        </Link></div>
       </div>
 
-      <div className="mb-6 grid grid-cols-3 gap-3">
-        <Stat label="Open" value={stats.open} tone="slate" />
-        <Stat label="Awaiting reply" value={stats.awaiting} tone="amber" />
-        <Stat label="SLA breached" value={stats.breached} tone="red" />
+      <p className="mb-2 text-sm font-semibold text-[var(--nx-text)]">Recent queue counts</p>
+      <p className="mb-4 text-xs text-[var(--nx-muted)]">Counts cover only the chats loaded on this page, newest first. The priority list shows up to 12 open chats.</p>
+      {readState === "loaded" && convos && convos.length >= QUEUE_LIMIT && <p role="note" className="mb-4 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-sm text-[var(--nx-text)]">Showing the {QUEUE_LIMIT} most recent assigned chats. More chats may be available in Inbox.</p>}
+      <div aria-label="Recent queue counts" role="region" aria-busy={readState === "loading"} className="mb-6 grid grid-cols-3 gap-3">
+        <Stat label="Open" value={readState === "loaded" ? stats.open : null} tone="slate" />
+        <Stat label="Awaiting reply" value={readState === "loaded" ? stats.awaiting : null} tone="amber" />
+        <Stat label="SLA breached" value={readState === "loaded" ? stats.breached : null} tone="red" />
       </div>
+      {error && <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-[var(--nx-danger-border)] bg-[var(--nx-danger-surface)] p-4 text-sm text-[var(--nx-danger-text)]"><p>{error}</p><button type="button" onClick={() => setRevision(value => value + 1)} className="nx-workspace-button min-h-11">Retry queue</button></div>}
 
       <div className="overflow-hidden rounded-[18px] border border-[#e4e4eb] bg-white shadow-[0_1px_2px_rgba(18,18,26,.03)]">
         <div className="flex items-center justify-between border-b border-[#ececf1] px-5 py-4">
           <div>
             <p className="nx-mono text-[8px] font-semibold text-[#8b8b97]">Response priority</p>
-            <h2 className="mt-1 text-sm font-bold text-[#17171f]">Most urgent conversations</h2>
+            <h2 className="mt-1 text-sm font-bold text-[#17171f]">Priority in loaded conversations</h2>
           </div>
           <Link href="/agent/inbox" className="text-xs font-semibold text-[#5147c3] hover:underline">
             Open inbox →
           </Link>
         </div>
-        {convos === null ? (
-          <p className="px-4 py-8 text-center text-sm text-slate-400">Loading…</p>
+        {readState === "loading" ? (
+          <p role="status" className="px-4 py-8 text-center text-sm text-[var(--nx-muted)]">Loading your queue…</p>
+        ) : readState === "error" ? (
+          <p className="px-4 py-8 text-center text-sm text-[var(--nx-muted)]">Queue details are unavailable. Retry to check your workload.</p>
         ) : urgent.length === 0 ? (
           <p className="px-4 py-8 text-center text-sm text-slate-400">
-            You&apos;re all caught up. 🎉
+            No open chats in the loaded queue.
           </p>
         ) : (
           <ul className="divide-y divide-[#eeeeF3]">
@@ -126,12 +153,12 @@ export default function AgentHomePage() {
               return (
                 <li key={c.id}>
                   <Link
-                    href="/agent/inbox"
-                    className="flex items-center gap-3 px-5 py-3.5 transition hover:bg-[#f8f8fb]"
+                    href={`/agent/inbox?${new URLSearchParams({ conversation: c.id, channel: c.channel ?? "WHATSAPP" })}`}
+                    className="flex items-center gap-3 px-5 py-3.5 text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] focus-visible:bg-[var(--nx-surface-raised)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ag-green-strong)]"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="truncate text-sm font-semibold text-[#17171f]">
+                        <span className="truncate text-sm font-semibold text-[var(--nx-text)]">
                           {c.contact.name}
                         </span>
                         {c.channel && c.channel !== "WHATSAPP" && (
@@ -141,7 +168,7 @@ export default function AgentHomePage() {
                         )}
                       </div>
                       {last && (
-                        <p className="truncate text-xs text-slate-500">{last.content}</p>
+                        <p className="truncate text-xs text-[var(--nx-muted)]">{last.content}</p>
                       )}
                     </div>
                     {c.slaBreachedAt ? (
@@ -170,7 +197,7 @@ function Stat({
   tone,
 }: {
   label: string;
-  value: number;
+  value: number | null;
   tone: "slate" | "amber" | "red";
 }) {
   const cls =
@@ -181,7 +208,7 @@ function Stat({
         : "text-slate-900";
   return (
     <div className="rounded-[18px] border border-[#e4e4eb] bg-white p-4 shadow-[0_1px_2px_rgba(18,18,26,.03)]">
-      <div className={`nx-display text-3xl ${cls}`}>{value}</div>
+      <div className={`nx-display text-3xl ${cls}`}>{value ?? "—"}</div>
       <div className="nx-mono mt-1 text-[8px] font-semibold text-[#8b8b97]">{label}</div>
     </div>
   );

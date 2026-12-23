@@ -3,7 +3,7 @@
 // Landing header (v3): clear over the black hero, white once the page scrolls.
 // On phones the links fold into a menu.
 
-import Image from "next/image";
+import { PublicBrandLockup } from "../PublicBrandLockup";
 import Link from "next/link";
 import { ArrowRight, ChevronDown, Menu, X } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
@@ -16,13 +16,13 @@ const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 
 function NavigationGroups({ item, close, mobile = false }: { item: PublicNavigationItem; close: () => void; mobile?: boolean }) {
   return <>
-    <div className={`grid gap-5 ${mobile ? "" : "md:grid-cols-3"}`}>
+    <div className={`grid gap-5 ${mobile || item.groups?.length === 1 ? "" : "md:grid-cols-3"}`}>
       {item.groups?.map(group => <section key={group.label} aria-label={group.label}>
         <h3 className="px-3 text-[11px] font-bold uppercase tracking-[0.12em] text-[#66716b]">{group.label}</h3>
-        <ul className="mt-2 space-y-0.5">{group.links.map(link => <li key={link.href}>
+        <ul className={!mobile && item.groups?.length===1 ? "mt-3 grid grid-cols-2 gap-3 [&_a]:h-full [&_a]:bg-[#f2f8f5]" : "mt-2 space-y-0.5"}>{group.links.map(link => <li key={link.href}>
           <a href={link.href} onClick={close} className={`block rounded-xl p-3 transition-colors hover:bg-[#f4f6f4] motion-reduce:transition-none ${focus}`}>
             <span className="block text-sm font-bold text-[#17171f]">{link.label}</span>
-            {link.description && <span className="mt-1 line-clamp-2 block text-xs leading-5 text-[#5c6260]">{link.description}</span>}
+            {link.description && <span className="mt-1 line-clamp-2 text-xs leading-5 text-[#5c6260]">{link.description}</span>}
           </a>
         </li>)}</ul>
       </section>)}
@@ -34,8 +34,9 @@ function NavigationGroups({ item, close, mobile = false }: { item: PublicNavigat
   </>;
 }
 
-export function LandingHeader({ productName, links, signInHref, startHref }: {
+export function LandingHeader({ productName, links, signInHref, startHref, light = false }: {
   productName: string;
+  light?: boolean;
   links: readonly PublicNavigationItem[];
   signInHref: string;
   startHref: string;
@@ -99,7 +100,7 @@ export function LandingHeader({ productName, links, signInHref, startHref }: {
     const items = detail.querySelectorAll<HTMLAnchorElement>("a");
     (event.key === "ArrowUp" ? items[items.length - 1] : items[0])?.focus();
   }
-  const solid = scrolled || open || desktopOpen;
+  const solid = light || scrolled || open || desktopOpen;
   const link = solid ? "text-[#55555f] hover:text-[#0a0a0b]" : "text-white/80 hover:text-white";
   const accountButton = `inline-flex min-h-11 items-center justify-center rounded-lg border px-3 py-2 text-sm font-semibold transition-colors motion-reduce:transition-none ${focus} ${solid ? "border-[#d4d9d5] bg-white text-[#222827] hover:bg-[#f3f5f3]" : "border-white/30 bg-white/[0.08] text-white hover:bg-white/15"}`;
 
@@ -107,9 +108,8 @@ export function LandingHeader({ productName, links, signInHref, startHref }: {
     <header ref={header} data-solid={solid} className={`${styles.header} fixed inset-x-0 top-0 z-40 border-b border-transparent`}>
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6 lg:px-8">
         <div className="flex min-w-0 items-center gap-7">
-          <Link href="/" className="flex shrink-0 items-center gap-2 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#4ade80]">
-            <Image src="/brand/nexadly-mark.png" width={30} height={30} alt="" priority className="h-7 w-7 sm:h-[30px] sm:w-[30px]" />
-            <span className={`whitespace-nowrap text-sm font-extrabold tracking-tight sm:text-base ${solid ? "text-[#0a0a0b]" : "text-white"}`}>{productName}</span>
+          <Link href="/" aria-label={`${productName} home`} className="flex shrink-0 items-center gap-2 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#4ade80]">
+            <PublicBrandLockup dark={!solid} />
           </Link>
           <nav data-public-desktop aria-label="Main" onKeyDownCapture={enterPanel} className="hidden xl:block">
             <ul className="flex items-center gap-3">

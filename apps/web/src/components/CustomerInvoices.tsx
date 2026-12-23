@@ -37,7 +37,7 @@ function formatInvoiceAmount(invoice: Invoice) {
 function purchaseLabel(invoice: Invoice) {
   if (invoice.subscriptionId || invoice.planCheckoutId) return "Subscription";
   if (invoice.paymentOrderId || invoice.rechargeRequestId || invoice.autoRechargeTransactionId) return "Wallet recharge";
-  return "Nexa Flow purchase";
+  return "Nexadly purchase";
 }
 
 export function CustomerInvoices({ refreshRevision = 0 }: { refreshRevision?: number }) {
@@ -99,7 +99,7 @@ export function CustomerInvoices({ refreshRevision = 0 }: { refreshRevision?: nu
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="customer-invoices-heading" className="text-base font-semibold text-[var(--nx-text)]">Purchase invoices</h2>
-          <p className="mt-1 text-sm text-[var(--nx-muted)]">Download invoices for payments recorded by Nexa Flow. For Meta messaging charges, visit WhatsApp Manager.</p>
+          <p className="mt-1 text-sm text-[var(--nx-muted)]">Download invoices for payments recorded by Nexadly. For Meta messaging charges, visit WhatsApp Manager.</p>
         </div>
         <button type="button" onClick={() => setRetry((value) => value + 1)} disabled={loading} className="nx-workspace-button min-h-10">
           {listError ? "Retry invoices" : "Refresh invoices"}

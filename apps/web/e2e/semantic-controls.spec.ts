@@ -109,9 +109,12 @@ for (const theme of ["light", "dark"] as const) {
     await trigger.focus(); await page.keyboard.press("ArrowDown"); await expect(trigger).toBeFocused(); await trigger.pressSequentially("Incoming comment");
     await expect(trigger).toHaveValue("COMMENT");
     await page.keyboard.press("Escape");
-    await hoverAndFocus(page.getByRole("button", { name: "Add rule", exact: true }), theme, true);
+    await hoverAndFocus(page.getByRole("button", { name: "Create rule", exact: true }), theme, true);
     await preview.click(); const busy = page.getByRole("button", { name: "Testing…", exact: true }); await expect(busy).toBeDisabled(); await busy.hover();
     expect((await styles(busy)).cursor).toBe("default"); control.finishPreview(); await expect(preview).toBeEnabled();
+    await page.getByRole("button", { name: "Create rule", exact: true }).click();
+    await hoverAndFocus(page.getByRole("button", { name: "Save rule", exact: true }), theme, true);
+    await page.getByRole("button", { name: "Back to rules", exact: true }).click();
     await page.getByRole("button", { name: "Open profile menu" }).click();
     const menu = page.getByRole("dialog", { name: "Profile menu" }); await red(menu.getByRole("button", { name: "Log out", exact: true }));
     const box = await menu.boundingBox(); expect(box!.x).toBeGreaterThanOrEqual(0); expect(box!.x + box!.width).toBeLessThanOrEqual(390);

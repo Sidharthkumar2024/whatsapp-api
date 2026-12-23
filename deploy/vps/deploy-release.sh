@@ -98,6 +98,20 @@ compose=(docker compose --project-name "$project" --env-file "$env_file" -f "$sc
 "${compose[@]}" config --quiet
 effective_environment=$("${compose[@]}" config --environment)
 env_value() { awk -v key="$1" 'index($0, key "=") == 1 { print substr($0, length(key) + 2); exit }' <<< "$effective_environment"; }
+for policy_flag in YOUTUBE_COMMENT_REPLIES_ENABLED YOUTUBE_LIVE_CHAT_ENABLED CAMPAIGN_RECURRENCE_ENABLED META_NATIVE_GIF_ENABLED; do
+  policy_value=$(env_value "$policy_flag")
+  case "${policy_value:-false}" in true|false) ;; *) fail "$policy_flag must be exactly true or false." ;; esac
+done
+for provider in YOUTUBE LINKEDIN; do
+  client_id=$(env_value "${provider}_OAUTH_CLIENT_ID")
+  client_secret=$(env_value "${provider}_OAUTH_CLIENT_SECRET")
+  [[ -z "$client_id" && -z "$client_secret" || -n "$client_id" && -n "$client_secret" ]] ||
+    fail "$provider OAuth requires both client settings; configure the pair without exposing its values."
+done
+if [[ $(env_value YOUTUBE_COMMENT_REPLIES_ENABLED) = true || $(env_value YOUTUBE_LIVE_CHAT_ENABLED) = true ]]; then
+  [[ -n $(env_value YOUTUBE_OAUTH_CLIENT_ID) && -n $(env_value YOUTUBE_OAUTH_CLIENT_SECRET) ]] ||
+    fail 'Enabled YouTube replies require the server OAuth client pair. Channel consent and live acceptance remain separate.'
+fi
 web_host=$(env_value DOMAIN_WEB)
 api_host=$(env_value DOMAIN_API)
 site_profile=$(env_value CADDY_SPLIT_SITES)

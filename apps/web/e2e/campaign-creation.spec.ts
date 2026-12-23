@@ -84,8 +84,8 @@ test("campaign chooser is searchable, scrollable and closes cleanly without losi
   const dialog = page.getByRole("dialog", { name: "Choose a message template" });
   const search = dialog.getByRole("searchbox", { name: "Search templates" });
   const results = dialog.getByLabel("Approved template results");
-  await expect(dialog).toHaveCSS("background-color", "rgb(27, 41, 35)");
-  await expect(search).toHaveCSS("color", "rgb(232, 241, 236)");
+  await expect(dialog).toHaveCSS("background-color", "rgb(20, 20, 22)");
+  await expect(search).toHaveCSS("color", "rgb(244, 244, 245)");
   await expect(search).toBeFocused();
   await expect(dialog.getByRole("button", { name: /pending_template/ })).toHaveCount(0);
   expect(await results.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);

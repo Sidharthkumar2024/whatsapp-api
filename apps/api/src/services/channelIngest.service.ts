@@ -9,6 +9,8 @@ import {
 } from "@nexaflow/db";
 import { emitToConversation } from "../lib/realtime";
 import { pickNextAgent } from "./routing.service";
+import { createHash } from "node:crypto";
+import { createNativeAiReplyOutbox } from "./nativeAiReplyOutbox.service";
 
 // =====================================================================
 // Omnichannel inbound ingestion (T-042). The single seam every
@@ -44,6 +46,8 @@ export interface IngestInput {
   /** Signed provider message id and receiving account, required for social DMs. */
   providerMessageId?: string;
   receivingAccountId?: string;
+  receivingAccountEpoch?: number;
+  telegramConsent?: "STOP" | "START";
   /** Visitor-supplied display name, if any. */
   displayName?: string | null;
   /** Message text. */
@@ -51,6 +55,12 @@ export interface IngestInput {
   /** Optional media URL + kind. */
   mediaUrl?: string | null;
   mediaType?: string | null;
+  /** Eligible text only. Social callers supply signed event time; widget retries a stable ID. */
+  nativeReplyEligible?: boolean;
+  inboundAt?: Date;
+  clientMessageId?: string;
+  inboundReplyId?: string;
+  replyToProviderMessageId?: string;
 }
 
 export interface IngestResult {
@@ -69,17 +79,23 @@ export interface IngestResult {
  */
 export async function ingestInboundChannelMessage(input: IngestInput): Promise<IngestResult> {
   if (input.channel === ConversationChannel.WHATSAPP) throw new Error("Use the WhatsApp webhook path for WHATSAPP channel.");
-  const social = input.channel === ConversationChannel.INSTAGRAM || input.channel === ConversationChannel.FACEBOOK;
+  const social = input.channel === ConversationChannel.INSTAGRAM || input.channel === ConversationChannel.FACEBOOK || input.channel === ConversationChannel.TELEGRAM;
+  if (input.channel === "TELEGRAM" && !Number.isInteger(input.receivingAccountEpoch)) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "A current Telegram webhook epoch is required.");
   if (social && (!input.receivingAccountId || !input.providerMessageId)) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "A signed provider message identity is required.");
-  const providerId = social ? channelProviderMessageId(input.tenantId, input.channel as "INSTAGRAM" | "FACEBOOK", input.receivingAccountId!, input.providerMessageId!) : null;
+  const providerId = social ? channelProviderMessageId(input.tenantId, input.channel as "INSTAGRAM" | "FACEBOOK" | "TELEGRAM", input.receivingAccountId!, input.providerMessageId!)
+    : input.channel === ConversationChannel.WEBCHAT && input.clientMessageId
+      ? `webchat:${createHash("sha256").update(JSON.stringify([input.tenantId, input.externalId, input.clientMessageId])).digest("hex")}` : null;
   const key = channelContactKey(input.channel, input.externalId, social ? input.receivingAccountId : undefined);
+  const telegramConsent = input.channel === "TELEGRAM" ? input.telegramConsent : undefined;
   const name = input.displayName?.trim() || key;
   const now = new Date();
   const persist = () => prisma.$transaction(async tx => {
     // Serialize first-contact and active-thread creation across deliveries/processes.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`channel-inbox:${input.tenantId}:${key}`}, 0))`;
     if (social) {
-      const accounts = input.channel === ConversationChannel.INSTAGRAM
+      const accounts = input.channel === ConversationChannel.TELEGRAM
+        ? await tx.telegramBotConnection.findMany({ where: { id: input.receivingAccountId, status: "ACTIVE", webhookEpoch: input.receivingAccountEpoch }, select: { tenantId: true }, take: 2 })
+        : input.channel === ConversationChannel.INSTAGRAM
         ? await tx.instagramAccount.findMany({ where: { igUserId: input.receivingAccountId, connected: true }, select: { tenantId: true }, take: 2 })
         : await tx.socialAccount.findMany({ where: { externalId: input.receivingAccountId, platform: "FACEBOOK", status: "CONNECTED" }, select: { tenantId: true }, take: 2 });
       const active = await tx.tenant.findFirst({ where: { id: input.tenantId, status: "ACTIVE", OR: [{ parentTenantId: null }, { parentTenant: { status: "ACTIVE" } }] }, select: { id: true } });
@@ -94,8 +110,8 @@ export async function ingestInboundChannelMessage(input: IngestInput): Promise<I
     }
     const contact = await tx.contact.upsert({
       where: { tenantId_phoneNumber: { tenantId: input.tenantId, phoneNumber: key } },
-      update: { lastInteractionAt: now },
-      create: { tenantId: input.tenantId, phoneNumber: key, name, tags: [], channel: input.channel, source: input.channel, lastInteractionAt: now },
+      update: { lastInteractionAt: now, ...(telegramConsent ? { optedOut: telegramConsent === "STOP" } : {}) },
+      create: { tenantId: input.tenantId, phoneNumber: key, name, tags: [], channel: input.channel, source: input.channel, lastInteractionAt: now, ...(telegramConsent ? { optedOut: telegramConsent === "STOP" } : {}) },
     });
     const existing = await tx.conversation.findFirst({
       where: { tenantId: input.tenantId, contactId: contact.id, channel: input.channel, isActive: true },
@@ -109,6 +125,20 @@ export async function ingestInboundChannelMessage(input: IngestInput): Promise<I
       conversationId: conversation.id, direction: MessageDirection.INBOUND, status: MessageStatus.DELIVERED, content: input.text,
       mediaUrl: input.mediaUrl ?? null, mediaType: input.mediaType ?? null, ...(providerId ? { metaMessageId: providerId } : {}),
     }, select: { id: true } });
+    if (telegramConsent) {
+      await tx.telegramChatDestination.updateMany({ where: { tenantId: input.tenantId, connectionId: input.receivingAccountId, chatId: input.externalId, type: "PRIVATE" }, data: { status: telegramConsent === "STOP" ? "REVOKED" : "AUTHORIZED", authorizedAt: telegramConsent === "START" ? now : null, revision: { increment: 1 } } });
+      if (telegramConsent === "STOP") {
+        await tx.conversation.updateMany({ where: { id: conversation.id, tenantId: input.tenantId, channel: "TELEGRAM" }, data: { chatbotPaused: true, chatbotPausedUntil: null } });
+        await tx.telegramOutbound.updateMany({ where: { tenantId: input.tenantId, connectionId: input.receivingAccountId, conversationId: conversation.id, status: { in: ["DRAFT", "SCHEDULED"] } }, data: { status: "CANCELLED", failureReason: "The Telegram recipient opted out.", revision: { increment: 1 } } });
+      }
+      // /start restores recipient authorization, not an operator's chatbot pause.
+    }
+    if (input.nativeReplyEligible && telegramConsent !== "STOP") await createNativeAiReplyOutbox(tx, {
+      tenantId: input.tenantId, channel: input.channel, accountId: social ? input.receivingAccountId! : input.tenantId,
+      messageId: message.id, inboundAt: input.inboundAt, eligible: !input.mediaUrl && !input.mediaType && Boolean(providerId),
+      conversationId: conversation.id, contactId: contact.id, recipientId: input.externalId, inboundReplyId: input.inboundReplyId, replyToProviderMessageId: input.replyToProviderMessageId,
+      providerMessageId: input.providerMessageId,
+    });
     return { conversationId: conversation.id, contactId: contact.id, messageId: message.id };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 });
   let result: IngestResult;

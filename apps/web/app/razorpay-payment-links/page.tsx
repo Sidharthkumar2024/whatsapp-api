@@ -93,7 +93,7 @@ export default function RazorpayPaymentLinksPage() {
       <header className="mb-5">
         <h1 className="text-2xl font-semibold text-slate-950">Razorpay payment links</h1>
         <p className="max-w-2xl text-sm text-slate-500">
-          When a customer pays, or a link is cancelled or expires, Razorpay tells NexaFlow. The order updates by itself and your
+          When a customer pays, or a link is cancelled or expires, Razorpay tells Nexadly. The order updates by itself and your
           &quot;Payment confirmed&quot; or &quot;Payment failed&quot; flows start. In a failed flow, the reason (expired or cancelled) is available for branching.
         </p>
       </header>

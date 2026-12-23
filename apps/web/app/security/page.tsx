@@ -357,7 +357,7 @@ export default function SecurityPage() {
       <div className="mb-6">
         <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Security</h1>
         <p className="mt-1 max-w-2xl text-sm text-[var(--nx-muted)]">
-          Manage how you sign in and review activity on your Nexa Flow account.
+          Manage how you sign in and review activity on your Nexadly account.
         </p>
       </div>
 

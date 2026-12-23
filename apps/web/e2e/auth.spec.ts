@@ -230,13 +230,16 @@ test.describe("happy-path login (requires test creds)", () => {
 });
 
 test("Create account is visible on mobile and carries the selected plan through verification", async ({ page, baseURL }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 320, height: 740 });
   const { signups } = await mockAuth(page, baseURL!, "BUSINESS_ADMIN");
   await page.goto("/login?billing=1&plan=GROWTH");
   const create = page.getByRole("link", { name: "Create account", exact: true });
   await expect(create).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await expect(create).toHaveAttribute("href", "/signup?billing=1&plan=GROWTH");
   await create.click();
+  await expect(page.getByRole("heading", { name: "Create an account", exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await expect(page.getByText("Start on Free")).toBeVisible();
   await expect(page.getByText(/Selected plan: GROWTH/)).toBeVisible();
   await expect(page.getByRole("link", { name: "Compare plans" })).toHaveAttribute("href", "/pricing");

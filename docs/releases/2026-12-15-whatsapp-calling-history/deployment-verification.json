@@ -1,0 +1,248 @@
+{
+  "status": "deployed_and_verified",
+  "sourceCommit": "fe974df2cff266c783ff8efd494c84c001cc1d06",
+  "sourceBranch": "codex/meapi-calling-beta-20261213",
+  "runtimeSourceFiles": [
+    {
+      "path": "apps/web/app/whatsapp-settings/page.tsx",
+      "before": "7553177bc3ed222e8a276411d3d01e57c4f0dd2764430f2182f1dcca4b2c0552",
+      "after": "642345b89723a1353a7b72a69aef5115355acfbd3076c9c360bb358d8f0ca0e9",
+      "bytes": 44210
+    },
+    {
+      "path": "apps/web/src/components/WabaNumbersPanel.tsx",
+      "before": "d4aa37009606d5e5098abc7e97348ba8735cb83bd089f22488326f4f4bf62683",
+      "after": "bd8b73dd57b0753e81803807cc3451ec79d37b0968917721ff748040b7663644",
+      "bytes": 24121
+    },
+    {
+      "path": "apps/web/src/components/numbers/whatsappSetup.module.css",
+      "before": null,
+      "after": "97e58b79044c41e1a37d5d7f4e55d694e7c456cbbe4e9db27edf095e918219a8",
+      "bytes": 7614
+    },
+    {
+      "path": "apps/api/src/routes/whatsapp-calls.routes.ts",
+      "before": "534cbc6e20a0deaea0db898c710141e4bbe23f6f8a6beef95e658b2cd30ed8cb",
+      "after": "f9f3b0a6adf32e121a9d95894c8a6fc302955ed3c07e0caa98951d964ef96319",
+      "bytes": 6166
+    },
+    {
+      "path": "apps/api/src/services/whatsappCalling.service.ts",
+      "before": "31e6902dd55cf89925da6606e4a217a945cd782180b561762463e08373013fee",
+      "after": "8fe4745f3a7fcd96bd9184f56b175491e3a392b1f1ec55e125230f55c2ee04cd",
+      "bytes": 32986
+    },
+    {
+      "path": "packages/shared/src/index.ts",
+      "before": "f29c88ad14d2460e7ca9bdd5898de126c6f854559d1075cd80b96185366d3d3c",
+      "after": "0cd9f3a89fae005a5c91a52c57b2336e0868eb56b43c8864a156036f568c31b2",
+      "bytes": 25544
+    },
+    {
+      "path": "packages/shared/src/whatsappCallingHistory.ts",
+      "before": null,
+      "after": "4c137d0e9bc9570f4decd110c838b4fd05d0c26c490de7e2a702d2f8f2e76be3",
+      "bytes": 4332
+    },
+    {
+      "path": "apps/web/app/whatsapp-calls/page.tsx",
+      "before": null,
+      "after": "f9ad18d6570dfff0e5e8b9f8cb8c534482aa29d253eb43f023b75c11c952f11a",
+      "bytes": 13535
+    },
+    {
+      "path": "apps/web/src/components/AppShell.tsx",
+      "before": "b387a55269cef1c7279f10f538116a2a44693b6de43c62a3a49a137bde9f1456",
+      "after": "012cc75de55daa879831ccbb4aa70c803b31415a4df0be56d7e83041f373fce6",
+      "bytes": 81209
+    },
+    {
+      "path": "apps/web/src/components/WhatsAppCalling.tsx",
+      "before": "5a51ddba6982450269535ba2f7f9054099a50e1e5e9f778223b726921cb73364",
+      "after": "b82588e6a48ec1e3d08a9416d312c3c07c4ee4cfcbc3af16b3cd2b97d05f825b",
+      "bytes": 28105
+    }
+  ],
+  "deployment": {
+    "status": "live_release_verified",
+    "installerPath": "/root/nexaflow-migration/deploy-meapi-whatsapp-calling-history-20261215-v3.py",
+    "installerSha256": "51de617f0020f8165bb8776ab1f5e171c2bb8cfac9827c6f10457c1ce041416f",
+    "installerBytes": 984777,
+    "payloadSha256": "bf91da57df9664639ec7e75a3a04e1d7fd09404e433c6032ce2c0ef47d959c50",
+    "receiptPath": "/root/nexaflow-migration/meapi-whatsapp-calling-history-20261215-retry1/result.json",
+    "receiptBytes": 7299,
+    "receiptSha256": "9b611a434dc8ab5a91a163e4480b9e17e9f41e126c92c5c9076f344197bcc094",
+    "finalVerificationPath": "/root/nexaflow-migration/meapi-whatsapp-calling-history-20261215-retry1/final-verification.json",
+    "finalVerificationBytes": 994,
+    "finalVerificationSha256": "d10b29d00ee7d23ee3cf1e4a3fe54d82c208e22b0f6ce138ef4d6c726a16d7ac",
+    "selectedSourceRuntimeFiles": 10,
+    "fullSourceAndMetadataChecks": true,
+    "servicesHealthy": true,
+    "ownApiSetupCallingHttp200": true,
+    "workerCaddyApksEnvironmentPreserved": true,
+    "publishedCatalogPreserved": true,
+    "providerActivated": false,
+    "realCallingAudioVerified": false,
+    "apiImage": "sha256:6ccbb3e7340213915f4a4f9fd4b4304d52a3d18037d470af99047f5c7c76a8a7",
+    "webImage": "sha256:4e4acfba7c7311f0d6b9b47d47643ba718b7514345ff6bbacb6d9941cf314c77",
+    "sourceManifestAfterSha256": "6df0c0c0f34f4e4f0496e8ed552e48246bd30eb98b44244f3e53c87b913adc5d",
+    "sourceCommit": "fe974df2cff266c783ff8efd494c84c001cc1d06",
+    "liveAuthenticatedSetupNewCardsVerified": true,
+    "liveAuthenticatedCallingPageVerified": true,
+    "liveCallingAvailability": "unavailable_for_this_account",
+    "livePrimaryWhatsApp": "not_connected",
+    "outgoingCalling": "coming_soon",
+    "microphoneOrCallTriggered": false,
+    "cacheCleanup": {
+      "status": "unused_build_cache_cleared",
+      "proofPath": "/root/nexaflow-migration/meapi-whatsapp-calling-history-20261215-retry1/build-cache-cleanup.json",
+      "proofBytes": 2606,
+      "proofSha256": "f223717fd72b82bb5190f36ea07b93ed515ebc5e6d8dac889b518d49c1502315",
+      "reclaimed": "7.414GB",
+      "buildCacheAfter": "0B",
+      "runningServices": 7,
+      "allDockerImagesAndTagsPreserved": true,
+      "liveIdentitiesAndHealthPreserved": true,
+      "rollbackImagesPreserved": true,
+      "envMediaApksReviewedSourcesPreserved": true,
+      "databaseOrRedisTouched": false,
+      "proofHashAndAllPreservationFieldsRechecked": true
+    },
+    "postCacheApiHealth200": true
+  },
+  "validation": {
+    "sharedBuild": true,
+    "apiTypecheck": true,
+    "webProductionBuild": "final rerun passed after memo fix",
+    "mobileTypecheck": true,
+    "webScopedLint": true,
+    "apiUnitHttpCases": 30,
+    "sharedDateStatusCases": 6,
+    "androidCases": 12,
+    "browserCases": 24,
+    "browserViewportWidths": [
+      390,
+      1440
+    ],
+    "browserThemes": [
+      "light",
+      "dark"
+    ],
+    "providerRequests": 0,
+    "schemaChanges": 0,
+    "featureFlagChanges": 0,
+    "realCallAudioVerified": false,
+    "vpsDeployed": false,
+    "physicalAndroidDeviceVerified": false,
+    "lintStatus": "New/other changed web scope zeroerrors/zerowarnings; existingfloatingpanel8errors/1warning matchpublishedbaseline exactly",
+    "exactProductionFlagsBrowserCases": {
+      "startTime": "2026-12-15T08:24:51.232Z",
+      "duration": 8901.667000000001,
+      "expected": 24,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0
+    },
+    "exactProductionBuildFlags": {
+      "NEXT_PUBLIC_META_WHATSAPP_SIGNUP_PUBLIC_ENABLED": true,
+      "NEXT_PUBLIC_META_SOCIAL_PUBLIC_ENABLED": false,
+      "NEXT_PUBLIC_META_ADS_PUBLIC_ENABLED": false
+    }
+  },
+  "deploymentGuardCases": 67,
+  "sameLinuxCandidateImageApiWebProof": {
+    "status": "passed_on_actual_vps_candidate_images",
+    "commandSha256WithoutTrailingNewline": "98ef41d1957da17080f8f89481bd6eb9d394b8643d316ac37b14a4f6ccb360d1",
+    "baselineSourceHttpHealthVerified": true,
+    "apiCandidateImage": "sha256:f4b8db4b89e70a1f84d1cd0f464064a9ebaa0767d416410caa05daabe11d5437",
+    "apiFixedProofSha256": "3e4923a3c184d4e0ca4d6d62310baa19179320748cb9302baf2b03c8ed660611",
+    "apiFullSourceProvenanceVerified": true,
+    "apiHistoryQueryDateAndPrivacyAssertionsPassed": true,
+    "apiDatabaseNetworkAttempts": 0,
+    "sameWebCandidateCompiledProofPassed": true,
+    "webSetupHistoryAndLinkMandatoryKeys": true,
+    "dockerNetwork": "none",
+    "noApplicationMutation": true,
+    "observedConsoleMarkers": [
+      "NX_BASELINE_SOURCE_HTTP_HEALTH_OK",
+      "NX_API_IMAGE_PROBE_OK",
+      "NX_WEB_IMAGE_PROBE_OK",
+      "NX_READ_ONLY_DIAGNOSTIC_COMPLETE_NO_APP_MUTATION"
+    ]
+  },
+  "androidPreview": {
+    "status": "assembled_and_verified_preview",
+    "startedAtUTC": "2026-12-15T08:09:51.557449+00:00",
+    "sourceManifestSha256": "0b38a22be8b230c1b7dc0cf8005fef5a8271dcba698119e5cec55744f33d28c5",
+    "config": {
+      "package": "com.nexaflow.ai.preview",
+      "version": "0.2.10",
+      "versionCode": 11,
+      "push": true,
+      "nativePush": false
+    },
+    "command": [
+      "./gradlew",
+      ":app:assembleRelease",
+      "--offline",
+      "--no-daemon",
+      "--max-workers=2",
+      "-PreactNativeArchitectures=arm64-v8a,x86_64"
+    ],
+    "published": false,
+    "installed": false,
+    "nativeDeviceAcceptance": false,
+    "oldApkPreserved": true,
+    "newToolchain": false,
+    "newCache": false,
+    "prebuild": false,
+    "clean": false,
+    "exitCode": 0,
+    "finishedAtUTC": "2026-12-15T08:10:44.734117+00:00",
+    "logSha256": "44fea1c915f7890caeabe4146469abdc453839dac714a1c582cc6988b4ab5877",
+    "apk": {
+      "path": "outputs/meapi-whatsapp-calling-2026-12-15/mobile-preview/Nexa-Flow-Preview-0.2.10-Calling-History.apk",
+      "sha256": "9316585710f6589d15343489201a648a18f21566e0013cf3e7a5d25ab10a6943",
+      "bytes": 102838296
+    },
+    "verification": {
+      "package": "com.nexaflow.ai.preview",
+      "version": "0.2.10",
+      "versionCode": 11,
+      "signatureVerified": true,
+      "samePreviewCertificate": true,
+      "newHistoryBundlePresent": true,
+      "abis": [
+        "arm64-v8a",
+        "x86_64"
+      ]
+    },
+    "productionSigned": false
+  },
+  "androidSourceDeltaFromPreviousPreview": {
+    "added": [
+      "apps/mobile/app/(tabs)/whatsapp-call-history.tsx",
+      "apps/mobile/src/lib/callingHistoryScreen.test.ts"
+    ],
+    "changed": [
+      "apps/mobile/android/app/build.gradle",
+      "apps/mobile/app.json",
+      "apps/mobile/app/(tabs)/whatsapp-calling.tsx"
+    ],
+    "removed": []
+  },
+  "operationalCorrections": {
+    "preflightPermissions": "An unsupported0644assumption was refused before mutation; actualroot0600metadata then pinned and preserved.",
+    "firstInstall": "Builtimages; APIverificationhelper resolvedZodfromrootinsteadofAPIworkspace. Automaticrollback beforecutover succeeded. ResolveronlyfixpassedonsameLinuxAPIandwebimages.",
+    "finalInstall": "Freshretry1transaction withprotectedrollbackevidence passed allsource,compiled,runtime,HTTPandcatalogchecks."
+  },
+  "providerLimits": {
+    "ownWorkspacePrimaryNumber": "not_connected",
+    "callingAvailability": "unavailable_for_this_account",
+    "realCallAudioVerified": false,
+    "metaScopesExpanded": false,
+    "outgoingCalling": "coming_soon",
+    "productionPlayStoreArtifact": false
+  }
+}

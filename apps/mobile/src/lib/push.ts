@@ -153,28 +153,55 @@ function getConversationId(message: RemoteMessage | null) {
 }
 
 export async function wirePushHandlers(router: PushRouter, signal: AbortSignal): Promise<() => void> {
+  const generation = authSession.generation();
   const native = getNativeMessaging();
-  if (!native || signal.aborted) return () => undefined;
+  const current = () => !signal.aborted && authSession.generation() === generation;
+  if (!native || !current()) return () => undefined;
   const { sdk, messaging } = native;
+  const subscriptions: (() => void)[] = [];
+  const cleanup = () => {
+    for (const unsubscribe of subscriptions.splice(0)) {
+      try { unsubscribe(); } catch { /* Dispose the remaining listeners as well. */ }
+    }
+  };
 
   function handleTap(message: RemoteMessage | null) {
     const id = getConversationId(message);
-    if (!signal.aborted && id) router.push(`/conversations/${id}`);
+    if (current() && id) router.push(`/conversations/${id}`);
   }
 
-  const unsubscribeForeground = sdk.onMessage(messaging, (message) => {
-    if (signal.aborted) return;
-    useNotification.getState().show({
-      title: message.notification?.title ?? "New WhatsApp message",
-      body: message.notification?.body ?? `Open ${PARTNER_APP_BRAND?.appName ?? "NexaFlow"} to reply.`,
-      conversationId: getConversationId(message),
-    });
-  });
-  const unsubscribeOpened = sdk.onNotificationOpenedApp(messaging, handleTap);
-  void sdk.getInitialNotification(messaging).then(handleTap).catch(() => undefined);
-
-  return () => {
-    unsubscribeForeground();
-    unsubscribeOpened();
-  };
+  try {
+    subscriptions.push(sdk.onTokenRefresh(messaging, async (fcmToken) => {
+      if (!current() || !fcmToken.trim()) return;
+      try {
+        // Token rotation must not reopen a system permission dialog. Android
+        // 13+ checks its runtime permission; iOS reads its existing grant.
+        let allowed: boolean;
+        if (Platform.OS === "android") {
+          allowed = Number(Platform.Version) < 33 || await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
+        } else {
+          const status = await sdk.hasPermission(messaging);
+          allowed = status === sdk.AuthorizationStatus.AUTHORIZED || status === sdk.AuthorizationStatus.PROVISIONAL;
+        }
+        if (!allowed || !current()) return;
+        await api.post("/api/v1/devices", { fcmToken, platform: Platform.OS === "ios" ? "IOS" : "ANDROID" });
+      } catch (error) {
+        console.warn("[push] refreshed device registration failed", error instanceof ApiClientError ? error.status : undefined);
+      }
+    }));
+    subscriptions.push(sdk.onMessage(messaging, (message) => {
+      if (!current()) return;
+      useNotification.getState().show({
+        title: message.notification?.title ?? "New WhatsApp message",
+        body: message.notification?.body ?? `Open ${PARTNER_APP_BRAND?.appName ?? "NexaFlow"} to reply.`,
+        conversationId: getConversationId(message),
+      });
+    }));
+    subscriptions.push(sdk.onNotificationOpenedApp(messaging, handleTap));
+    void sdk.getInitialNotification(messaging).then(handleTap).catch(() => undefined);
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
+  return cleanup;
 }

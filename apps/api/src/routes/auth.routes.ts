@@ -185,7 +185,7 @@ function invalidPasswordResetLink(): ApiError {
 
 async function sendFreshVerificationEmail(
   user: { id: string; email: string; tenantId: string | null },
-  requestedPlan?: PlanName | null,
+  requestedPlan?: string | null,
   partnerSite?: { origin: string; brandName: string },
 ): Promise<void> {
   const { raw, hash } = authService.generateUrlSafeToken();
@@ -219,7 +219,7 @@ async function sendFreshVerificationEmail(
   }
 }
 
-async function recoverSignupPlanIntent(user: { id: string; tenantId: string | null }): Promise<PlanName | null> {
+async function recoverSignupPlanIntent(user: { id: string; tenantId: string | null }): Promise<string | null> {
   if (!user.tenantId) return null;
 
   // Pending workspaces already have a Free subscription. The signup event
@@ -236,6 +236,10 @@ async function recoverSignupPlanIntent(user: { id: string; tenantId: string | nu
     requestedPlan = JSON.parse(signup.newValues)?.requestedPlan;
   } catch {
     return null;
+  }
+  if (typeof requestedPlan === "string" && !normalizeRequestedPlanName(requestedPlan)) {
+    const exact = await prisma.plan.findUnique({ where: { id: requestedPlan }, select: { id: true, priceInPaisa: true } });
+    if (exact && exact.priceInPaisa > 0) return exact.id;
   }
   const planName = normalizeRequestedPlanName(typeof requestedPlan === "string" ? requestedPlan : undefined);
   if (!planName || planName === PlanName.STARTER) return null;
@@ -293,7 +297,8 @@ router.post(
         meta: extractRequestMeta(req),
       });
       if (signup.kind === "pending") {
-        const planIntent = normalizeRequestedPlanName(selectedPlanName)
+        const exact = selectedPlanName && !normalizeRequestedPlanName(selectedPlanName) ? await prisma.plan.findUnique({ where: { id: selectedPlanName }, select: { id: true, priceInPaisa: true } }) : null;
+        const planIntent = exact && exact.priceInPaisa > 0 ? exact.id : normalizeRequestedPlanName(selectedPlanName)
           ?? await recoverSignupPlanIntent(signup.user);
         await sendFreshVerificationEmail(signup.user, planIntent);
         res.status(200).json({
@@ -315,7 +320,7 @@ router.post(
         }
       }
 
-      await sendFreshVerificationEmail(user, normalizeRequestedPlanName(requestedPlan?.name));
+      await sendFreshVerificationEmail(user, normalizeRequestedPlanName(selectedPlanName) ?? (requestedPlan && requestedPlan.priceInPaisa > 0 ? requestedPlan.id : null));
 
       res.status(201).json({
         success: true,
@@ -513,6 +518,19 @@ router.post(
       if (user.twoFactorEnabled && !twoFactorCode && await useTrustedDevice(user.id, trustedDeviceToken)) {
         method = "trusted_device";
       } else if (user.twoFactorEnabled) {
+        // Reserve an account attempt before checking the factor, so concurrent
+        // valid-password guesses cannot race past the account budget. Missing
+        // codes remain a prompt; a successful sign-in clears this counter.
+        if (twoFactorCode) {
+          const attempt = await recordLoginFail(email);
+          if (!Number.isSafeInteger(attempt.count) || attempt.count < 1) {
+            res.setHeader("Retry-After", "10");
+            throw new ApiError(ErrorCodes.INTERNAL_SERVER_ERROR, 503, "Sign-in verification is temporarily unavailable. Please try again shortly.");
+          }
+          if (attempt.count > throttleCfg.max) {
+            throw new ApiError(ErrorCodes.TOO_MANY_REQUESTS, 429, "Too many verification attempts. Please try again later.");
+          }
+        }
         const codeValid = twoFactorCode
           ? await verifyUserToken(user.id, twoFactorCode)
           : false;

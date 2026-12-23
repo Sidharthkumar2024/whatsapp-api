@@ -66,6 +66,14 @@ export function simulateFlow(
         continue;
       }
       const branchingButtons = waitsForButtonReply(node);
+      if (node.type === "BUTTONS" && !branchingButtons) {
+        const { body, buttons } = renderReplyButtons(node, vars);
+        step.detail = [body, ...buttons.map(button => `[${button.title}]`)].join("\n");
+        transcript.push({ speaker: "bot", text: step.detail });
+        nodeId = node.next ?? null;
+        listOptions = [];
+        continue;
+      }
       const askQuestion = node.type === "ASK_QUESTION";
       if (branchingButtons || askQuestion || node.type === "WAIT_FOR_REPLY") {
         const rendered = branchingButtons ? renderReplyButtons(node, vars) : undefined;

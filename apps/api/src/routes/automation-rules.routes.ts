@@ -1,6 +1,6 @@
 // ============================================================================
 // Automation rules (Settings → Automation) — tenant-scoped CRUD. Gated by
-// TEAM_MANAGE. Rule evaluation against live events is a later slice.
+// TEAM_MANAGE. Presets reuse the existing inbound WhatsApp rule runner.
 // ============================================================================
 
 import { Router, Response, NextFunction } from "express";
@@ -20,6 +20,7 @@ import {
 } from "../services/automationRule.service";
 import { testRule } from "../services/automationRunner.service";
 import { conversationAssignmentScope } from "../services/conversationAccess";
+import { autoLabelPresetCatalog, installAutoLabelPreset } from "../services/autoLabelPresets.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope, requirePermission(Permissions.TEAM_MANAGE));
@@ -55,6 +56,18 @@ const updateSchema = z.object({
 router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     res.json({ success: true, data: await listRules(req.tenantId!) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/label-presets", (_req: RequestWithAuth, res: Response) => {
+  res.json({ success: true, data: autoLabelPresetCatalog() });
+});
+
+router.post("/label-presets/:key", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    res.json({ success: true, data: await installAutoLabelPreset(req.tenantId!, req.userId!, req.params.key) });
   } catch (err) {
     next(err);
   }

@@ -1,3 +1,4 @@
+import { PUBLIC_POLICY_LINKS } from "../../lib/publicPolicies";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -187,7 +188,7 @@ export function MarketingFooter() {
             title="Company"
             links={[
               ["Contact us", "/contact-us"],
-              ["Privacy policy", "/privacy-policy"],
+              ...PUBLIC_POLICY_LINKS,
               ["Partner program", "/partners"],
               ["Become a partner", "/partners#apply"],
             ]}
@@ -202,8 +203,8 @@ export function MarketingFooter() {
 }
 
 /** Every public page uses the home page's header, footer and look (ADR-092). */
-export function MarketingPageShell({ children }: { children: React.ReactNode }) {
-  return <SiteShell>{children}</SiteShell>;
+export function MarketingPageShell({ children, light = false }: { children: React.ReactNode; light?: boolean }) {
+  return <SiteShell light={light}>{children}</SiteShell>;
 }
 
 export function SectionHeader({
@@ -234,7 +235,7 @@ function FooterColumn({
   links,
 }: {
   title: string;
-  links: Array<[string, string]>;
+  links: ReadonlyArray<readonly [string, string]>;
 }) {
   return (
     <div>

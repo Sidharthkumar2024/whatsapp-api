@@ -102,13 +102,14 @@ export async function assertAiSpendAllowed(tenantId: string, now = new Date()): 
 }
 
 /** AI replies sent in one chat in the last 24 hours. */
-export async function aiRepliesInChat(tenantId: string, conversationId: string, now = new Date()): Promise<number> {
+export async function aiRepliesInChat(tenantId: string, conversationId: string, now = new Date(), excludeMessageId?: string): Promise<number> {
   return prisma.message.count({
     where: {
       conversationId,
       conversation: { tenantId },
       direction: MessageDirection.OUTBOUND,
       aiGenerated: true,
+      ...(excludeMessageId ? { id: { not: excludeMessageId } } : {}),
       createdAt: { gte: new Date(now.getTime() - DAY_MS) },
     },
   });
@@ -123,9 +124,11 @@ export function chatCapReached(sent: number, cap: number | null | undefined): bo
  * someone resumes it) and alert admins and team leads. Only acts once: a chat
  * whose bot is already paused is left alone.
  */
-export async function handChatToTeam(tenantId: string, conversationId: string, reason: "chat_limit" | "monthly_limit"): Promise<boolean> {
+export async function handChatToTeam(tenantId: string, conversationId: string, reason: "chat_limit" | "monthly_limit" | "agent_escalated" | "agent_failed", channel = "WHATSAPP"): Promise<boolean> {
   const paused = await prisma.conversation.updateMany({
-    where: { id: conversationId, tenantId, chatbotPaused: false },
+    where: { id: conversationId, tenantId, ...(channel === "WHATSAPP" ? { chatbotPaused: false } : {
+      OR: [{ chatbotPaused: false }, { chatbotPaused: true, chatbotPausedUntil: { lte: new Date() } }],
+    }) },
     data: { chatbotPaused: true, chatbotPausedUntil: null },
   });
   if (paused.count !== 1) return false;
@@ -133,11 +136,11 @@ export async function handChatToTeam(tenantId: string, conversationId: string, r
     tenantId,
     roles: [UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD],
     type: "AI_HANDOFF",
-    title: reason === "chat_limit" ? "AI reply limit reached in a chat" : "AI paused: monthly limit reached",
+    title: reason === "chat_limit" ? "AI reply limit reached in a chat" : reason === "monthly_limit" ? "AI paused: monthly limit reached" : "AI chat needs your team",
     body: reason === "chat_limit"
       ? "The AI bot stopped replying in this chat and handed it to your team."
-      : "The AI bot can't reply until the monthly AI limit is raised. This chat needs your team.",
-    linkUrl: `/inbox?conversation=${encodeURIComponent(conversationId)}`,
+      : reason === "monthly_limit" ? "The AI bot can't reply until the monthly AI limit is raised. This chat needs your team." : "The AI bot paused this chat and handed it to your team.",
+    linkUrl: `/inbox?conversation=${encodeURIComponent(conversationId)}${channel === "WHATSAPP" ? "" : `&channel=${encodeURIComponent(channel)}`}`,
   }).catch((error) => console.warn("[ai-limits] handoff alert failed", error));
   return true;
 }

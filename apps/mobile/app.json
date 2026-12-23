@@ -2,7 +2,7 @@
   "expo": {
     "name": "Nexa Flow",
     "slug": "nexaflow-ai",
-    "version": "0.2.5",
+    "version": "0.2.10",
     "scheme": "nexaflow",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -80,7 +80,7 @@
     },
     "android": {
       "package": "com.nexaflow.ai",
-      "versionCode": 6,
+      "versionCode": 11,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#061D17"

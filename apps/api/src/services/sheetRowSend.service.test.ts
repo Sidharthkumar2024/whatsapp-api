@@ -63,6 +63,8 @@ vi.mock("./googleWorkspaceSync.service", () => ({ readSheetValuesOAuth: vi.fn() 
 vi.mock("./templateSend.service", () => ({ sendTemplateToPhone: vi.fn() }));
 vi.mock("./features.service", () => ({ getTenantFeatures: m.features }));
 
+vi.mock("./planIntegrationAccess.service", () => ({ assertIntegrationDispatchAllowed: vi.fn(async () => undefined), assertOwnedIntegrationDispatchAllowed: vi.fn(async () => undefined) }));
+
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { acknowledgeUnconfirmedRow, disableRowSend, enableRowSend, planRows, runRowSend } from "./sheetRowSend.service";
 

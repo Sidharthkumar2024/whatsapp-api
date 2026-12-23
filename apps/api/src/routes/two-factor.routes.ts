@@ -3,6 +3,7 @@ import { Router, Response, NextFunction } from "express";
 import QRCode from "qrcode";
 import { z } from "zod";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
+import { assertOwnCredentialMutation } from "../services/impersonation.service";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import { sendSecurityAlert } from "../services/securityNotifications.service";
 import {
@@ -21,7 +22,9 @@ import {
 // secret is stored encrypted; enabling/disabling is audited.
 
 const router = Router();
-router.use(requireAuth);
+router.use(requireAuth, (req: RequestWithAuth, _res, next) => {
+  try { assertOwnCredentialMutation(req); next(); } catch (error) { next(error); }
+});
 
 const tokenSchema = z.object({
   token: z.string().trim().regex(/^\d{6}$/, "A 6-digit code is required."),

@@ -1,16 +1,23 @@
+vi.mock("./planEntitlements.service", () => ({ assertPlanIntegrationAllowed: vi.fn(async () => null) }));
+vi.mock("./planConnectionLimits.service", () => ({ assertIntegrationConnectionCapacity: vi.fn(async () => undefined) }));
 import crypto from "node:crypto";
+vi.mock("./planIntegrationAccess.service", () => ({ assertIntegrationDispatchAllowed: vi.fn(async () => undefined), assertOwnedIntegrationDispatchAllowed: vi.fn(async () => undefined) }));
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   completeGoogleConnectorOAuth,
+  completeHubspotOAuth,
+  completeZohoOAuth,
   completeShopifyOAuth,
   startIntegrationOAuth,
   verifyShopifyOAuthHmac,
 } from "./integrationOAuth.service";
 
 const states = vi.hoisted(() => ({ create: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn() }));
+const upgrade = vi.hoisted(() => ({ user: vi.fn(), integration: vi.fn(), transaction: vi.fn() }));
 vi.mock("@nexaflow/db", async (importOriginal) => ({
   ...await importOriginal<typeof import("@nexaflow/db")>(),
-  prisma: { integrationOAuthState: states },
+  prisma: { integrationOAuthState: states, user: { findFirst: upgrade.user }, integration: { findFirst: upgrade.integration }, $transaction: upgrade.transaction },
 }));
 vi.mock("./platformSettings.service", () => ({
   getApiUrl: async () => "https://api.example.com",
@@ -77,5 +84,50 @@ describe("connector OAuth browser binding", () => {
       : completeGoogleConnectorOAuth(input);
     await expect(complete).rejects.toMatchObject({ statusCode: 403 });
     expect(states.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("adds write_discounts only for an explicitly authorized existing store upgrade", async () => {
+    upgrade.user.mockResolvedValue({ role: "BUSINESS_ADMIN", customRole: null });
+    upgrade.integration.mockResolvedValue({ id: "store-owned", label: "Own store", externalAccountLabel: "owned.myshopify.com", secretId: "secret-generation-a", config: { retained: true } });
+    const result = await startIntegrationOAuth({ provider: "SHOPIFY", tenantId: "tenant", userId: "admin", purpose: "DISCOUNTS", integrationId: "store-owned", config: { shopDomain: "foreign.myshopify.com" } });
+    const url = new URL(result.authorizationUrl);
+    expect(url.hostname).toBe("owned.myshopify.com"); expect(url.searchParams.get("scope")).toBe("read_orders,read_products,write_discounts");
+    expect(states.create.mock.calls[0][0].data.metadata).toMatchObject({ purpose: "DISCOUNTS", integrationId: "store-owned", upgradeSecretId: "secret-generation-a", config: { retained: true, shopDomain: "owned.myshopify.com" } });
+    expect(upgrade.integration).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: "store-owned", tenantId: "tenant", status: "CONNECTED", authMethod: "OAUTH" }) }));
+  });
+  it("denies discount upgrade for a trimmed commerce permission and invalid provider", async () => {
+    upgrade.user.mockResolvedValue({ role: "BUSINESS_ADMIN", customRole: { tenantId: "tenant", permissions: ["integration:manage"] } });
+    await expect(startIntegrationOAuth({ provider: "SHOPIFY", tenantId: "tenant", userId: "admin", purpose: "DISCOUNTS", integrationId: "store-owned" })).rejects.toMatchObject({ statusCode: 403 });
+    await expect(startIntegrationOAuth({ provider: "GOOGLE_SHEETS", tenantId: "tenant", userId: "admin", purpose: "DISCOUNTS", integrationId: "store-owned" })).rejects.toMatchObject({ statusCode: 400 });
+    expect(states.create).not.toHaveBeenCalled();
+  });
+  it("preserves the existing connection when the discount callback omits the requested write grant", async () => {
+    upgrade.user.mockResolvedValue({ role: "BUSINESS_ADMIN", customRole: null });
+    upgrade.integration.mockResolvedValue({ id: "store-owned", label: "Own store", externalAccountLabel: "owned.myshopify.com", secretId: "secret-a", config: {} });
+    const result = await startIntegrationOAuth({ provider: "SHOPIFY", tenantId: "tenant", userId: "admin", purpose: "DISCOUNTS", integrationId: "store-owned" });
+    const stored = states.create.mock.calls[0][0].data;
+    states.findUnique.mockResolvedValue({ id: "state", ...stored }); states.updateMany.mockResolvedValue({ count: 1 });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ access_token: "fixture-upgrade-token", scope: "read_orders,read_products" })));
+    try { await expect(completeShopifyOAuth({ state: result.browserCookie!.state, code: "provider-code", browserNonce: result.browserCookie!.browserNonce, shop: "owned.myshopify.com" })).rejects.toMatchObject({ statusCode: 403 });
+      expect(upgrade.transaction).not.toHaveBeenCalled(); }
+    finally { vi.unstubAllGlobals(); }
+  });
+});
+
+
+describe("all OAuth callbacks recheck the current actor", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+  it.each(["HUBSPOT", "ZOHO_CRM"] as const)("rejects a demoted %s operator before writing credentials", async provider => {
+    vi.stubEnv("HUBSPOT_CLIENT_ID", "fixture-client"); vi.stubEnv("HUBSPOT_CLIENT_SECRET", "fixture-secret");
+    vi.stubEnv("ZOHO_CLIENT_ID", "fixture-client"); vi.stubEnv("ZOHO_CLIENT_SECRET", "fixture-secret");
+    const secretCreate = vi.fn(); const connectionCreate = vi.fn();
+    states.findUnique.mockResolvedValue({ id: "state", tenantId: "tenant", userId: "original-operator", provider, consumedAt: null, expiresAt: new Date(Date.now() + 60000), metadata: {} });
+    states.updateMany.mockResolvedValue({ count: 1 });
+    upgrade.transaction.mockImplementation(async work => work({ user: { findFirst: async () => ({ role: "AGENT", customRole: null }) }, secretVaultEntry: { create: secretCreate }, integration: { create: connectionCreate } }));
+    const providerFetch = vi.fn(async () => Response.json({ access_token: "fixture-never-stored" })); vi.stubGlobal("fetch", providerFetch);
+    const complete = provider === "HUBSPOT" ? completeHubspotOAuth : completeZohoOAuth;
+    await expect(complete({ state: "opaque-state", code: "fixture-code" })).rejects.toMatchObject({ statusCode: 403 });
+    expect(providerFetch).toHaveBeenCalledOnce();
+    expect(secretCreate).not.toHaveBeenCalled(); expect(connectionCreate).not.toHaveBeenCalled();
   });
 });

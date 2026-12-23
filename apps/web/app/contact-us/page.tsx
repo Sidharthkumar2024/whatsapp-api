@@ -1,10 +1,9 @@
 import { PublicCmsPage } from "../../src/components/marketing/PublicCmsPage";
 import { customerPortalHref } from "../../src/lib/portalLinks";
 import { publicPageMetadata } from "../../src/lib/publicSeo";
+import { COMPANY_SUPPORT_PHONE, COMPANY_SUPPORT_PHONE_DISPLAY, COMPANY_SUPPORT_WHATSAPP_URL } from "../../src/lib/brand";
 
-export const metadata = publicPageMetadata("/contact-us", "Contact Nexa Flow", "Contact Nexadly about Nexa Flow business messaging, customer accounts, partner plans and implementation requirements.");
-
-const salesWhatsApp = (process.env.NEXT_PUBLIC_SALES_WHATSAPP ?? "").replace(/\D/g, "");
+export const metadata = publicPageMetadata("/contact-us", "Contact Nexadly", "Contact Nexadly about Nexadly business messaging, customer accounts, partner plans and implementation requirements.");
 
 export default function ContactUsPage() {
   return (
@@ -17,7 +16,8 @@ export default function ContactUsPage() {
       actions={[
         { label: "Email sales and demos", href: "mailto:hello@nexadly.com?subject=Nexa%20Flow%20sales%20and%20demo%20enquiry" },
         { label: "Open customer support", href: customerPortalHref("/dashboard/support") },
-        ...(/^[1-9]\d{7,14}$/.test(salesWhatsApp) ? [{ label: "Chat with sales on WhatsApp", href: `https://wa.me/${salesWhatsApp}` }] : []),
+        { label: "Nexadly support on WhatsApp", href: COMPANY_SUPPORT_WHATSAPP_URL },
+        { label: `Call ${COMPANY_SUPPORT_PHONE_DISPLAY}`, href: `tel:${COMPANY_SUPPORT_PHONE}` },
       ]}
     />
   );

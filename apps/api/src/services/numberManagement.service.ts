@@ -200,14 +200,20 @@ async function meta(tenantId: string, id: string) {
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
 
 export async function getNumberProfile(tenantId: string, id: string): Promise<NumberProfile> {
-  const { phoneNumberId, accessToken } = await meta(tenantId, id);
+  return readNumberProfile(await meta(tenantId, id));
+}
+
+async function readNumberProfile({ phoneNumberId, accessToken }: { phoneNumberId: string; accessToken: string }): Promise<NumberProfile> {
   const fields = encodeURIComponent("about,description,address,email,websites,vertical,profile_picture_url");
   const res = await fetch(`${META_GRAPH_BASE}/${encodeURIComponent(phoneNumberId)}/whatsapp_business_profile?fields=${fields}`, {
     headers: { Authorization: `Bearer ${accessToken}` },
     redirect: "error",
     signal: AbortSignal.timeout(15_000),
   });
-  const body = (await res.json().catch(() => ({}))) as { data?: Array<Record<string, unknown>>; error?: { message?: string } };
+  const body = (await res.json().catch(() => ({}))) as { data?: Array<Record<string, unknown>>; error?: { message?: string; code?: number } };
+  if (body.error?.code === 190) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 502, "Meta rejected this number's access token. It may have expired or been revoked. Update the connection credentials, then reload the profile.");
+  }
   if (!res.ok) throw new ApiError(ErrorCodes.BAD_REQUEST, 502, body.error?.message ?? "WhatsApp did not return the profile.");
   const p = body.data?.[0] ?? {};
   return {
@@ -238,16 +244,69 @@ export async function updateNumberPhoto(tenantId: string, id: string, bytes: Buf
   const { appId } = await getMetaAppCredentials();
   if (!isConfiguredMetaId(appId)) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Configure the Meta App ID before uploading a profile photo.");
   const signal = AbortSignal.timeout(30_000);
-  const handle = await uploadMetaSample(appId, accessToken, { bytes, mimeType }, signal);
+  let handle: string;
+  try {
+    handle = await uploadMetaSample(appId, accessToken, { bytes, mimeType }, signal);
+  } catch {
+    return rejectNumberPhoto({ phoneNumberId, accessToken }, null, null, "upload");
+  }
+  const current = await meta(tenantId, id);
+  if (current.phoneNumberId !== phoneNumberId || current.accessToken !== accessToken) {
+    throw new ApiError(ErrorCodes.CONFLICT, 409, "This number's connection changed during the photo upload. Reload the number before uploading again.");
+  }
   const response = await fetch(`${META_GRAPH_BASE}/${encodeURIComponent(phoneNumberId)}/whatsapp_business_profile`, {
     method: "POST",
     headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
     body: JSON.stringify({ messaging_product: "whatsapp", profile_picture_handle: handle }),
     redirect: "error",
     signal,
-  });
-  if (!response.ok) throw new ApiError(ErrorCodes.BAD_REQUEST, 502, "Meta did not save the profile photo.");
-  return getNumberProfile(tenantId, id);
+  }).catch(() => null);
+  if (!response) {
+    throw new ApiError(ErrorCodes.INTERNAL_SERVER_ERROR, 502, "Meta did not confirm the photo update. Reload the profile to check whether it changed before uploading again.");
+  }
+  const result = await response.json().catch(() => null) as { success?: unknown; error?: { code?: unknown } } | null;
+  if (!response.ok || result?.error || result?.success !== true) {
+    return rejectNumberPhoto({ phoneNumberId, accessToken }, response.status, result?.error?.code, "update");
+  }
+  try {
+    // Read the exact phone/token that accepted the write, not a newly resolved
+    // connection that another operator might have changed in the meantime.
+    return await readNumberProfile({ phoneNumberId, accessToken });
+  } catch {
+    throw new ApiError(ErrorCodes.INTERNAL_SERVER_ERROR, 502, "Meta accepted the photo, but the profile could not be refreshed. Reload the profile before uploading the photo again.");
+  }
+}
+
+async function rejectNumberPhoto(connection: { phoneNumberId: string; accessToken: string }, httpStatus: number | null, providerCode: unknown, stage: "upload" | "update"): Promise<never> {
+  // Provider text can contain request values. Expose only known guidance and a
+  // bounded numeric code, never the raw message, upload handle or credential.
+  const code = typeof providerCode === "number" && Number.isSafeInteger(providerCode) && providerCode >= 0 && providerCode <= 99_999_999 ? providerCode : null;
+  const suffix = code === null ? "" : ` (Meta code ${code})`;
+  if (httpStatus === 429 || code === 4 || code === 80007 || code === 130429) {
+    throw new ApiError(ErrorCodes.TOO_MANY_REQUESTS, 429, `Meta has limited profile-photo requests. Wait, then reload the profile before uploading again.${suffix}`);
+  }
+  if (code === 190) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Meta rejected this number's access credentials. Open Reconnect to refresh its connection, then reload the profile.${suffix}`);
+  }
+  if (code === 3 || code === 10 || code !== null && code >= 200 && code <= 299) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Meta did not grant permission to update this number's profile photo. Check the connected app and WhatsApp permissions.${suffix}`);
+  }
+  if (code === 133010) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Meta reports this number is not registered for Cloud API. Complete its connection setup before uploading the photo.${suffix}`);
+  }
+  // A Pending fact is useful context, not proof of why this upload failed and
+  // never permission to register, migrate or replace a number automatically.
+  const status = await fetch(`${META_GRAPH_BASE}/${encodeURIComponent(connection.phoneNumberId)}?fields=id,status`, {
+    method: "GET", headers: { Authorization: `Bearer ${connection.accessToken}` },
+    redirect: "error", signal: AbortSignal.timeout(10_000),
+  }).catch(() => null);
+  const facts = await status?.json().catch(() => null) as { id?: unknown; status?: unknown } | null | undefined;
+  if (status?.ok && facts?.id === connection.phoneNumberId && facts.status === "PENDING") {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Meta did not confirm the profile photo update. This number is Pending at Meta. Reload the profile and check Connection before uploading again.${suffix}`);
+  }
+  throw new ApiError(ErrorCodes.INTERNAL_SERVER_ERROR, 502, stage === "upload"
+    ? "Meta could not accept the profile-photo upload. Check the number's connection and use a JPEG or PNG up to 5 MB."
+    : `Meta did not confirm the photo update. Reload the profile before uploading again.${suffix}`);
 }
 
 export async function updateNumberPin(tenantId: string, id: string, pin: string): Promise<void> {

@@ -4,6 +4,38 @@ NexaFlow handles WhatsApp messaging, customer PII, partner financials, and
 credentials for Meta Cloud API. This document is the threat model and the
 enforcement story. Update it the same PR you change behaviour.
 
+## Credential, session and sender boundaries
+
+- Partner Secret Vault and AI Provider Hub operations require the existing
+  owner-only developer capability in addition to base permissions, tenant scope
+  and platform-operator policy. Partner ADMIN and STAFF do not inherit the
+  owner's credential-management authority from their shared base role.
+- Temporary support impersonation may inspect permitted account state but
+  cannot create, edit or revoke API keys, enroll or disable authentication
+  factors, replace recovery codes, reveal or change vault secrets, or change
+  provider configuration/use through its management router. The routers enforce this
+  independently of their mounted path, alongside the global dangerous-action
+  guard.
+- Partner password changes and customer administrator recovery atomically
+  increment the account's session version with the password update. Prior
+  bearer, refresh and browser sessions fail the existing version check; auth
+  caches and trusted devices are cleared and prior-version sockets disconnected.
+- Split-origin browser sessions retain the original sign-in time. A capped
+  Agent or Team Lead role limits both establishment and access renewal. Legacy
+  cookies without an original time require fresh sign-in when a role cap applies;
+  uncapped legacy sessions retain their existing lifetime.
+- Password login reserves an account-bound attempt before checking a supplied
+  second factor. A missing code remains a normal challenge, and successful
+  sign-in clears the account counter. Existing IP and global limits remain.
+- All AI Provider Hub connection tests, chat modules/scopes and model discovery
+  use the bounded HTTPS public-destination transport. It pins verified DNS
+  addresses, rejects redirects and private destinations, and caps encoded and
+  decoded responses. Provider credentials are never forwarded along redirects.
+- Number-bound developer keys cannot create leads, set lead status or opt a
+  contact in through the public API: those operations can launch primary-number
+  automations and require a workspace key. Other permitted CRM edits and
+  number-scoped direct messages retain their existing behavior.
+
 ---
 
 ## Threat model (top items)

@@ -87,7 +87,7 @@ const rows: ComparisonRow[] = [
 
 export function PricingComparison() {
   const { plans, status } = usePublicPricingCatalog();
-  const visiblePlans = plans.filter(({ name }) => ["STARTER", "SOLO", "GROWTH", "PRO"].includes(name));
+  const visiblePlans = plans.filter(({ name }) => ["STARTER", "SOLO", "GROWTH", "PRO", "PRO_PLUS"].includes(name));
 
   return (
     <div aria-busy={status === "loading"}>

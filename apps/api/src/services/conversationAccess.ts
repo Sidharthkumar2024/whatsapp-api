@@ -55,7 +55,7 @@ export function conversationScopeConditions(userRole?: string, userId?: string, 
   }
   const numberIds = access?.numberIds ?? [];
   if (numberIds.length) {
-    conditions.push({ OR: [
+    conditions.push({ channel: { not: "TELEGRAM" }, OR: [
       { wabaNumberId: { in: numberIds } },
       { wabaNumberId: null, tenant: { wabaNumbers: { some: { id: { in: numberIds }, isPrimary: true } } } },
     ] });
@@ -66,7 +66,7 @@ export function conversationScopeConditions(userRole?: string, userId?: string, 
 /** Pure: the same rule as conversationScopeConditions, for one loaded chat. */
 export function canSeeConversation(
   member: { id: string; role: string; access: ChatAccess | null },
-  convo: { agentId: string | null; teamId: string | null; wabaNumberId: string | null },
+  convo: { agentId: string | null; teamId: string | null; wabaNumberId: string | null; channel?: string },
   primaryNumberId: string | null,
 ): boolean {
   const { access } = member;
@@ -77,6 +77,7 @@ export function canSeeConversation(
   }
   const numberIds = access?.numberIds ?? [];
   if (numberIds.length) {
+    if (convo.channel === "TELEGRAM") return false;
     const number = convo.wabaNumberId ?? primaryNumberId;
     if (!number || !numberIds.includes(number)) return false;
   }

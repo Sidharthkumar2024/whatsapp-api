@@ -73,7 +73,10 @@ export function platformCapabilityForRequest(
     return PlatformCapabilities.READ;
   }
 
-  const path = fullPath.toLowerCase();
+  const path = fullPath.split(/[?#]/, 1)[0].toLowerCase();
+  // Express routes are case-insensitive by default. Platform plaintext reveal
+  // stays owner-only before the broader vault operations classification.
+  if (verb === "POST" && /^\/api\/v1\/secret-vault\/[^/]+\/reveal\/?$/.test(path)) return null;
   if (path.startsWith("/api/v1/platform-staff")) {
     return PlatformCapabilities.STAFF_MUTATE;
   }
@@ -131,6 +134,15 @@ export function platformRoleCanAccessRequest(
   return (
     capability !== null && platformRoleHasCapability(effective, capability)
   );
+}
+
+/** Additive platform policy for routers also used by tenant/partner actors. */
+export function requirePlatformRequestPolicy(req: RequestWithAuth, _res: Response, next: NextFunction) {
+  if (!req.userId || !req.userRole) return next(new ApiError(ErrorCodes.UNAUTHORIZED, 401, "Authentication required."));
+  if (req.userRole === UserRole.SUPER_ADMIN && !platformRoleCanAccessRequest(req.platformRole, req.method, `${req.baseUrl}${req.path}`)) {
+    return next(new ApiError(ErrorCodes.FORBIDDEN, 403, "Your platform operator role does not permit this action."));
+  }
+  next();
 }
 
 export function requireRole(...allowed: UserRole[]) {

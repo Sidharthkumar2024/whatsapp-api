@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { holdReplacementAccount } from "./fixtures/heldReplacementAccount";
 
 async function fixture(page: Page, baseURL: string, role = "BUSINESS_ADMIN") {
   const origin = new URL(baseURL).origin;
@@ -46,13 +47,17 @@ test("customer module choices persist only after an explicit save and retain the
 
 test("a browser account change clears the provider key draft and prevents submission", async ({ page, baseURL }) => {
   const { writes } = await fixture(page, baseURL!);
+  const replacement = await holdReplacementAccount(page, baseURL!);
   await page.goto("/ai-providers");
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "OpenAI", exact: true });
   await dialog.getByLabel("API key", { exact: true }).fill("private-local-fixture-key");
-  await page.evaluate(() => { localStorage.setItem("nx_access", "another-module-account"); window.dispatchEvent(new Event("nexaflow:auth-token-changed")); });
+  await page.evaluate(token => { localStorage.setItem("nx_access", token); window.dispatchEvent(new Event("nexaflow:auth-token-changed")); }, replacement.token);
+  await expect.poll(() => replacement.state.identityReads).toBeGreaterThanOrEqual(1);
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole("status").filter({ hasText: "The browser account changed" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("API key", { exact: true })).toHaveCount(0);
+  expect(replacement.state.resourceRequests).toEqual([]);
   expect(writes).toHaveLength(0);
 });
 

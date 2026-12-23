@@ -17,10 +17,29 @@ import { conversationNumberScope, resolveApiNumber, sendApiText } from "../servi
 import { recordReminderEvent } from "../services/reminderEvents.service";
 import { EVENT_NAME } from "../services/reminderRules";
 import { normalizePhone } from "../services/templateSend.service";
+import { exactTemplateApi } from "../services/exactTemplateApi.service";
+import { exactTemplateSelectionSchema, exactTemplateSendSchema } from "../services/exactTemplateApiContract";
 
 const router = Router();
 
 router.use(requireApiKey);
+
+// Additive Chair Manage contract. Legacy name-based sends remain unchanged.
+router.get("/templates/:templateId/exact", async (req: RequestWithApiKey, res, next) => {
+  try {
+    const selection = exactTemplateSelectionSchema.parse(req.query);
+    const templateId = z.string().regex(/^[A-Za-z0-9_-]{1,191}$/u).parse(req.params.templateId);
+    const data = await exactTemplateApi.proof({ tenantId: req.tenantId!, apiKeyId: req.apiKeyId! }, { ...selection, templateId });
+    res.setHeader("Cache-Control", "private, no-store");
+    res.json({ success: true, data });
+  } catch (error) { next(error); }
+});
+router.post("/messages/template-exact", async (req: RequestWithApiKey, res, next) => {
+  try {
+    const data = await exactTemplateApi.send({ tenantId: req.tenantId!, apiKeyId: req.apiKeyId! }, exactTemplateSendSchema.parse(req.body));
+    res.status(data.duplicate ? 200 : 202).json({ success: true, data });
+  } catch (error) { next(error); }
+});
 
 const numberIdSchema = z.string().trim().min(1).max(40);
 
@@ -104,7 +123,7 @@ const leadUpdateSchema = z.object({
 
 const conversationListSchema = paginationSchema.extend({
   contactId: z.string().cuid().optional(),
-  active: z.coerce.boolean().optional(),
+  active: z.enum(["true", "false", "1", "0"]).transform(value => ["true", "1"].includes(value)).optional(),
 });
 
 function pagination(page: number, limit: number, total: number) {
@@ -275,6 +294,8 @@ router.patch(
   async (req: RequestWithApiKey, res: Response, next: NextFunction) => {
     try {
       const body = contactUpdateSchema.parse(req.body);
+      // Opt-in can start a contact-only flow using the workspace primary.
+      if (body.optedIn) requireWorkspaceKeyForApiAutomation(req);
       const existing = await prisma.contact.findFirst({
         where: { id: req.params.id, tenantId: req.tenantId! },
       });
@@ -361,6 +382,7 @@ router.post(
   async (req: RequestWithApiKey, res: Response, next: NextFunction) => {
     try {
       const body = leadCreateSchema.parse(req.body);
+      requireWorkspaceKeyForApiAutomation(req);
       const contact = await prisma.contact.findFirst({
         where: { id: body.contactId, tenantId: req.tenantId! },
       });
@@ -429,6 +451,7 @@ router.patch(
   async (req: RequestWithApiKey, res: Response, next: NextFunction) => {
     try {
       const body = leadUpdateSchema.parse(req.body);
+      if (body.status !== undefined) requireWorkspaceKeyForApiAutomation(req);
       const existing = await prisma.lead.findFirst({
         where: { id: req.params.id, tenantId: req.tenantId! },
       });
@@ -505,6 +528,23 @@ router.get(
     }
   },
 );
+
+// Poll a stored outbound WhatsApp receipt without exposing message contents.
+router.get("/messages/:id", async (req: RequestWithApiKey, res, next) => {
+  try {
+    const id = z.string().regex(/^[A-Za-z0-9_-]{1,191}$/u).parse(req.params.id);
+    res.setHeader("Cache-Control", "private, no-store");
+    const data = await prisma.message.findFirst({
+      where: {
+        id, direction: "OUTBOUND",
+        conversation: { tenantId: req.tenantId!, channel: "WHATSAPP", AND: await keyConversationScope(req) },
+      },
+      select: { id: true, status: true, createdAt: true, deliveredAt: true, readAt: true },
+    });
+    if (!data) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Message not found.");
+    res.json({ success: true, data });
+  } catch (error) { next(error); }
+});
 
 router.get(
   "/conversations/:id/messages",

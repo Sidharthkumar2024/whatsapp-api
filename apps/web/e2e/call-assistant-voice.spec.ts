@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Request, type Route } from "@playwright/test";
+import { holdReplacementAccount } from "./fixtures/heldReplacementAccount";
 
 test.use({ launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } });
 
@@ -197,7 +198,14 @@ test.describe("AI assistant voice preview", () => {
   });
 
   test("stops the microphone on assistant and browser account changes", async ({ page, baseURL }) => {
-    await voiceFixture(page, baseURL, () => undefined);
+    let previewSends = 0;
+    await voiceFixture(page, baseURL, (request, { pathname }, reply) => {
+      if (pathname.endsWith("/voice-preview") && request.method() === "POST") {
+        previewSends += 1;
+        return reply("No preview should be sent during this test.", 409);
+      }
+    });
+    const replacement = await holdReplacementAccount(page, baseURL!);
     const preview = page.getByRole("button", { name: "Test voice for Preview assistant" });
     const record = page.getByRole("button", { name: "Record voice" });
     await preview.click();
@@ -208,13 +216,18 @@ test.describe("AI assistant voice preview", () => {
     await preview.click();
     await record.click();
     await expect(page.getByRole("button", { name: "Stop recording" })).toBeVisible();
-    await page.evaluate(() => {
-      localStorage.setItem("nx_access", "different-browser-account");
+    await page.evaluate(token => {
+      localStorage.setItem("nx_access", token);
       window.dispatchEvent(new Event("nexaflow:auth-token-changed"));
-    });
-    await expect(page.getByText("The browser account changed. Reopen the page to start a new preview.")).toBeVisible();
+    }, replacement.token);
+    await expect.poll(() => replacement.state.identityReads).toBeGreaterThanOrEqual(1);
     await expect.poll(async () => (await browserAudio(page)).tracks).toEqual(["ended", "ended"]);
+    await expect(page.getByRole("region", { name: "Voice preview", exact: true })).toHaveCount(0);
+    await expect(preview).toHaveCount(0);
+    await expect(record).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Send for preview" })).toHaveCount(0);
+    expect(previewSends).toBe(0);
+    expect(replacement.state.resourceRequests).toEqual([]);
   });
 
   test("discards a delayed voice reply when changing assistants", async ({ page, baseURL }) => {

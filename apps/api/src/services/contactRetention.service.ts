@@ -21,6 +21,7 @@ import {
   LifecycleStage,
 } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { assertAutomationWorkspaceAccess } from "./automationWorkspaceAccess.service";
 
 type FactorKey = "recency" | "lifecycle" | "intent";
 
@@ -419,7 +420,7 @@ function filterSummary(
 
 export async function scanRetention(): Promise<number> {
   const tenants = await prisma.tenant.findMany({
-    where: { type: "BUSINESS", status: "ACTIVE" },
+    where: { type: { in: ["DIRECT", "BUSINESS"] }, status: "ACTIVE", OR: [{ parentTenantId: null }, { parentTenant: { status: "ACTIVE" } }] },
     select: { id: true },
     take: TENANTS_PER_SCAN,
     orderBy: { updatedAt: "desc" },
@@ -427,6 +428,7 @@ export async function scanRetention(): Promise<number> {
   let scored = 0;
   for (const tenant of tenants) {
     try {
+      await assertAutomationWorkspaceAccess(tenant.id, { retention: true, dispatch: false });
       const summary = await assessTenantRetention(tenant.id);
       scored += summary.totalScored;
       // Self-gating: no-ops cheaply unless the tenant is in AUTOPILOT with
@@ -569,6 +571,7 @@ export async function runRetentionAutopilot(args: {
   if (!winbackSequenceId) {
     return { ...base, reason: "No win-back sequence configured." };
   }
+  await assertAutomationWorkspaceAccess(args.tenantId, { retention: true });
 
   // The sequence must be ACTIVE with steps, else enrollment would throw for
   // every contact — surface a clear reason instead.
@@ -642,6 +645,17 @@ export async function runRetentionAutopilot(args: {
   let enrolled = 0;
   let skipped = 0;
   for (const contactId of toEnroll) {
+    try {
+      await assertAutomationWorkspaceAccess(args.tenantId, { retention: true });
+      const currentConfig = await prisma.retentionConfig.findUnique({ where: { tenantId: args.tenantId } });
+      if (currentConfig?.mode !== RetentionMode.AUTOPILOT || currentConfig.winbackSequenceId !== winbackSequenceId) {
+        skipped += toEnroll.length - enrolled - skipped;
+        break;
+      }
+    } catch {
+      skipped += toEnroll.length - enrolled - skipped;
+      break;
+    }
     try {
       await enrollContact({
         tenantId: args.tenantId,

@@ -1,0 +1,35 @@
+# Additional Super Admin content and finance controls — 4 December 2026
+
+Scope: Recharge requests, Currency rates, Partner commissions, Template starters, AI prompts, AI template categories, CMS and the subsequently assigned legacy Commercial pricing matrix. This is a bounded source correction and fixture coverage slice. It does not establish complete 43-page control acceptance or live payment, payout, provider or public-publication outcomes.
+
+Confirmed source mismatches corrected in five pages:
+
+- Recharge decisions and FX create/deactivate now follow the existing Owner/Finance API policy.
+- Prompt/category/CMS writes follow the existing Owner/Operations policy. Prompt Render remains a TEN-classified POST under the existing backend; read-only users can open its local Preview controls without submitting Render.
+- Verified actor/permission keys reset removed editors. Current-session guards prevent late writes, feedback and follow-up effects after account changes. Failed page reads block writes and provide explicit retry while retaining current inputs. Read success and error callbacks share the same request-version check.
+- Read filters, labels, prices and API policy remain unchanged. Partner commissions and Template starters already have the correct visible role restrictions. Their held-response tests passed without a session-related source change. Template starters product source is retained.
+- Recharge, FX and CMS mutations retain their original target/payload, then refresh through the latest committed filter callback. A slow mutation can no longer start an obsolete-filter read after the user changes filters. A held recharge-decision fixture asserts both the original mutation and the final APPROVED-filter read.
+- A separate commission regression exposed a real default-value mismatch: the paid input displayed the settlement net amount, but validation read an undefined local edit until the user changed it. The one-line correction reads the same displayed fallback string. Explicit edits, paise conversion, settlement ID/reference and recorded-payment semantics remain unchanged. Tests retain untouched `90.00 → 9000` and edited `65.25 → 6525` paths; no payout is performed.
+- CMS/Prompt create and the currency create editor lock their fields while saving. This prevents a delayed successful save from clearing text typed after submission. CMS local preset/Edit controls that replace that editor share the lock; separate row publication/deletion behavior is retained. Three held-create fixtures check the lock, single request, failure-retained input and explicit retry.
+
+New fixture spec: `apps/web/e2e/platform-content-finance-controls.spec.ts`. It covers five platform roles across all seven pages; exact recharge decisions, FX precision and targets; prompt create/edit/activation/variable preview/delete; category popup CRUD; CMS draft/publication/edit/archive/delete; starter variables, quick replies and translated authentication payload; commission rate/tax/settlement lifecycle and authenticated document download; failed reads/writes retaining drafts; stale same-account read ordering; late actor/role responses and downloads. All state changes are intercepted local fixtures; external requests are blocked.
+
+Final acceptance: **43/43 cases passed** in 24.2 seconds with one Chromium worker on build `7ImTnrCkxkZs7ua1s6hEP`: 29 content/finance, 10 legacy planning-pricing and 4 existing partner-retail pricing cases. No skipped, unexpected or flaky results were reported. The untouched and edited commission amounts, fractional planning-price retention, all three pending-create locks, failed-write draft retention, role boundaries, latest-filter refresh and late actor/download checks passed. Scoped source/test lint passed with no warnings. Product source remained frozen throughout this final run.
+
+Final reports: `/private/tmp/nexa-dec4-final-content-pricing-accepted-browser.log` and `.json`; final scoped test lint: `/private/tmp/nexa-sa-content-pricing-final-lint.log`. The run used `/private/tmp/nexa-dec4-run-final-browser.mjs` with the three spec paths and `--workers=1`, under the unique report name `final-content-pricing-accepted`.
+
+Historical evidence remains separate: build `RpdpZFssJTCxFwnkUsLTf` passed 25/26 corrected content/finance cases, with only the confirmed untouched commission-default issue failing. The first final-build run passed 42/43 because the held FX fixture looked for `Create rate` after the real pending label became `Saving…`; correcting that test-only locator preserved the field-lock and single-request assertions. Earlier selector corrections target actual `Create category` text and accessible textarea role/names without changing production labels or weakening role/payload assertions. Earlier Telegram/shared-Admin 73-case acceptance on `9hnrAhBO5qhz3cjPsCMZQ` predates this slice.
+
+## Legacy Commercial pricing
+
+`/plan-pricing` had a separate Owner/Finance mismatch: every reader could edit the planning matrix and submit it. The page now applies the existing FIN policy to Add/edit/Save, retains both scope selectors and published-catalog links for readers, and requires a successful scoped read before allowing a write. Failed writes keep numeric drafts; late actor responses cannot apply feedback or trigger another read.
+
+The old display helper rounded paise before the operator edited anything: `25050` paise displayed `251`, so an untouched Save could write `25100`. The display now retains `250.5`, which round-trips to `25050`. Blank/zero handling, existing validation, the published price catalogs and all configured values remain unchanged by this code correction.
+
+`platform-planning-pricing-controls.spec.ts` adds **10** fixture cases: five current subroles plus legacy Owner, fractional price/zero round-trip, explicit added row, both scopes, failed read/retry, failed write retention and a late Owner response after replacement by Auditor. All 10 passed in the final 43-case run. This is a test-case count, not a 43-screen completion claim.
+
+## Safe visual evidence
+
+The same accepted fixture run captured `outputs/admin-content-finance-2026-12-04/support-content-read-only.png`, `owner-cms-read-failure.png` and `owner-cms-recovered.png`. All three were visually inspected: readable light-console fields and labels, a visible read-only role notice, and a red failed-read message with explicit retry followed by the recovered content list. Screenshots contain synthetic operator/content fixtures and no credentials or real customer records. Screenshot dimensions and SHA-256 hashes are in `outputs/admin-content-finance-2026-12-04/verification.json`.
+
+All requests that could mutate settings, content, money, tax documents or providers were intercepted fixtures; external requests were blocked. This acceptance proves the exercised compiled UI behavior against those API contracts. It does not independently establish live API authorization, real payout/payment effects, public CMS publication, full reference parity or exhaustive coverage of every control on all Super Admin pages.

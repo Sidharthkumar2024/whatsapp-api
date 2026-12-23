@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   contactFindMany: vi.fn(),
   enrollmentFindMany: vi.fn(),
   enrollContact: vi.fn(),
+  access: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({
@@ -52,6 +53,8 @@ vi.mock("@nexaflow/db", () => ({
   },
 }));
 
+vi.mock("./automationWorkspaceAccess.service", () => ({ assertAutomationWorkspaceAccess: mocks.access }));
+
 vi.mock("./dripSequence.service", () => ({
   enrollContact: mocks.enrollContact,
 }));
@@ -60,6 +63,7 @@ import { runRetentionAutopilot } from "./contactRetention.service";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.access.mockReset().mockResolvedValue(undefined);
   mocks.scoreFindFirst.mockResolvedValue({ dayKey: "2026-05-30" });
   mocks.seqFindFirst.mockResolvedValue({ status: "ACTIVE" });
   mocks.configUpdate.mockResolvedValue({});
@@ -196,4 +200,36 @@ describe("runRetentionAutopilot", () => {
     expect(result.enrolled).toBe(0);
     expect(mocks.enrollContact).not.toHaveBeenCalled();
   });
+});
+
+it("cannot enroll when Retention or automation access is revoked", async () => {
+  mocks.configFindUnique.mockResolvedValue({ mode: "AUTOPILOT", winbackSequenceId: "seq", maxEnrollPerRun: 5 });
+  mocks.access.mockRejectedValue(new Error("Access revoked"));
+  await expect(runRetentionAutopilot({ tenantId: "t1" })).rejects.toThrow("Access revoked");
+  expect(mocks.enrollContact).not.toHaveBeenCalled();
+  expect(mocks.scoreFindFirst).not.toHaveBeenCalled();
+});
+
+it("rechecks access for each candidate and stops an enrollment after access is revoked", async () => {
+  mocks.configFindUnique.mockResolvedValue({ mode: "AUTOPILOT", winbackSequenceId: "seq", maxEnrollPerRun: 5 });
+  mocks.scoreFindMany.mockResolvedValue([{ contactId: "c1" }]);
+  mocks.contactFindMany.mockResolvedValue([{ id: "c1" }]);
+  mocks.enrollmentFindMany.mockResolvedValue([]);
+  mocks.access.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("Access revoked"));
+  const result = await runRetentionAutopilot({ tenantId: "t1" });
+  expect(result.enrolled).toBe(0);
+  expect(result.skipped).toBe(1);
+  expect(mocks.enrollContact).not.toHaveBeenCalled();
+});
+
+it("a changed mode or win-back sequence cannot enroll a previously selected candidate", async () => {
+  mocks.configFindUnique.mockResolvedValueOnce({ mode: "AUTOPILOT", winbackSequenceId: "seq", maxEnrollPerRun: 5 })
+    .mockResolvedValue({ mode: "MANUAL", winbackSequenceId: "seq" });
+  mocks.scoreFindMany.mockResolvedValue([{ contactId: "c1" }]);
+  mocks.contactFindMany.mockResolvedValue([{ id: "c1" }]);
+  mocks.enrollmentFindMany.mockResolvedValue([]);
+  const result = await runRetentionAutopilot({ tenantId: "t1" });
+  expect(result.enrolled).toBe(0);
+  expect(result.skipped).toBe(1);
+  expect(mocks.enrollContact).not.toHaveBeenCalled();
 });

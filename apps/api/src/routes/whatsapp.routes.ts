@@ -24,6 +24,7 @@ import {
 } from "../services/whatsapp.service";
 import { findOrCreateInboundWhatsAppConversation } from "../services/whatsappInboundConversation.service";
 import { recordOutboundWhatsAppMessage } from "../services/whatsappConversation.service";
+import { exactEventCorrelation, exactUnrecordedStatusCorrelation } from "../services/exactTemplateApi.service";
 import { scoreLead } from "../services/ai.service";
 import { assertCanSend, recordSend } from "../services/sendThrottle.service";
 import {
@@ -86,14 +87,16 @@ import {
   getMetaWebhookVerifyToken,
   getPlatformReviewRequestConfig,
 } from "../services/platformSettings.service";
+import { readReviewSenderBinding } from "../services/reviewRequest.service";
 import { notifyTenantInboundReply } from "../services/whatsappNotification.service";
 import { requireAvailableChannel } from "../middleware/channelAvailability";
 import { confirmTemplateDeliveryFee } from "../services/templateDeliveryFee.service";
-import { handleInboundOptIn, isOptOutKeyword } from "../services/optIn.service";
+import { detectInboundOptIn, notifyInboundOptIn, isOptOutKeyword } from "../services/optIn.service";
 import { checkNumberConversionsDataset, createNumberConversionsDataset, deregisterNumberAtMeta, getNumberLink, getNumberOverview, getNumberProfile, numberCallingSettings, PROFILE_VERTICALS, requestNumberDisplayName, updateNumberPin, updateNumberPhoto, updateNumberProfile, uploadNumberFlowsPublicKey } from "../services/numberManagement.service";
 
 import { assertFreshCallingNumberScope } from "../services/whatsappCallingPolicy.service";
 import { ingestWhatsAppCalls, refreshCallViewers, validCallingSignature, whatsAppCallingEnabled } from "../services/whatsappCalling.service";
+import { ingestWhatsAppAccountUpdate } from "../services/whatsappAccountUpdate.service";
 
 const router = Router();
 
@@ -140,7 +143,7 @@ async function processDeliveryStatus(
       campaignId: true,
       deliveredAt: true,
       readAt: true,
-      campaign: { select: { tenantId: true, type: true } },
+      campaign: { select: { tenantId: true, type: true, description: true } },
       conversation: {
         select: {
           id: true,
@@ -153,6 +156,14 @@ async function processDeliveryStatus(
     },
   });
   if (!existing) {
+    // Exact sends persist acceptance before their Inbox follow-up. Preserve
+    // signed status correlation even if that optional local recording failed.
+    const correlation = wabaId && phoneNumberId ? await exactUnrecordedStatusCorrelation(wabaId, phoneNumberId, status.id).catch(() => null) : null;
+    if (correlation) {
+      void emitWebhookEvent(correlation.tenantId, "MESSAGE_STATUS", { providerMessageId: status.id, status: incoming,
+        at: new Date(Number(status.timestamp) * 1000 || Date.now()).toISOString(), exactCorrelation: correlation.exactCorrelation });
+      return;
+    }
     if (incoming !== MessageStatus.FAILED) return;
     const notification = await prisma.whatsAppNotificationDelivery.findUnique({
       where: { metaMessageId: status.id },
@@ -178,11 +189,12 @@ async function processDeliveryStatus(
 
   const { tenant, wabaNumber } = existing.conversation;
   const primary = { wabaId: tenant.wabaId, phoneNumberId: tenant.wabaPhoneNumber };
-  // Campaigns use the tenant's primary or the managed review sender. Older
-  // campaign logs may be attached to a thread for a different number.
-  const sender = existing.campaign ? primary : wabaNumber ?? primary;
+  const isReview = existing.campaign?.type === "REVIEW_REQUEST";
+  const boundReviewSender = isReview && existing.campaign
+    ? readReviewSenderBinding(existing.campaign.description) : null;
+  const sender = boundReviewSender ?? (existing.campaign ? primary : wabaNumber ?? primary);
   if (!matchesDeliverySender(sender, wabaId, phoneNumberId)) {
-    if (existing.campaign?.type !== "REVIEW_REQUEST") return;
+    if (!isReview || boundReviewSender) return;
     const platformSender = await getPlatformReviewRequestConfig();
     if (!matchesDeliverySender(platformSender, wabaId, phoneNumberId)) return;
   }
@@ -203,7 +215,7 @@ async function processDeliveryStatus(
           },
         });
       }
-      await compensateFailedMessage(existing.campaign?.tenantId ?? existing.conversation.tenantId, status.id, {
+      if (!boundReviewSender) await compensateFailedMessage(existing.campaign?.tenantId ?? existing.conversation.tenantId, status.id, {
         reason: existing.campaign?.type === "REVIEW_REQUEST"
           ? "Ask for Reviews credit return: Meta delivery failed"
           : undefined,
@@ -271,16 +283,19 @@ async function processDeliveryStatus(
     messageId: existing.id,
     status: next,
   });
+  const exactCorrelation = wabaId && phoneNumberId ? await exactEventCorrelation({ tenantId: existing.conversation.tenantId,
+    wabaId, phoneNumberId, relatedProviderMessageId: status.id }).catch(() => null) : null;
   void emitWebhookEvent(existing.conversation.tenantId, "MESSAGE_STATUS", {
     messageId: existing.id,
     conversationId: existing.conversation.id,
     providerMessageId: status.id,
     status: next,
     at: new Date(Number(status.timestamp) * 1000 || Date.now()).toISOString(),
+    ...(exactCorrelation ? { exactCorrelation } : {}),
     ...(status.errors?.[0] ? { error: { code: status.errors[0].code ?? null, title: status.errors[0].title ?? null } } : {}),
   });
 
-  if (next === MessageStatus.FAILED) {
+  if (next === MessageStatus.FAILED && !boundReviewSender) {
     await compensateFailedMessage(existing.campaign?.tenantId ?? existing.conversation.tenantId, status.id, {
       reason: existing.campaign?.type === "REVIEW_REQUEST"
         ? "Ask for Reviews credit return: Meta delivery failed"
@@ -317,7 +332,8 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
   // secret will recover after rotation. Spoofed payloads die here.
   const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
   const sig = req.headers["x-hub-signature-256"] as string | undefined;
-  const configuredSecret = (await getMetaAppCredentials()).appSecret ?? undefined;
+  const credentials = await getMetaAppCredentials();
+  const configuredSecret = credentials.appSecret ?? undefined;
   if (!verifyMetaSignature(rawBody, sig, { secret: configuredSecret })) {
     console.warn("[whatsapp:webhook] signature mismatch — rejecting");
     res.status(403).send("Forbidden");
@@ -325,6 +341,21 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
   }
 
   const body = req.body as MetaWebhookBody;
+  const accountUpdates = (body?.entry ?? []).flatMap(entry => (entry.changes ?? [])
+    .filter(change => change.field === "account_update")
+    .map(change => ({ entryId: entry.id, timestamp: entry.time, value: change.value, appId: credentials.appId })));
+  // Lifecycle facts never inherit the unsigned development-message bypass.
+  if (accountUpdates.length && !verifyMetaSignature(rawBody, sig, { secret: configuredSecret, nodeEnv: "production" })) {
+    res.status(403).send("Forbidden"); return;
+  }
+  try {
+    if (body?.object === "whatsapp_business_account") {
+      for (const update of accountUpdates) await ingestWhatsAppAccountUpdate(update);
+    }
+  } catch {
+    // Meta retries a failed durable write; never log account payloads or secrets.
+    res.status(503).send("Temporarily unavailable"); return;
+  }
   // Calls never inherit the development bypass used by legacy message fixtures.
   const callChanges = (body?.entry ?? []).flatMap(entry => (entry.changes ?? []).filter(change => change.field === "calls").map(change => ({ wabaId: entry.id, value: change.value })));
   if (whatsAppCallingEnabled() && callChanges.length && !validCallingSignature(rawBody, sig, configuredSecret ?? process.env.META_APP_SECRET)) {
@@ -369,6 +400,7 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
   }
 
   const formNotifications: Array<() => Promise<void>> = [];
+  const inboundFollowUps: Array<() => Promise<void>> = [];
   try {
     for (const entry of body?.entry ?? []) {
       for (const change of entry.changes ?? []) {
@@ -392,21 +424,14 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
         }
       }
     }
-    // Delivery receipts and form submissions are persisted. Continue ordinary
-    // inbound processing after acknowledgement.
-    res.status(200).send("EVENT_RECEIVED");
-    for (const call of persistedCalls) await refreshCallViewers(call);
   } catch (error) {
-    console.error("[whatsapp:webhook] form persistence failed", error);
-    // Ordinary messages keep their existing persistence and dedupe path even
-    // when a form write needs another delivery of the signed callback.
+    console.error("[whatsapp:webhook] form persistence failed");
+    // Ordinary Inbox persistence remains independent of a retryable form write.
     res.status(503).send("Temporarily unavailable");
   }
 
   try {
-    if (!body?.entry) return;
-
-    for (const entry of body.entry) {
+    for (const entry of body?.entry ?? []) {
       for (const change of entry.changes ?? []) {
         // Template approval/rejection updates are WABA-level (no phone number).
         // Resolve the tenant by the WABA id (entry.id) and sync the local row.
@@ -441,23 +466,38 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
           continue;
         }
 
-        const phoneNumberId = change.value?.metadata?.phone_number_id;
-        if (!phoneNumberId) continue;
-
+        if (change.field !== "messages") continue;
         const messages = change.value.messages;
         if (!messages?.length) continue;
+        const phoneNumberId = change.value?.metadata?.phone_number_id;
+        if (!phoneNumberId) {
+          console.warn("[whatsapp:webhook] signed inbound skipped", { reason: "missing_receiving_number", count: messages.length });
+          continue;
+        }
 
         // Resolve the owning tenant and primary or additional number for inbound messages.
         const inbound = await resolveInboundNumber(phoneNumberId);
-        if (!inbound) continue;
+        if (!inbound) {
+          console.warn("[whatsapp:webhook] signed inbound skipped", { reason: "unknown_receiving_number", count: messages.length });
+          continue;
+        }
         const tenant = await prisma.tenant.findUnique({
           where: { id: inbound.tenantId },
         });
-        if (!tenant) continue;
+        if (!tenant) {
+          console.warn("[whatsapp:webhook] signed inbound skipped", { reason: "workspace_unavailable", count: messages.length });
+          continue;
+        }
         const inboundWabaNumberId = inbound.wabaNumberId || null;
 
         // Inbound messages
         for (const msg of messages) {
+          // Username-only senders need a scoped identity and reply path. Until
+          // supported, retry them rather than merging everyone as +undefined.
+          if (typeof msg.from !== "string" || !/^[1-9]\d{6,14}$/.test(msg.from)) {
+            console.warn("[whatsapp:webhook] signed inbound unsupported sender", { reason: "missing_or_invalid_sender_phone", count: 1 });
+            throw new Error("Unsupported inbound sender identity");
+          }
           // Idempotency: Meta retries any 5xx for up to 7 days. If we've
           // already persisted this provider message id, skip every downstream
           // side-effect (contact upsert is OK to repeat, but outbound webhook
@@ -526,7 +566,10 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
             timestamp: msg.timestamp,
             referral: referralCreate,
           });
-          if (!inboundThread) continue;
+          if (!inboundThread) {
+            console.warn("[whatsapp:webhook] signed inbound skipped", { reason: "thread_unavailable_or_duplicate", count: 1 });
+            continue;
+          }
           const { conversation, existingConvo, now } = inboundThread;
           const assignedAgentId = conversation.agentId;
 
@@ -566,261 +609,287 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
             whatsappScope: { tenantId: tenant.id, contactId: contact.id, phoneNumberId },
             // Persist an unsubscribe before starting customer-facing automation.
             optOut: isOptOut ? { tenantId: tenant.id, contactId: contact.id } : undefined,
+            optInSource: isOptOut ? undefined : detectInboundOptIn(msg.text?.body)?.source ?? "inbound_message",
           });
           if (!inboundMessage) {
+            console.warn("[whatsapp:webhook] signed inbound skipped", { reason: "message_unavailable_or_duplicate", count: 1 });
             continue;
           }
-          if (inboundWabaNumberId && msg.id) {
-            void sendReadReceiptOnArrival({
-              tenantId: tenant.id, numberId: inboundWabaNumberId, phoneNumberId, providerMessageId: msg.id,
-            }).catch(() => { /* Receiving messages remains available during Meta outages. */ });
-          }
-          // A cart sent from the catalog becomes an order (once per message, ADR-074).
-          const cart = extractInboundCart(msg);
-          if (cart && msg.id) {
-            void import("../services/order.service")
-              .then(({ createOrderFromCart }) => createOrderFromCart({ tenantId: tenant.id, contactId: contact.id, messageId: msg.id!, cart }))
-              .catch((error) => console.warn("[whatsapp-cart] order not created", error instanceof Error ? error.message : error));
-          }
-          // Consent bookkeeping: STOP is saved above with the message; anything
-          // else may carry an opt-in (START, widget consent, opt-in link) or be
-          // the contact's first message.
-          if (isOptOut) {
-            void emitWebhookEvent(tenant.id, "CONTACT_OPTED_OUT", { contactId: contact.id, source: "keyword" });
-          } else {
-            await handleInboundOptIn({ tenantId: tenant.id, contactId: contact.id, text: msg.text?.body, at: inboundMessage.createdAt });
-          }
+          // Commit the complete inbound batch before acknowledging it. Provider
+          // calls and customer automation must never delay this durable boundary.
+          inboundFollowUps.push(async () => {
+            if (inboundWabaNumberId && msg.id) {
+              void sendReadReceiptOnArrival({
+                tenantId: tenant.id, numberId: inboundWabaNumberId, phoneNumberId, providerMessageId: msg.id,
+              }).catch(() => { /* Receiving messages remains available during Meta outages. */ });
+            }
+            // A cart sent from the catalog becomes an order (once per message, ADR-074).
+            const cart = extractInboundCart(msg);
+            if (cart && msg.id) {
+              void import("../services/order.service")
+                .then(({ createOrderFromCart }) => createOrderFromCart({ tenantId: tenant.id, contactId: contact.id, messageId: msg.id!, cart }))
+                .catch((error) => console.warn("[whatsapp-cart] order not created", error instanceof Error ? error.message : error));
+            }
+            // Consent changes commit above in message order. Only notification
+            // and automation are deferred, so START cannot overwrite a later STOP.
+            if (isOptOut) {
+              void emitWebhookEvent(tenant.id, "CONTACT_OPTED_OUT", { contactId: contact.id, source: "keyword" });
+            } else if (inboundMessage.inboundOptIn) {
+              await notifyInboundOptIn({ tenantId: tenant.id, contactId: contact.id, consent: inboundMessage.inboundOptIn })
+                .catch(() => console.warn("[whatsapp:webhook] consent follow-up failed"));
+            }
 
-          // Inbound media (image/video/audio/document/sticker): the message
-          // carries only a Meta media id. Fetch the bytes + store them, then
-          // patch mediaUrl/mediaType onto the row — fire-and-forget so the 200
-          // (already sent) and the thread aren't held on Meta's media API.
-          const inboundMedia = extractInboundMedia(msg);
-          if (inboundMedia) {
-            void (async () => {
-              let accessToken: string | null = null;
-              if (inboundWabaNumberId) {
-                const identity = await resolveSendIdentity(tenant.id, inboundWabaNumberId);
-                if (identity?.phoneNumberId === phoneNumberId) accessToken = identity.accessToken;
-              } else if (tenant.wabaPhoneNumber === phoneNumberId) {
-                accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
-              }
-              if (!accessToken) return;
+            // Inbound media (image/video/audio/document/sticker): the message
+            // carries only a Meta media id. Fetch the bytes + store them, then
+            // patch mediaUrl/mediaType onto the row — fire-and-forget so the 200
+            // (already sent) and the thread aren't held on Meta's media API.
+            const inboundMedia = extractInboundMedia(msg);
+            if (inboundMedia) {
+              void (async () => {
+                let accessToken: string | null = null;
+                if (inboundWabaNumberId) {
+                  const identity = await resolveSendIdentity(tenant.id, inboundWabaNumberId);
+                  if (identity?.phoneNumberId === phoneNumberId) accessToken = identity.accessToken;
+                } else if (tenant.wabaPhoneNumber === phoneNumberId) {
+                  accessToken = decryptTokenIfNeeded(tenant.wabaAccessToken);
+                }
+                if (!accessToken) return;
 
-              const stored = await downloadWhatsAppMedia({
-                mediaId: inboundMedia.mediaId,
-                phoneNumberId,
-                tenantId: tenant.id,
-                accessToken,
-              });
-              await prisma.message.update({
-                where: { id: inboundMessage.id, conversationId: conversation.id },
-                data: {
-                  mediaUrl: stored.mediaUrl,
-                  mediaType: inboundMedia.kind === "sticker" ? "image" : inboundMedia.kind,
-                },
-              });
-              emitToConversation(tenant.id, conversation.id, "conversation:updated", {
-                conversationId: conversation.id,
-              });
-            })().catch((error) =>
-              console.warn("[whatsapp:inbound-media]", (error as Error).message),
-            );
-          }
+                const stored = await downloadWhatsAppMedia({
+                  mediaId: inboundMedia.mediaId,
+                  phoneNumberId,
+                  tenantId: tenant.id,
+                  accessToken,
+                });
+                await prisma.message.update({
+                  where: { id: inboundMessage.id, conversationId: conversation.id },
+                  data: {
+                    mediaUrl: stored.mediaUrl,
+                    mediaType: inboundMedia.kind === "sticker" ? "image" : inboundMedia.kind,
+                  },
+                });
+                emitToConversation(tenant.id, conversation.id, "conversation:updated", {
+                  conversationId: conversation.id,
+                });
+              })().catch((error) =>
+                console.warn("[whatsapp:inbound-media]", (error as Error).message),
+              );
+            }
 
-          const realtimePayload = {
-            conversationId: conversation.id,
-            contactId: contact.id,
-            messageId: inboundMessage.id,
-            phoneNumber: contact.phoneNumber,
-            content: inboundBody,
-            createdAt: inboundMessage.createdAt.toISOString(),
-          };
-          // Inbox updates go to the same audience as direct conversation reads.
-          emitToConversation(
-            tenant.id,
-            conversation.id,
-            "message:received",
-            realtimePayload,
-          );
-          emitToConversation(tenant.id, conversation.id, "conversation:updated", {
-            conversationId: conversation.id,
-            lastMessageAt: now.toISOString(),
-            lastInboundAt: conversation.lastInboundAt?.toISOString() ?? null,
-            agentId: assignedAgentId,
-          });
-
-          if (!contactExisted) {
-            void enqueueBusinessWhatsAppAlert({
-              tenantId: tenant.id,
-              eventType: "NEW_CUSTOMER",
-              referenceId: contact.id,
-              details: "A new customer messaged your WhatsApp inbox.",
-            });
-          }
-          void notifyTenantInboundReply({
-            tenantId: tenant.id,
-            conversationId: conversation.id,
-            messageId: inboundMessage.id,
-            contactName: contact.name || contact.phoneNumber,
-            content: inboundBody,
-          }).catch((error) =>
-            console.warn("[whatsapp-notification] inbound alert failed", error),
-          );
-
-          // Emit MESSAGE_RECEIVED to subscribed webhooks (fire-and-forget).
-          void emitWebhookEvent(tenant.id, "MESSAGE_RECEIVED", realtimePayload);
-
-          // Run tenant automation rules (Settings → Automation). Fire-and-forget
-          // and fully error-swallowed so a misconfigured rule can never break
-          // the inbound path. A brand-new conversation also fires
-          // CONVERSATION_CREATED before MESSAGE_CREATED.
-          if (!isOptOut && !contact.optedOut) {
-            void fireAutomation({
-              tenantId: tenant.id,
-              conversationId: conversation.id,
-              events: existingConvo
-                ? ["MESSAGE_CREATED"]
-                : ["CONVERSATION_CREATED", "MESSAGE_CREATED"],
-              context: {
-                body: inboundBody,
-                channel: "whatsapp",
-                contactName: contact.name ?? "",
-                contactPhone: contact.phoneNumber,
-              },
-            });
-          }
-
-          // A notification preview follows the same assignment boundary as the inbox.
-          void sendToConversationViewers(tenant.id, conversation.id, {
-            title: contact.name || contact.phoneNumber,
-            body: inboundBody.length > 140
-              ? `${inboundBody.slice(0, 140)}…`
-              : inboundBody,
-            data: {
-              type: "message",
+            const realtimePayload = {
               conversationId: conversation.id,
               contactId: contact.id,
               messageId: inboundMessage.id,
-            },
-          }).catch((error) => console.warn("[push] inbound notification failed", error));
-
-          // NPS capture (Phase C): if this contact was asked an NPS score
-          // and this message is a 0–10, record it. Best-effort and
-          // fire-and-forget — a survey hiccup never blocks the webhook.
-          void captureNpsReply({
-            tenantId: tenant.id,
-            contactId: contact.id,
-            text: inboundBody,
-          }).catch(() => undefined);
-
-          // Form submissions have their own event. A first media message can
-          // trigger a flow without resuming one that is waiting for text.
-          const buttonId = msg.type === "interactive" && msg.interactive?.button_reply?.id;
-          const reply: ButtonReply | undefined = typeof buttonId === "string" && buttonId
-            ? { kind: "button", buttonId }
-            : msg.type === "text" && typeof msg.text?.body === "string"
-              ? { kind: "text", text: msg.text.body }
-              : undefined;
-          const replyText = reply?.kind === "button" ? reply.buttonId : flowReplyText;
-          // A shared pin can answer a waiting "Ask for location" step. It never starts other bots.
-          const sharedLocation = msg.type === "location" ? extractInboundLocation(msg) ?? undefined : undefined;
-          if ((replyText || inboundMessage.isFirstMessage || sharedLocation) && !msg.interactive?.nfm_reply && !isOptOut && !contact.optedOut) {
-            const freshContact = await prisma.contact.findFirst({
-              where: { id: contact.id, tenantId: tenant.id },
-              select: { optedOut: true },
+              phoneNumber: contact.phoneNumber,
+              content: inboundBody,
+              createdAt: inboundMessage.createdAt.toISOString(),
+            };
+            // Inbox updates go to the same audience as direct conversation reads.
+            emitToConversation(
+              tenant.id,
+              conversation.id,
+              "message:received",
+              realtimePayload,
+            );
+            emitToConversation(tenant.id, conversation.id, "conversation:updated", {
+              conversationId: conversation.id,
+              lastMessageAt: now.toISOString(),
+              lastInboundAt: conversation.lastInboundAt?.toISOString() ?? null,
+              agentId: assignedAgentId,
             });
-            if (freshContact && !freshContact.optedOut) {
-              const timestamp = Number(msg.timestamp);
-              const providerInboundAt = Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp * 1000) : null;
-              const inboundAt = providerInboundAt && Number.isFinite(providerInboundAt.getTime()) ? providerInboundAt : inboundMessage.createdAt;
-              void (async () => {
-                // "Already paid" on payment reminders (ADR-090) comes before chatbots.
-                if (replyText) {
-                  const isButton = msg.type === "button" || (msg.type === "interactive" && Boolean(msg.interactive?.button_reply));
-                  const button = isButton && typeof quotedProviderId === "string" && quotedProviderId
-                    ? { senderPhoneNumberId: phoneNumberId, providerMessageId: quotedProviderId, labels: [replyText, inboundBody] }
-                    : undefined;
-                  if (await handlePaymentClaimInbound({
+
+            if (!contactExisted) {
+              void enqueueBusinessWhatsAppAlert({
+                tenantId: tenant.id,
+                eventType: "NEW_CUSTOMER",
+                referenceId: contact.id,
+                details: "A new customer messaged your WhatsApp inbox.",
+              });
+            }
+            void notifyTenantInboundReply({
+              tenantId: tenant.id,
+              conversationId: conversation.id,
+              messageId: inboundMessage.id,
+              contactName: contact.name || contact.phoneNumber,
+              content: inboundBody,
+            }).catch((error) =>
+              console.warn("[whatsapp-notification] inbound alert failed", error),
+            );
+
+            // Emit MESSAGE_RECEIVED to subscribed webhooks (fire-and-forget).
+            // Only an explicit signed Meta reply context can bind an inbound
+            // reply to a business intent. Never guess the latest by phone.
+            const exactCorrelation = quotedProviderId ? await exactEventCorrelation({ tenantId: tenant.id, wabaId: entry.id,
+              phoneNumberId, relatedProviderMessageId: quotedProviderId, conversationId: conversation.id, phoneNumber: contact.phoneNumber }).catch(() => null) : null;
+            void emitWebhookEvent(tenant.id, "MESSAGE_RECEIVED", { ...realtimePayload, providerMessageId: msg.id,
+              ...(exactCorrelation ? { exactCorrelation } : {}) });
+
+            // Run tenant automation rules (Settings → Automation). Fire-and-forget
+            // and fully error-swallowed so a misconfigured rule can never break
+            // the inbound path. A brand-new conversation also fires
+            // CONVERSATION_CREATED before MESSAGE_CREATED.
+            if (!isOptOut && !contact.optedOut) {
+              void fireAutomation({
+                tenantId: tenant.id,
+                conversationId: conversation.id,
+                events: existingConvo
+                  ? ["MESSAGE_CREATED"]
+                  : ["CONVERSATION_CREATED", "MESSAGE_CREATED"],
+                context: {
+                  body: inboundBody,
+                  channel: "whatsapp",
+                  contactName: contact.name ?? "",
+                  contactPhone: contact.phoneNumber,
+                },
+              });
+            }
+
+            // A notification preview follows the same assignment boundary as the inbox.
+            void sendToConversationViewers(tenant.id, conversation.id, {
+              title: contact.name || contact.phoneNumber,
+              body: inboundBody.length > 140
+                ? `${inboundBody.slice(0, 140)}…`
+                : inboundBody,
+              data: {
+                type: "message",
+                conversationId: conversation.id,
+                contactId: contact.id,
+                messageId: inboundMessage.id,
+              },
+            }).catch((error) => console.warn("[push] inbound notification failed", error));
+
+            // NPS capture (Phase C): if this contact was asked an NPS score
+            // and this message is a 0–10, record it. Best-effort and
+            // fire-and-forget — a survey hiccup never blocks the webhook.
+            void captureNpsReply({
+              tenantId: tenant.id,
+              contactId: contact.id,
+              text: inboundBody,
+            }).catch(() => undefined);
+
+            // Form submissions have their own event. A first media message can
+            // trigger a flow without resuming one that is waiting for text.
+            const buttonId = msg.type === "interactive" && msg.interactive?.button_reply?.id;
+            const reply: ButtonReply | undefined = typeof buttonId === "string" && buttonId
+              ? { kind: "button", buttonId }
+              : msg.type === "text" && typeof msg.text?.body === "string"
+                ? { kind: "text", text: msg.text.body }
+                : undefined;
+            const replyText = reply?.kind === "button" ? reply.buttonId : flowReplyText;
+            // A shared pin can answer a waiting "Ask for location" step. It never starts other bots.
+            const sharedLocation = msg.type === "location" ? extractInboundLocation(msg) ?? undefined : undefined;
+            if ((replyText || inboundMessage.isFirstMessage || sharedLocation) && !msg.interactive?.nfm_reply && !isOptOut && !contact.optedOut) {
+              const freshContact = await prisma.contact.findFirst({
+                where: { id: contact.id, tenantId: tenant.id },
+                select: { optedOut: true },
+              });
+              if (freshContact && !freshContact.optedOut) {
+                const timestamp = Number(msg.timestamp);
+                const providerInboundAt = Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp * 1000) : null;
+                const inboundAt = providerInboundAt && Number.isFinite(providerInboundAt.getTime()) ? providerInboundAt : inboundMessage.createdAt;
+                void (async () => {
+                  // "Already paid" on payment reminders (ADR-090) comes before chatbots.
+                  if (replyText) {
+                    const isButton = msg.type === "button" || (msg.type === "interactive" && Boolean(msg.interactive?.button_reply));
+                    const button = isButton && typeof quotedProviderId === "string" && quotedProviderId
+                      ? { senderPhoneNumberId: phoneNumberId, providerMessageId: quotedProviderId, labels: [replyText, inboundBody] }
+                      : undefined;
+                    if (await handlePaymentClaimInbound({
+                      tenantId: tenant.id,
+                      contactId: contact.id,
+                      conversationId: conversation.id,
+                      button,
+                      typedText: msg.type === "text" ? msg.text?.body : null,
+                      // Meta sends whole seconds. A prompt opened in the same
+                      // second is eligible for the customer's reply.
+                      inboundAt: providerInboundAt && Number.isFinite(providerInboundAt.getTime())
+                        ? new Date(inboundAt.getTime() + 999) : inboundAt,
+                    })) return;
+                  }
+                  if ((replyText || sharedLocation) && await resumeWaitingFlowRuns({
                     tenantId: tenant.id,
                     contactId: contact.id,
                     conversationId: conversation.id,
-                    button,
-                    typedText: msg.type === "text" ? msg.text?.body : null,
-                    // Meta sends whole seconds. A prompt opened in the same
-                    // second is eligible for the customer's reply.
-                    inboundAt: providerInboundAt && Number.isFinite(providerInboundAt.getTime())
-                      ? new Date(inboundAt.getTime() + 999) : inboundAt,
+                    inboundText: replyText ?? "",
+                    reply,
+                    location: sharedLocation,
+                    inboundAt,
                   })) return;
+                  if (!replyText && !inboundMessage.isFirstMessage) return;
+                  await dispatchInboundMessageFlows({
+                    tenantId: tenant.id,
+                    contactId: contact.id,
+                    conversationId: conversation.id,
+                    text: replyText ?? "",
+                    label: replyText ? inboundBody : undefined,
+                    firstMessage: inboundMessage.isFirstMessage,
+                    inboundAt: inboundMessage.createdAt,
+                    adReferral: referral && (referral.source_type === "ad" || referral.ctwa_clid)
+                      ? { adId: referral.source_id ?? null, headline: referral.headline ?? null }
+                      : undefined,
+                  });
+                })();
+              }
+            }
+
+            // Auto-score on first-ever inbound from a brand-new contact.
+            // Skips silently if Anthropic key isn't set — never blocks webhook.
+            const isFirstInbound = !contactExisted;
+            if (isFirstInbound) {
+              void (async () => {
+                try {
+                  const ageDays = Math.floor(
+                    (Date.now() - contact.createdAt.getTime()) / 86_400_000,
+                  );
+                  const result = await scoreLead(tenant.id, {
+                    contactName: contact.name,
+                    tags: contact.tags,
+                    customFields: {},
+                    daysSinceCreated: ageDays,
+                    daysSinceLastInteraction: 0,
+                    inboundMessages: 1,
+                    outboundMessages: 0,
+                    openLeadsCount: 0,
+                    leadTitles: [],
+                  });
+                  await prisma.contact.update({
+                    where: { id: contact.id },
+                    data: {
+                      aiScore: Math.max(0, Math.min(1, result.probability)),
+                    },
+                  });
+                } catch (err) {
+                  // Don't surface — the AI key may not be configured.
+                  console.warn(
+                    "[whatsapp:auto-score] skipped:",
+                    (err as Error).message,
+                  );
                 }
-                if ((replyText || sharedLocation) && await resumeWaitingFlowRuns({
-                  tenantId: tenant.id,
-                  contactId: contact.id,
-                  conversationId: conversation.id,
-                  inboundText: replyText ?? "",
-                  reply,
-                  location: sharedLocation,
-                  inboundAt,
-                })) return;
-                if (!replyText && !inboundMessage.isFirstMessage) return;
-                await dispatchInboundMessageFlows({
-                  tenantId: tenant.id,
-                  contactId: contact.id,
-                  conversationId: conversation.id,
-                  text: replyText ?? "",
-                  label: replyText ? inboundBody : undefined,
-                  firstMessage: inboundMessage.isFirstMessage,
-                  inboundAt: inboundMessage.createdAt,
-                  adReferral: referral && (referral.source_type === "ad" || referral.ctwa_clid)
-                    ? { adId: referral.source_id ?? null, headline: referral.headline ?? null }
-                    : undefined,
-                });
               })();
             }
-          }
-
-          // Auto-score on first-ever inbound from a brand-new contact.
-          // Skips silently if Anthropic key isn't set — never blocks webhook.
-          const isFirstInbound = !contactExisted;
-          if (isFirstInbound) {
-            void (async () => {
-              try {
-                const ageDays = Math.floor(
-                  (Date.now() - contact.createdAt.getTime()) / 86_400_000,
-                );
-                const result = await scoreLead(tenant.id, {
-                  contactName: contact.name,
-                  tags: contact.tags,
-                  customFields: {},
-                  daysSinceCreated: ageDays,
-                  daysSinceLastInteraction: 0,
-                  inboundMessages: 1,
-                  outboundMessages: 0,
-                  openLeadsCount: 0,
-                  leadTitles: [],
-                });
-                await prisma.contact.update({
-                  where: { id: contact.id },
-                  data: {
-                    aiScore: Math.max(0, Math.min(1, result.probability)),
-                  },
-                });
-              } catch (err) {
-                // Don't surface — the AI key may not be configured.
-                console.warn(
-                  "[whatsapp:auto-score] skipped:",
-                  (err as Error).message,
-                );
-              }
-            })();
-          }
+          });
         }
 
       }
     }
-  } catch (err) {
-    console.error("[whatsapp:webhook] processing error", err);
+    if (!res.headersSent) res.status(200).send("EVENT_RECEIVED");
+  } catch {
+    // Do not expose provider payloads, contact data or database diagnostics.
+    // A transient persistence failure must be retried by Meta, never ACKed.
+    console.error("[whatsapp:webhook] inbound persistence failed");
+    if (!res.headersSent) res.status(503).send("Temporarily unavailable");
   } finally {
+    // Also run follow-ups for messages committed before a later batch item
+    // failed. Provider-id dedupe prevents another invocation on Meta's retry.
+    void (async () => {
+      for (const followUp of inboundFollowUps) {
+        try { await followUp(); }
+        catch { console.warn("[whatsapp:webhook] inbound follow-up failed"); }
+      }
+    })();
+    for (const call of persistedCalls) {
+      void refreshCallViewers(call).catch(() => console.warn("[whatsapp:webhook] call view refresh failed"));
+    }
     // Let the Inbox record the inbound timestamp before a chatbot replies.
     // A later form failure does not suppress follow-up for a committed form.
     for (const notify of formNotifications) {

@@ -69,12 +69,23 @@ export function AiCommandBar() {
   const [result, setResult] = useState<Result | null>(null);
   const [flowId, setFlowId] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const launcher = useRef<HTMLButtonElement>(null);
+  const previousFocus = useRef<HTMLElement | null>(null);
 
   useEffect(() => { setHidden(readHidden()); }, []);
 
   const show = useCallback(() => {
+    if (!open) previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setOpen(true);
     requestAnimationFrame(() => input.current?.focus());
+  }, [open]);
+
+  const close = useCallback(() => {
+    setOpen(false);
+    requestAnimationFrame(() => {
+      if (previousFocus.current?.isConnected) previousFocus.current.focus();
+      else launcher.current?.focus();
+    });
   }, []);
 
   useEffect(() => {
@@ -83,12 +94,12 @@ export function AiCommandBar() {
         event.preventDefault();
         show();
       } else if (event.key === "Escape" && open) {
-        setOpen(false);
+        close();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, show]);
+  }, [close, open, show]);
 
   async function draft(event?: FormEvent) {
     event?.preventDefault();
@@ -120,28 +131,23 @@ export function AiCommandBar() {
     }
   }
 
-  if (!open) {
-    if (hidden) return null;
-    return (
-      <div className="mb-3 flex justify-end" aria-label="AI drafting tools">
-        <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1 shadow-lg">
-          <button type="button" onClick={show} className="flex min-h-10 items-center gap-2 rounded-full px-4 text-sm font-semibold text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)]">
-            <Sparkles aria-hidden="true" className="size-4 text-[var(--nx-console-accent,#16a34a)]" />
-            Draft with AI
-            <kbd className="hidden rounded border border-[var(--nx-border)] px-1.5 font-mono text-[10px] text-[var(--nx-subtle)] sm:inline">⌘J</kbd>
+  return (
+    <>
+      {!hidden && <div className={`mb-2 flex justify-end ${open ? "invisible" : ""}`} aria-label="AI drafting tools" aria-hidden={open || undefined}>
+        <div className="pointer-events-auto inline-flex max-w-full items-center gap-0.5 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-0.5 shadow-sm">
+          <button ref={launcher} type="button" onClick={show} aria-label="Draft with AI" aria-haspopup="dialog" title="Draft with AI (⌘J / Ctrl+J)" className="inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nx-console-accent,#16a34a)]">
+            <Sparkles aria-hidden="true" className="size-3.5 text-[var(--nx-console-accent,#16a34a)]" />
+            AI draft
+            <kbd aria-hidden="true" className="hidden rounded border border-[var(--nx-border)] px-1 font-mono text-[9px] text-[var(--nx-subtle)] lg:inline">⌘J</kbd>
           </button>
           <button type="button" aria-label="Hide the AI bar (⌘J still opens it)" title="Hide (⌘J still opens it)" onClick={() => { setHidden(true); writeHidden(true); }}
-            className="grid size-8 place-items-center rounded-full text-[var(--nx-subtle)] hover:bg-[var(--nx-surface-raised)] hover:text-[var(--nx-text)]">
-            <X aria-hidden="true" className="size-3.5" />
+            className="grid size-7 place-items-center rounded-md text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)] hover:text-[var(--nx-text)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nx-console-accent,#16a34a)]">
+            <X aria-hidden="true" className="size-3" />
           </button>
         </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="fixed inset-x-0 bottom-20 z-40 flex justify-center px-3 md:bottom-5">
-      <section role="dialog" aria-label="Draft with AI" className="w-full max-w-2xl rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 shadow-2xl">
+      </div>}
+    {open && <div className="pointer-events-none fixed inset-x-0 bottom-20 z-40 flex justify-center px-3 md:bottom-5">
+      <section role="dialog" aria-label="Draft with AI" className="pointer-events-auto max-h-[calc(100dvh-7rem)] w-full max-w-lg overflow-y-auto overscroll-contain rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3 shadow-xl md:max-h-[min(36rem,calc(100dvh-2.5rem))]">
         <div className="mb-3 flex items-center justify-between gap-2">
           <p className="flex items-center gap-2 text-sm font-bold text-[var(--nx-text)]">
             <Sparkles aria-hidden="true" className="size-4 text-[var(--nx-console-accent,#16a34a)]" />Draft with AI
@@ -152,7 +158,7 @@ export function AiCommandBar() {
                 Show bar on screens
               </button>
             )}
-            <button type="button" aria-label="Close" onClick={() => setOpen(false)} className="grid size-8 place-items-center rounded-full text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)]">
+            <button type="button" aria-label="Close" onClick={close} className="grid size-8 place-items-center rounded-lg text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nx-console-accent,#16a34a)]">
               <X aria-hidden="true" className="size-4" />
             </button>
           </div>
@@ -255,6 +261,7 @@ export function AiCommandBar() {
           </div>
         )}
       </section>
-    </div>
+    </div>}
+    </>
   );
 }

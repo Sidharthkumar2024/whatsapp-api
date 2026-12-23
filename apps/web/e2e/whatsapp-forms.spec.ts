@@ -169,6 +169,7 @@ test("maps a form answer to a compatible contact field, persists the selection a
 
 test("reorders a draft by keyboard and native pointer drag, previews unsaved JSON, then saves the new order", async ({ page, baseURL }) => {
   if (!baseURL) throw new Error("The forms test requires a base URL.");
+  await page.setViewportSize({ width: 1280, height: 1100 });
   const state = await mockForms(page, baseURL);
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   const fields = page.getByRole("group", { name: /^Field \d+$/ });
@@ -183,7 +184,7 @@ test("reorders a draft by keyboard and native pointer drag, previews unsaved JSO
 
   const lastField = fields.nth(2);
   await lastField.scrollIntoViewIfNeeded();
-  await fields.nth(0).getByTestId("form-field-drag-handle").dragTo(lastField);
+  await fields.nth(0).getByTestId("form-field-drag-handle").dragTo(lastField, { targetPosition: { x: 16, y: 64 } });
   await expect(page.getByLabel("Field 1 label")).toHaveValue("Your name");
   await expect(page.getByLabel("Field 2 label")).toHaveValue("Preferred date");
   await expect(page.getByLabel("Field 3 label")).toHaveValue("Email");

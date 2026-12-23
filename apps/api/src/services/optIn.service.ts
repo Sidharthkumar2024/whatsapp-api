@@ -93,6 +93,25 @@ export async function recordOptIn(args: {
   return { changed: r.count > 0, resubscribed: false };
 }
 
+export type RecordedInboundOptIn = { source: string; changed: boolean; resubscribed: boolean };
+
+/** Follow-ups for consent that has already committed with its inbound message. */
+export async function notifyInboundOptIn(args: { tenantId: string; contactId: string; consent: RecordedInboundOptIn }) {
+  const { source, changed, resubscribed } = args.consent;
+  if (source === "inbound_message" || !changed) return;
+  const [{ dispatchFlowTriggers }, { emitWebhookEvent }] = await Promise.all([
+    import("./flow/flowTrigger.service"),
+    import("./webhook.service"),
+  ]);
+  void dispatchFlowTriggers({
+    tenantId: args.tenantId, trigger: "opt_in", contactId: args.contactId,
+    initialVars: { consentSource: source },
+  });
+  void emitWebhookEvent(args.tenantId, "CONTACT_OPTED_IN", {
+    contactId: args.contactId, source, resubscribed,
+  });
+}
+
 /**
  * After an inbound message is stored: record an explicit opt-in it carries,
  * or the implicit first-message opt-in. Explicit ones start Opt-in chatbots
@@ -105,19 +124,7 @@ export async function handleInboundOptIn(args: { tenantId: string; contactId: st
     const result = await recordOptIn({
       tenantId: args.tenantId, contactId: args.contactId, source: explicit?.source ?? "inbound_message", at: args.at,
     });
-    if (explicit && result.changed) {
-      const [{ dispatchFlowTriggers }, { emitWebhookEvent }] = await Promise.all([
-        import("./flow/flowTrigger.service"),
-        import("./webhook.service"),
-      ]);
-      void dispatchFlowTriggers({
-        tenantId: args.tenantId, trigger: "opt_in", contactId: args.contactId,
-        initialVars: { consentSource: explicit.source },
-      });
-      void emitWebhookEvent(args.tenantId, "CONTACT_OPTED_IN", {
-        contactId: args.contactId, source: explicit.source, resubscribed: result.resubscribed,
-      });
-    }
+    await notifyInboundOptIn({ ...args, consent: { source: explicit?.source ?? "inbound_message", ...result } });
     return { explicit: explicit?.source ?? null, ...result };
   } catch (err) {
     console.warn("[opt-in] could not record", (err as Error).message);

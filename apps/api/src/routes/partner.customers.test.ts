@@ -8,6 +8,10 @@ import partners from "./partner.routes";
 
 const mocks = vi.hoisted(() => ({
   partnerLookup: vi.fn(),
+  accountLookup: vi.fn(),
+  directUserUpdate: vi.fn(),
+  clearTrusted: vi.fn(),
+  disconnectVersion: vi.fn(),
   customerList: vi.fn(),
   domains: vi.fn(),
   transaction: vi.fn(),
@@ -31,13 +35,14 @@ vi.mock("@nexaflow/db", async (importOriginal) => ({
     tenant: { findFirst: mocks.partnerLookup, findMany: mocks.customerList, count: vi.fn() },
     domain: { findMany: mocks.domains },
     $transaction: mocks.transaction,
+    user: { findFirst: mocks.adminLookup, findUnique: mocks.accountLookup, update: mocks.directUserUpdate },
   },
 }));
 vi.mock("../middleware/auth", () => ({
   requireAuth: (_req: Request, _res: Response, next: NextFunction) => next(),
   requireTenantScope: (_req: Request, _res: Response, next: NextFunction) => next(),
 }));
-vi.mock("../services/auth.service", () => ({ authService: { hashPassword: vi.fn(async () => "fixture-hash") } }));
+vi.mock("../services/auth.service", () => ({ authService: { hashPassword: vi.fn(async () => "fixture-hash"), comparePassword: vi.fn(async () => true) } }));
 vi.mock("../services/audit.service", () => ({ logAudit: vi.fn(), extractRequestMeta: () => ({}) }));
 vi.mock("../lib/redis", async (importOriginal) => ({
   ...await importOriginal<typeof import("../lib/redis")>(),
@@ -50,6 +55,14 @@ vi.mock("../services/platformSettings.service", async (importOriginal) => ({
 vi.mock("../services/customerProvisioning.service", async (importOriginal) => ({
   ...await importOriginal<typeof import("../services/customerProvisioning.service")>(),
   sendInviteEmail: mocks.invite,
+}));
+
+vi.mock("../services/signInSecurity.service", () => ({ clearTrustedDevices: mocks.clearTrusted }));
+vi.mock("../lib/realtime", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../lib/realtime")>(), disconnectAccountSessionVersion: mocks.disconnectVersion,
+}));
+vi.mock("../services/email.service", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../services/email.service")>(), sendEmail: vi.fn(async () => {}),
 }));
 
 const customer = { id: "customer-1", name: "Salon", parentTenantId: "partner-1", status: "ACTIVE", subscriptions: [] };
@@ -308,5 +321,61 @@ describe("partner team ownership", () => {
     mocks.transaction.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError("retry", { code: "P2034", clientVersion: "5.22.0" }));
     expect((await write(team(), "DELETE", undefined)).status).toBe(409);
     expect(mocks.invalidate).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("password replacement invalidates old account sessions", () => {
+  it("revokes the customer admin version after authorized recovery and keeps credentials out of the response", async () => {
+    mocks.partnerLookup.mockImplementation(async ({ where }) => where.id === "customer-1" ? customer : { id: "partner-1", partnerModel: null, partnerMarginEnabled: false });
+    mocks.adminLookup.mockResolvedValue({ id: "customer-admin", name: "Owner", email: "owner@example.test", status: "ACTIVE", authSessionVersion: 7 });
+    mocks.directUserUpdate.mockImplementation(async ({ data }) => ({
+      id: "customer-admin", name: "Owner", email: "owner@example.test", status: "ACTIVE",
+      authSessionVersion: 7 + (data.authSessionVersion?.increment ?? 0),
+    }));
+    const response = await write(base + "/customer-1/admin-reset", "POST", {});
+    expect(response.status).toBe(200);
+    expect(mocks.directUserUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: "customer-admin", tenantId: "customer-1" }),
+      data: expect.objectContaining({ authSessionVersion: { increment: 1 } }),
+    }));
+    expect(mocks.disconnectVersion).toHaveBeenCalledWith("customer-admin", 7);
+    expect(mocks.invalidate).toHaveBeenCalledWith("customer-admin");
+    expect(mocks.clearTrusted).toHaveBeenCalledWith("customer-admin");
+    expect((await response.json()).data.admin).not.toHaveProperty("authSessionVersion");
+  });
+  it("keeps STAFF from customer recovery", async () => {
+    expect((await write(base + "/customer-1/admin-reset", "POST", {}, "STAFF")).status).toBe(403);
+    expect(mocks.directUserUpdate).not.toHaveBeenCalled();
+  });
+  it("revokes only the replaced partner session version on a valid password change", async () => {
+    mocks.accountLookup.mockResolvedValue({ id: "partner-admin", password: "old-hash", authSessionVersion: 4 });
+    mocks.directUserUpdate.mockResolvedValue({ authSessionVersion: 5 });
+    const response = await fetch(base.replace("/customers", "/account/password"), {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ currentPassword: "old-password", newPassword: "new-password" }),
+    });
+    expect(response.status).toBe(200);
+    expect(mocks.directUserUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: "partner-admin", tenantId: "partner-1", password: "old-hash" }),
+      data: expect.objectContaining({ authSessionVersion: { increment: 1 } }),
+    }));
+    expect(mocks.disconnectVersion).toHaveBeenCalledExactlyOnceWith("partner-admin", 4);
+    expect(mocks.invalidate).toHaveBeenCalledWith("partner-admin");
+  });
+});
+
+
+describe("password-change authentication control", () => {
+  it("refuses a wrong current password without changing or revoking anything", async () => {
+    mocks.accountLookup.mockResolvedValue({ id: "partner-admin", password: "old-hash", authSessionVersion: 4 });
+    const { authService } = await import("../services/auth.service");
+    vi.mocked(authService.comparePassword).mockResolvedValueOnce(false);
+    const response = await fetch(base.replace("/customers", "/account/password"), {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ currentPassword: "wrong-password", newPassword: "new-password" }),
+    });
+    expect(response.status).toBe(401);
+    expect(mocks.directUserUpdate).not.toHaveBeenCalled();
+    expect(mocks.disconnectVersion).not.toHaveBeenCalled();
+    expect(mocks.clearTrusted).not.toHaveBeenCalled();
   });
 });

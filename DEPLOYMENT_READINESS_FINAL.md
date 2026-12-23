@@ -1,5 +1,13 @@
 # ✅ Deployment Readiness Checklist - FINAL VERIFICATION
 
+> **Historical June 2026 record. This is not current deployment approval.**
+> Its host, branch, commit and READY status below apply only to that dated
+> release. Do not execute its bootstrap command for the December worktree.
+> Current supported procedures are in [docs/DEPLOY_VPS.md](docs/DEPLOY_VPS.md).
+> The 5 December user instruction is to finish remaining product, Android,
+> documentation and provider readiness before starting deployment. Current
+> source/local evidence is in [the current verification record](docs/CURRENT_LOCAL_VERIFICATION_2026-12-04.md).
+
 **Date**: June 16, 2026  
 **Branch**: codex/nexaflow-v2-platform  
 **Server**: 187.127.172.138  

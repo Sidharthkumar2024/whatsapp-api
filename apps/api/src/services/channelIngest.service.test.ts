@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  outbox: vi.fn(), destUpdate: vi.fn(), cancel: vi.fn(), pause: vi.fn(),
   transaction: vi.fn(), lock: vi.fn(), replay: vi.fn(), accounts: vi.fn(), tenant: vi.fn(),
   contactUpsert: vi.fn(),
   convFindFirst: vi.fn(),
@@ -27,6 +28,7 @@ vi.mock("@nexaflow/db", async (importOriginal) => {
     },
   };
 });
+vi.mock("./nativeAiReplyOutbox.service", () => ({ createNativeAiReplyOutbox: mocks.outbox }));
 vi.mock("../lib/realtime", () => ({
   emitToConversation: mocks.emitToConversation,
 }));
@@ -41,8 +43,8 @@ import {
 beforeEach(() => {
   Object.values(mocks).forEach((m) => (m as ReturnType<typeof vi.fn>).mockReset());
   mocks.transaction.mockImplementation(async work => work({
-    $executeRaw: mocks.lock, tenant: { findFirst: mocks.tenant }, instagramAccount: { findMany: mocks.accounts }, socialAccount: { findMany: mocks.accounts },
-    contact: { upsert: mocks.contactUpsert }, conversation: { findFirst: mocks.convFindFirst, create: mocks.convCreate, update: mocks.convUpdate },
+    $executeRaw: mocks.lock, tenant: { findFirst: mocks.tenant }, instagramAccount: { findMany: mocks.accounts }, socialAccount: { findMany: mocks.accounts }, telegramBotConnection: { findMany: mocks.accounts }, telegramChatDestination: { updateMany: mocks.destUpdate }, telegramOutbound: { updateMany: mocks.cancel },
+    contact: { upsert: mocks.contactUpsert }, conversation: { findFirst: mocks.convFindFirst, create: mocks.convCreate, update: mocks.convUpdate, updateMany: mocks.pause },
     message: { findUnique: mocks.replay, create: mocks.msgCreate },
   }));
   mocks.accounts.mockResolvedValue([{ tenantId: "t1" }]); mocks.tenant.mockResolvedValue({ id: "t1" }); mocks.replay.mockResolvedValue(null);
@@ -154,4 +156,23 @@ describe("social message identity and durable dedupe", () => {
     }
     expect(mocks.contactUpsert).not.toHaveBeenCalled();
   });
+});
+
+it("Telegram STOP revokes recipient and queued work transactionally before any native reply", async () => {
+  await ingestInboundChannelMessage({ tenantId: "t1", channel: "TELEGRAM", externalId: "123", receivingAccountId: "bot1", receivingAccountEpoch: 4, providerMessageId: "123:7", text: "STOP", nativeReplyEligible: true, telegramConsent: "STOP" });
+  expect(mocks.contactUpsert).toHaveBeenCalledWith(expect.objectContaining({ update: expect.objectContaining({ optedOut: true }), create: expect.objectContaining({ optedOut: true, channel: "TELEGRAM" }) }));
+  expect(mocks.destUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "REVOKED" }) }));
+  expect(mocks.cancel).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "CANCELLED" }) }));
+  expect(mocks.pause).toHaveBeenCalledWith(expect.objectContaining({ data: { chatbotPaused: true, chatbotPausedUntil: null } }));
+  expect(mocks.outbox).not.toHaveBeenCalled();
+});
+it("private /start restores Telegram recipient permission without unpausing an operator pause", async () => {
+  await ingestInboundChannelMessage({ tenantId: "t1", channel: "TELEGRAM", externalId: "123", receivingAccountId: "bot1", receivingAccountEpoch: 4, providerMessageId: "123:8", text: "/start", nativeReplyEligible: false, telegramConsent: "START" });
+  expect(mocks.contactUpsert).toHaveBeenCalledWith(expect.objectContaining({ update: expect.objectContaining({ optedOut: false }) }));
+  expect(mocks.destUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "AUTHORIZED" }) }));
+  expect(mocks.pause).not.toHaveBeenCalled();
+});
+it("requires current webhook epoch for Telegram provider identities", async () => {
+  await expect(ingestInboundChannelMessage({ tenantId: "t1", channel: "TELEGRAM", externalId: "123", receivingAccountId: "bot1", providerMessageId: "123:8", text: "Hi" })).rejects.toThrow("epoch");
+  expect(mocks.transaction).not.toHaveBeenCalled();
 });

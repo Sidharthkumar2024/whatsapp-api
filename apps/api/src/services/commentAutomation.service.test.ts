@@ -12,7 +12,8 @@ const m = vi.hoisted(() => ({
 vi.mock("@nexaflow/db", async () => {
   class PrismaClientKnownRequestError extends Error {
     code: string;
-    constructor(message: string, { code }: { code: string }) { super(message); this.code = code; }
+    meta?: Record<string, unknown>;
+    constructor(message: string, { code, meta }: { code: string; meta?: Record<string, unknown> }) { super(message); this.code = code; this.meta = meta; }
   }
   return {
     Prisma: { PrismaClientKnownRequestError },
@@ -21,7 +22,7 @@ vi.mock("@nexaflow/db", async () => {
     prisma: {
       instagramAccount: { findMany: m.igAccount },
       socialAccount: { findMany: m.fbPage },
-      instagramAutoReply: { findMany: m.rules, updateMany: m.hit },
+      instagramAutoReply: { findMany: m.rules, update: m.hit },
       commentReplyLog: { create: m.logCreate, update: m.logUpdate },
     },
   };
@@ -31,6 +32,7 @@ vi.mock("../lib/tokenCrypto", () => ({ decryptTokenIfNeeded: (v: string | null) 
 import { Prisma } from "@nexaflow/db";
 import {
   buildCommentReplies,
+  commentSenderRuleKey,
   fillCommentReply,
   handleCommentEvent,
   matchCommentRule,
@@ -120,7 +122,7 @@ describe("handleCommentEvent", () => {
     m.rules.mockResolvedValue([rule()]);
     m.logCreate.mockResolvedValue({ id: "log-1" });
     m.logUpdate.mockResolvedValue({});
-    m.hit.mockResolvedValue({ count: 1 });
+    m.hit.mockResolvedValue({ hitCount: 1 });
   });
   afterEach(() => vi.unstubAllGlobals());
 
@@ -128,7 +130,11 @@ describe("handleCommentEvent", () => {
     expect(await handleCommentEvent(igEvent)).toEqual({ status: "sent", tenantId: "t-1", ruleId: "r1" });
     expect(m.rules).toHaveBeenCalledWith({ where: { tenantId: "t-1", trigger: "COMMENT", enabled: true } });
     expect(m.logCreate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ tenantId: "t-1", platform: "INSTAGRAM", commentId: "c-1" }) }));
-    expect(m.hit).toHaveBeenCalledWith({ where: { id: "r1", tenantId: "t-1" }, data: { hitCount: { increment: 1 }, lastHitAt: expect.any(Date) } });
+    expect(m.hit).toHaveBeenCalledWith({
+      where: { id: "r1", tenantId: "t-1", enabled: true },
+      data: { hitCount: { increment: 1 }, lastHitAt: expect.any(Date) },
+      select: { hitCount: true },
+    });
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toMatch(/\/page-7\/messages$/);
     expect(init.headers.Authorization).toBe("Bearer tok");
@@ -140,6 +146,109 @@ describe("handleCommentEvent", () => {
     expect(await handleCommentEvent(igEvent)).toEqual({ status: "duplicate" });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(m.hit).not.toHaveBeenCalled();
+  });
+
+  it("scopes the once-per-sender key by tenant, rule, platform, account and sender without storing identity", () => {
+    const key = commentSenderRuleKey("t-1", "r1", igEvent);
+    expect(key).toMatch(/^[a-f0-9]{64}$/);
+    const secondComment = { ...igEvent, commentId: "another-comment" };
+    expect(commentSenderRuleKey("t-1", "r1", secondComment)).toBe(key);
+    const otherKeys = [
+      commentSenderRuleKey("t-2", "r1", igEvent),
+      commentSenderRuleKey("t-1", "r2", igEvent),
+      commentSenderRuleKey("t-1", "r1", { ...igEvent, platform: "FACEBOOK" }),
+      commentSenderRuleKey("t-1", "r1", { ...igEvent, accountId: "another-account" }),
+      commentSenderRuleKey("t-1", "r1", { ...igEvent, senderId: "another-sender" }),
+    ];
+    expect(new Set([key, ...otherKeys]).size).toBe(6);
+  });
+
+  it.each(["INSTAGRAM", "FACEBOOK"] as const)("claims concurrent %s comments from the same sender only once before any provider request", async platform => {
+    m.rules.mockResolvedValue([rule({ oncePerSender: true })]);
+    m.fbPage.mockResolvedValue([{ tenantId: "t-1", externalId: "page-7", accessToken: "tok" }]);
+    const claimed = new Set<string>();
+    m.logCreate.mockImplementation(async ({ data }) => {
+      if (claimed.has(data.senderRuleKey)) throw new Prisma.PrismaClientKnownRequestError("duplicate", { code: "P2002", clientVersion: "test", meta: { target: ["senderRuleKey"] } });
+      claimed.add(data.senderRuleKey);
+      return { id: "once-log" };
+    });
+    const event = { ...igEvent, platform, accountId: platform === "FACEBOOK" ? "page-7" : igEvent.accountId };
+    const results = await Promise.all([handleCommentEvent(event), handleCommentEvent({ ...event, commentId: "second-comment" })]);
+    expect(results.map(result => result.status).sort()).toEqual(["sender_already_attempted", "sent"]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(m.hit).toHaveBeenCalledTimes(1);
+    expect(m.logUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a failed or unconfirmed attempt reserved instead of blindly sending again", async () => {
+    m.rules.mockResolvedValue([rule({ oncePerSender: true })]);
+    const claimed = new Set<string>();
+    m.logCreate.mockImplementation(async ({ data }) => {
+      if (claimed.has(data.senderRuleKey)) throw new Prisma.PrismaClientKnownRequestError("duplicate", { code: "P2002", clientVersion: "test", meta: { target: ["senderRuleKey"] } });
+      claimed.add(data.senderRuleKey); return { id: "once-log" };
+    });
+    fetchMock.mockResolvedValue(new Response("provider failure", { status: 502 }));
+    expect(await handleCommentEvent(igEvent)).toMatchObject({ status: "failed" });
+    expect(await handleCommentEvent({ ...igEvent, commentId: "new-comment" })).toEqual({ status: "sender_already_attempted" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("retains per-comment behavior for existing unrestricted rules", async () => {
+    await handleCommentEvent(igEvent);
+    await handleCommentEvent({ ...igEvent, commentId: "second-comment" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(m.logCreate.mock.calls.every(([input]) => !("senderRuleKey" in input.data))).toBe(true);
+  });
+
+  it("does not claim or send a once-per-sender rule without a sender identity", async () => {
+    m.rules.mockResolvedValue([rule({ oncePerSender: true })]);
+    expect(await handleCommentEvent({ ...igEvent, senderId: "" })).toEqual({ status: "no_match" });
+    expect(m.logCreate).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { platform: "INSTAGRAM", endpoint: "replies", replyVia: "DM" },
+    { platform: "FACEBOOK", endpoint: "comments", replyVia: "COMMENT" },
+  ] as const)("rotates the public replies on $platform while retaining one send per comment", async ({ platform, endpoint, replyVia }) => {
+    m.fbPage.mockResolvedValue([{ tenantId: "t-1", externalId: "page-7", accessToken: "tok" }]);
+    m.rules.mockResolvedValue([rule({
+      replyVia,
+      responseText: replyVia === "DM" ? "Price details" : "Thanks, {{name}}!",
+      publicReply: replyVia === "DM" ? "Thanks, {{name}}!" : null,
+      publicReplyVariants: ["Check our page", "Good to hear from you"],
+    })]);
+    const processed = new Set<string>();
+    m.logCreate.mockImplementation(async ({ data: { commentId } }) => {
+      if (processed.has(commentId)) {
+        throw new Prisma.PrismaClientKnownRequestError("dup", { code: "P2002", clientVersion: "x" });
+      }
+      processed.add(commentId);
+      return { id: commentId };
+    });
+    let hitCount = 0;
+    m.hit.mockImplementation(async () => ({ hitCount: ++hitCount }));
+    const event = { ...igEvent, platform, accountId: platform === "FACEBOOK" ? "page-7" : igEvent.accountId };
+    for (const commentId of ["first", "first", "second", "third", "fourth"]) {
+      await handleCommentEvent({ ...event, commentId });
+    }
+    expect(m.hit).toHaveBeenCalledTimes(4);
+    const publicReplies = fetchMock.mock.calls.filter(([url]) => url.endsWith(`/${endpoint}`));
+    expect(publicReplies.map(([url, init]) => [new URL(url).pathname.split("/").slice(-2).join("/"), JSON.parse(init.body)])).toEqual([
+      [`first/${endpoint}`, { message: "Thanks, asha_rao!" }],
+      [`second/${endpoint}`, { message: "Check our page" }],
+      [`third/${endpoint}`, { message: "Good to hear from you" }],
+      [`fourth/${endpoint}`, { message: "Thanks, asha_rao!" }],
+    ]);
+    const privateReplies = fetchMock.mock.calls.filter(([url]) => url.endsWith("/messages"));
+    expect(privateReplies.map(([, init]) => JSON.parse(init.body).message.text)).toEqual(replyVia === "DM" ? Array(4).fill("Price details") : []);
+    expect(fetchMock).toHaveBeenCalledTimes(publicReplies.length + privateReplies.length);
+  });
+
+  it("stops before sending if the claimed rule is disabled or deleted", async () => {
+    m.hit.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError("missing", { code: "P2025", clientVersion: "x" }));
+    expect(await handleCommentEvent(igEvent)).toMatchObject({ status: "failed", error: "The matched rule is no longer active." });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("ignores the account's own comments", async () => {

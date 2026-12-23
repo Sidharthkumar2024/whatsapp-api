@@ -20,7 +20,8 @@ afterAll(() => new Promise<void>(resolve => server.close(() => resolve())));
 beforeEach(async () => {
   vi.resetAllMocks(); row = null; m.setting.mockImplementation(async () => row); m.features.mockResolvedValue({ channelInstagram: false });
   const { prisma } = await import("@nexaflow/db"); m.transaction.mockImplementation(work => work(prisma));
-  m.upsert.mockImplementation(async ({ create, update }) => { row = { channelAvailability: (row ? update : create).channelAvailability, updatedAt: new Date("2026-11-27T19:00:00Z") }; return { id: "platform" }; });
+  let writes = 0;
+  m.upsert.mockImplementation(async ({ create, update }) => { row = { channelAvailability: (row ? update : create).channelAvailability, updatedAt: new Date(Date.UTC(2026, 10, 27, 19, 0, writes++)) }; return { id: "platform" }; });
 });
 const headers = { "Content-Type": "application/json", "x-role": "SUPER_ADMIN" };
 const patch = (body: unknown, extra = {}) => fetch(`${url}/admin/channel-availability`, { method: "PATCH", headers: { ...headers, ...extra }, body: JSON.stringify(body) });
@@ -41,15 +42,55 @@ describe("channel availability API", () => {
     expect((await patch({ channels: { INSTAGRAM: false }, expectedUpdatedAt: null }, { "x-platform-role": "OPERATIONS" })).status).toBe(200);
   });
   it("validates strict booleans and supported keys and rejects a stale settings revision", async () => {
-    for (const body of [{ channels: { TELEGRAM: true }, expectedUpdatedAt: null }, { channels: { INSTAGRAM: "false" }, expectedUpdatedAt: null }, { channels: {}, expectedUpdatedAt: null }, { channels: { INSTAGRAM: false } }]) expect((await patch(body)).status).toBe(400);
+    for (const body of [{ channels: { UNKNOWN_CHANNEL: true }, expectedUpdatedAt: null }, { channels: { INSTAGRAM: "false" }, expectedUpdatedAt: null }, { channels: {}, expectedUpdatedAt: null }, { channels: { INSTAGRAM: false } }]) expect((await patch(body)).status).toBe(400);
     row = { channelAvailability: '{"WEBCHAT":false}', updatedAt: new Date("2026-11-27T18:00:00Z") };
     expect((await patch({ channels: { INSTAGRAM: false }, expectedUpdatedAt: null })).status).toBe(409); expect(m.upsert).not.toHaveBeenCalled();
+  });
+  it("explicitly enables supported Telegram and audits the serialized rollout change", async () => {
+    const response = await patch({ channels: { TELEGRAM: true }, expectedUpdatedAt: null });
+    expect(response.status).toBe(200);
+    expect((await response.json()).data.channels).toMatchObject({ WHATSAPP: true, INSTAGRAM: true, FACEBOOK: true, WEBCHAT: true, TELEGRAM: true });
+    expect(JSON.parse(m.upsert.mock.calls[0][0].create.channelAvailability)).toMatchObject({ TELEGRAM: true });
+    expect(m.lock).toHaveBeenCalledOnce();
+    expect(m.audit).toHaveBeenCalledWith(expect.objectContaining({ tenantId: null, userId: "actor", resource: "ChannelAvailability", newValues: expect.objectContaining({ TELEGRAM: true }) }), expect.anything());
+    m.features.mockResolvedValue({ channelTelegram: true });
+    const effective = await fetch(`${url}/channel-availability`, { headers: { "x-role": "AGENT" } });
+    expect((await effective.json()).data.channels.TELEGRAM).toBe(true);
+    expect(m.features).toHaveBeenLastCalledWith("jwt-tenant");
+  });
+  it("preserves explicitly enabled Telegram through sequential unrelated patches with fresh revisions and audits", async () => {
+    const activated = await patch({ channels: { TELEGRAM: true }, expectedUpdatedAt: null });
+    expect(activated.status).toBe(200);
+    let current = (await activated.json()).data as { channels: Record<string, boolean>; updatedAt: string };
+    expect(current.channels.TELEGRAM).toBe(true);
+    expect(current.updatedAt).toBeTruthy();
+    let successfulWrites = 1;
+    for (const channel of ["INSTAGRAM", "WEBCHAT"] as const) {
+      const previous = current;
+      const changed = await patch({ channels: { [channel]: false }, expectedUpdatedAt: previous.updatedAt });
+      expect(changed.status).toBe(200);
+      current = (await changed.json()).data;
+      expect(current.channels).toEqual({ ...previous.channels, [channel]: false });
+      expect(current.channels.TELEGRAM).toBe(true);
+      expect(current.updatedAt).not.toBe(previous.updatedAt);
+      successfulWrites += 1;
+      expect(m.upsert).toHaveBeenCalledTimes(successfulWrites);
+      expect(JSON.parse(m.upsert.mock.calls[successfulWrites - 1][0].update.channelAvailability)).toEqual(current.channels);
+      expect(m.audit).toHaveBeenLastCalledWith(expect.objectContaining({ tenantId: null, userId: "actor", resource: "ChannelAvailability", oldValues: previous.channels, newValues: current.channels }), expect.anything());
+      const stale = await patch({ channels: { TELEGRAM: false }, expectedUpdatedAt: previous.updatedAt });
+      expect(stale.status).toBe(409);
+      expect(m.upsert).toHaveBeenCalledTimes(successfulWrites);
+      expect(m.audit).toHaveBeenCalledTimes(successfulWrites);
+      expect(JSON.parse(row!.channelAvailability!)).toEqual(current.channels);
+    }
+    expect(m.lock).toHaveBeenCalledTimes(5);
+    expect(current.channels).toMatchObject({ INSTAGRAM: false, WEBCHAT: false, TELEGRAM: true });
   });
   it("merges and audits only supported rollout switches in the serialized transaction", async () => {
     row = { channelAvailability: '{"WEBCHAT":false}', updatedAt: new Date("2026-11-27T18:00:00Z") };
     const response = await patch({ channels: { INSTAGRAM: false }, expectedUpdatedAt: row.updatedAt.toISOString() });
     expect(response.status).toBe(200); expect((await response.json()).data.channels).toMatchObject({ INSTAGRAM: false, WEBCHAT: false, WHATSAPP: true, TELEGRAM: false });
     expect(m.lock).toHaveBeenCalledOnce(); expect(m.audit).toHaveBeenCalledWith(expect.objectContaining({ tenantId: null, userId: "actor", resource: "ChannelAvailability", newValues: expect.objectContaining({ INSTAGRAM: false, WEBCHAT: false }) }), expect.anything());
-    expect(JSON.parse(m.upsert.mock.calls[0][0].update.channelAvailability)).not.toHaveProperty("TELEGRAM");
+    expect(JSON.parse(m.upsert.mock.calls[0][0].update.channelAvailability)).toEqual({ WHATSAPP: true, INSTAGRAM: false, FACEBOOK: true, WEBCHAT: false, TELEGRAM: false });
   });
 });

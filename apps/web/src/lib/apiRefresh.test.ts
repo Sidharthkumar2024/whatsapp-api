@@ -92,6 +92,47 @@ describe("access token renewal on white-label and local origins", () => {
   });
 });
 
+describe("local refresh coordination between browser tabs", () => {
+  function pendingLock() {
+    let enter!: () => Promise<string | null>;
+    let finish!: (token: string | null) => void;
+    const request = vi.fn((_name: string, _options: LockOptions, callback: () => Promise<string | null>) => {
+      enter = callback;
+      return new Promise<string | null>(resolve => { finish = resolve; });
+    });
+    vi.stubGlobal("navigator", { locks: { request } });
+    return { request, enter: () => enter(), finish: (token: string | null) => finish(token) };
+  }
+
+  it("reuses the same account's rotated pair after waiting for another tab", async () => {
+    tokenStore.set({ accessToken: jwt(1), refreshToken: "r1" } as never);
+    const lock = pendingLock(), fetchMock = vi.fn().mockResolvedValue(json(401, { success: false, error: { code: "TOKEN_REVOKED" } })); vi.stubGlobal("fetch", fetchMock);
+    const renewal = getBrowserAccessToken();
+    await vi.waitFor(() => expect(lock.request).toHaveBeenCalledTimes(1));
+    const fresh = jwt(900); tokenStore.set({ accessToken: fresh, refreshToken: "r2" } as never);
+    lock.finish(await lock.enter());
+    await expect(renewal).resolves.toBe(fresh); expect(fetchMock).not.toHaveBeenCalled(); expect(tokenStore.getRefresh()).toBe("r2");
+  });
+
+  it("does not start a queued renewal after logout or account replacement", async () => {
+    tokenStore.set({ accessToken: jwt(1), refreshToken: "r1" } as never);
+    const lock = pendingLock(), fetchMock = vi.fn().mockResolvedValue(json(401, { success: false, error: { code: "TOKEN_REVOKED" } })); vi.stubGlobal("fetch", fetchMock);
+    const renewal = refreshLocalAccessToken();
+    await vi.waitFor(() => expect(lock.request).toHaveBeenCalledTimes(1));
+    tokenStore.clear(); const replacement = jwt(900, { userId: "replacement" }); tokenStore.set({ accessToken: replacement, refreshToken: "r-other" } as never);
+    lock.finish(await lock.enter());
+    await expect(renewal).resolves.toBeNull(); expect(fetchMock).not.toHaveBeenCalled(); expect(tokenStore.getAccess()).toBe(replacement); expect(tokenStore.getRefresh()).toBe("r-other");
+  });
+
+  it("preserves credentials and reports a temporary check failure if the lock wait expires", async () => {
+    const access = jwt(1); tokenStore.set({ accessToken: access, refreshToken: "r1" } as never);
+    vi.stubGlobal("navigator", { locks: { request: vi.fn().mockRejectedValue(new DOMException("Fixture timeout", "TimeoutError")) } });
+    const fetchMock = vi.fn().mockResolvedValue(json(401, { success: false, error: { code: "TOKEN_REVOKED" } })); vi.stubGlobal("fetch", fetchMock);
+    await expect(getBrowserAccessToken(true, captureBrowserSession(), { reportTemporaryFailures: true })).rejects.toMatchObject({ code: "AUTH_UNAVAILABLE" });
+    expect(fetchMock).not.toHaveBeenCalled(); expect(tokenStore.getAccess()).toBe(access); expect(tokenStore.getRefresh()).toBe("r1");
+  });
+});
+
 function deferredResponse() {
   let resolve!: (response: Response) => void;
   let reject!: (reason: Error) => void;
@@ -156,13 +197,13 @@ describe("session changes while access renewal is pending", () => {
     tokenStore.set({ accessToken: jwt(1), refreshToken: "r-a" } as never);
     const fetchMock = vi.fn().mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise); vi.stubGlobal("fetch", fetchMock);
     const first = getBrowserAccessToken();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     tokenStore.clear(); tokenStore.set({ accessToken: jwt(1, { userId: "b" }), refreshToken: "r-b" } as never);
     const second = getBrowserAccessToken();
-    const requests = fetchMock.mock.calls.length;
     a.resolve(json(200, { success: true, data: { accessToken: jwt(900), refreshToken: "r-a-new" } }));
     const freshB = jwt(900, { userId: "b" }); b.resolve(json(200, { success: true, data: { accessToken: freshB, refreshToken: "r-b-new" } }));
     const results = await Promise.all([first, second]);
-    expect(requests).toBe(2); expect(results).toEqual([null, freshB]); expect(tokenStore.getRefresh()).toBe("r-b-new");
+    expect(fetchMock).toHaveBeenCalledTimes(2); expect(results).toEqual([null, freshB]); expect(tokenStore.getRefresh()).toBe("r-b-new");
   });
 
   it("does not replay an old account's action with a new account after a late401", async () => {

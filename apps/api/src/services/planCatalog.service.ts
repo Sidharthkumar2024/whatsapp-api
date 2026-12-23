@@ -39,6 +39,7 @@ export function defaultPlanDescription(name: string): string {
       return "Run campaigns, chatbots, and API integrations on one WhatsApp number.";
     case "GROWTH":
       return "Run WhatsApp conversations, customer follow-ups, and scheduled broadcasts from one account.";
+    case "PRO_PLUS":
     case "PRO":
       return "Organize your team's WhatsApp conversations, campaigns, and workflows in one place.";
     case "ENTERPRISE":
@@ -75,6 +76,7 @@ export function planFeatures(plan: PlanCatalogRecord): string[] {
       ];
     case "SOLO":
     case "GROWTH":
+    case "PRO_PLUS":
     case "PRO":
       return [
         ...limits,

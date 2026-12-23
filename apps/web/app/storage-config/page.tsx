@@ -8,9 +8,10 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Cloud, Database, HardDrive, Image as ImageIcon } from "lucide-react";
 import { DashboardShell } from "../../src/components/DashboardShell";
+import { useScopedPlatformApi } from "../../src/hooks/useScopedPlatformApi";
 import { useAuth } from "../../src/hooks/useAuth";
-import { api, ApiClientError } from "../../src/lib/api";
-import { canEditPlatformOperations } from "../../src/lib/platformNavigation";
+import { ApiClientError } from "../../src/lib/api";
+import { canEditPlatformOperations, platformActorUiKey } from "../../src/lib/platformNavigation";
 
 interface SafeConfig {
   bucket: string;
@@ -42,6 +43,7 @@ interface ChatMediaConfig {
 }
 
 function ChatMediaSettings({ canEdit }: { canEdit: boolean }) {
+  const { api, isCurrent } = useScopedPlatformApi();
   const [config, setConfig] = useState<ChatMediaConfig | null>(null);
   const [provider, setProvider] = useState<ChatProvider>("LOCAL");
   const [cloudName, setCloudName] = useState("");
@@ -68,14 +70,14 @@ function ChatMediaSettings({ canEdit }: { canEdit: boolean }) {
         if (!controller.signal.aborted) setError(cause instanceof ApiClientError ? cause.message : "Could not load the WhatsApp media provider.");
       });
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, api]);
 
   const cloudinary = provider === "CLOUDINARY";
   const credentialsChanged = config && (config.cloudName !== cloudName.trim() || config.cloudinaryApiKey !== apiKey.trim());
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!config || !canEdit || saving) return;
+    if (!config || !canEdit || saving || !isCurrent()) return;
     setSaving(true);
     setError("");
     setNotice("");
@@ -85,11 +87,15 @@ function ChatMediaSettings({ canEdit }: { canEdit: boolean }) {
         ...(cloudinary && { cloudName: cloudName.trim(), cloudinaryApiKey: apiKey.trim() }),
         ...(cloudinary && apiSecret.trim() && { cloudinaryApiSecret: apiSecret.trim() }),
       });
+      if (!isCurrent()) return;
       apply(saved);
+      if (!isCurrent()) return;
       setNotice(`${providerOptions[saved.provider].label} saved for new uploads.${saved.provider === "LOCAL" ? "" : " The connection is verified on the first upload."}`);
     } catch (cause) {
+      if (!isCurrent()) return;
       setError(cause instanceof ApiClientError ? cause.message : "Could not save the WhatsApp media provider.");
     } finally {
+      if (!isCurrent()) return;
       setSaving(false);
     }
   }
@@ -146,7 +152,15 @@ function ChatMediaSettings({ canEdit }: { canEdit: boolean }) {
 }
 
 export default function StorageConfigPage() {
-  const { user, features, loading, signOut } = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
+  const auth = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
+  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm">Loading…</p>;
+  return <StorageConfigWorkspace key={platformActorUiKey(auth.user, auth.access?.permissions)} auth={auth} />;
+}
+
+function StorageConfigWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
+  const { user, features, signOut } = auth;
+  const { api, isCurrent, invalidated } = useScopedPlatformApi();
+
   const [bucket, setBucket] = useState("");
   const [region, setRegion] = useState("");
   const [endpoint, setEndpoint] = useState("");
@@ -162,7 +176,8 @@ export default function StorageConfigPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const canEdit = canEditPlatformOperations(user?.platformRole);
+  const canEdit = canEditPlatformOperations(user?.platformRole) && !invalidated;
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   function apply(c: SafeConfig) {
     setBucket(c.bucket);
@@ -178,21 +193,24 @@ export default function StorageConfigPage() {
   }
 
   useEffect(() => {
-    if (!user) return;
     void (async () => {
       try {
         setErr(null);
-        apply(await api.get<SafeConfig>("/api/v1/admin/storage-config"));
+        setLoaded(false);
+        const saved = await api.get<SafeConfig>("/api/v1/admin/storage-config");
+        if (!isCurrent()) return;
+        apply(saved);
         setLoaded(true);
       } catch (e) {
+      if (!isCurrent()) return;
         setErr(e instanceof ApiClientError ? e.message : "Unable to load configuration (Super Admin only).");
       }
     })();
-  }, [user]);
+  }, [api, isCurrent, loadAttempt]);
 
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!loaded || !canEdit || busy) return;
+    if (!loaded || !canEdit || busy || !isCurrent()) return;
     setBusy(true);
     setErr(null);
     setNotice(null);
@@ -208,23 +226,26 @@ export default function StorageConfigPage() {
       };
       if (secretAccessKey.trim()) body.secretAccessKey = secretAccessKey.trim();
       const c = await api.put<SafeConfig>("/api/v1/admin/storage-config", body);
+      if (!isCurrent()) return;
       setSecretAccessKey("");
+      if (!isCurrent()) return;
       apply(c);
+      if (!isCurrent()) return;
       setNotice(
         c.enabled && !c.usable
           ? "Saved — but the config is incomplete (bucket, HTTPS public URL, access key + secret all required to host images)."
           : "Configuration saved.",
       );
     } catch (e) {
+      if (!isCurrent()) return;
       setErr(e instanceof ApiClientError ? e.message : "Unable to save configuration.");
     } finally {
+      if (!isCurrent()) return;
       setBusy(false);
     }
   }
 
-  if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading...</div>;
-  }
+  if (invalidated || !user) return <p role="status" className="p-5 text-sm">The browser account changed. Reopen this page to continue.</p>;
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
@@ -242,7 +263,7 @@ export default function StorageConfigPage() {
       {!canEdit && <p className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">Your role can view storage settings. An owner or operations admin can make changes.</p>}
       <ChatMediaSettings canEdit={canEdit} />
 
-      {err && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>}
+      {err && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err} {!loaded && <button type="button" onClick={() => setLoadAttempt(value => value + 1)} className="ml-3 underline">Retry storage settings</button>}</div>}
       {notice && <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
 
       <form id="storage-bucket" aria-labelledby="storage-bucket-heading" onSubmit={save} className="scroll-mt-6 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">

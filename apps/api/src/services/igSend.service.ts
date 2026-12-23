@@ -1,6 +1,7 @@
 import { prisma } from "@nexaflow/db";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { assertChannelAvailable, isChannelAvailable } from "./channelAvailability.service";
+import { META_GRAPH_BASE } from "../lib/metaGraph";
 
 // =====================================================================
 // Instagram outbound DM (T-042 follow-up). Delivers an agent's inbox reply
@@ -10,9 +11,6 @@ import { assertChannelAvailable, isChannelAvailable } from "./channelAvailabilit
 // imported from the send path without pulling heavy chains. Errors are
 // returned, never thrown — the reply is already persisted for the inbox.
 // =====================================================================
-
-const META_GRAPH_BASE =
-  process.env.META_GRAPH_BASE_URL ?? "https://graph.facebook.com/v20.0";
 
 export interface IgSendResult {
   ok: boolean;
@@ -41,9 +39,11 @@ export function buildIgAttachmentPayload(recipientId: string, url: string) {
 async function postToGraph(
   token: string,
   payload: object,
+  beforeSend?: () => Promise<boolean>,
 ): Promise<IgSendResult> {
   if (!await isChannelAvailable("INSTAGRAM")) return { ok: false, error: "Instagram messaging is unavailable." };
   try {
+    if (beforeSend && !await beforeSend()) return { ok: false, error: "Automatic reply was stopped before sending." };
     const res = await fetch(`${META_GRAPH_BASE}/me/messages`, {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(15_000),
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -104,11 +104,12 @@ export async function sendInstagramReply(
   recipientId: string,
   text: string,
   receivingAccountId?: string,
+  beforeSend?: () => Promise<boolean>,
 ): Promise<IgSendResult> {
   if (!recipientId) return { ok: false, error: "No Instagram recipient id." };
   const token = await resolveInstagramToken(tenantId, receivingAccountId);
   if (!token) return { ok: false, error: "Instagram is not connected." };
-  return postToGraph(token, buildIgMessagePayload(recipientId, text));
+  return postToGraph(token, buildIgMessagePayload(recipientId, text), beforeSend);
 }
 
 /** Deliver an image attachment to an Instagram DM. Never throws. */
@@ -117,9 +118,17 @@ export async function sendInstagramMediaReply(
   recipientId: string,
   url: string,
   receivingAccountId?: string,
+  beforeSend?: () => Promise<boolean>,
 ): Promise<IgSendResult> {
   if (!recipientId) return { ok: false, error: "No Instagram recipient id." };
   const token = await resolveInstagramToken(tenantId, receivingAccountId);
   if (!token) return { ok: false, error: "Instagram is not connected." };
-  return postToGraph(token, buildIgAttachmentPayload(recipientId, url));
+  return postToGraph(token, buildIgAttachmentPayload(recipientId, url), beforeSend);
+}
+
+export async function sendInstagramQuickReplies(tenantId: string, recipientId: string, text: string, choices: Array<{ id: string; title: string }>, receivingAccountId: string, beforeSend: () => Promise<boolean>): Promise<IgSendResult> {
+  const token = await resolveInstagramToken(tenantId, receivingAccountId);
+  if (!token) return { ok: false, error: "Instagram is not connected." };
+  return postToGraph(token, { recipient: { id: recipientId }, messaging_type: "RESPONSE", message: { text,
+    quick_replies: choices.map(choice => ({ content_type: "text", title: choice.title, payload: choice.id })) } }, beforeSend);
 }

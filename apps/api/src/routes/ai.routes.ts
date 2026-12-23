@@ -29,6 +29,7 @@ import {
 import { listTenantTags, specToWhere } from "../services/segment.service";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { requireFeature } from "../services/features.service";
+import { assertCustomerTextAiActor, customerTextAiCapability } from "../services/customerTextAi.service";
 import { conversationAssignmentScope } from "../services/conversationAccess";
 import {
   ComplianceScope,
@@ -45,7 +46,7 @@ router.use(requireAuth, requireTenantScope);
 // ----------------------------------------------------------------------------
 
 const copySchema = z.object({
-  prompt: z.string().min(5).max(2000),
+  prompt: z.string().trim().min(5).max(2000),
   channel: z.enum([
     "whatsapp",
     "facebook_ad",
@@ -60,6 +61,13 @@ const copySchema = z.object({
   variantCount: z.number().int().min(1).max(5).optional(),
   brandName: z.string().max(80).optional(),
   audienceDescription: z.string().max(400).optional(),
+}).strict();
+
+router.get("/copy/capabilities", requireFeature("aiStudio"), requirePermission(Permissions.CAMPAIGN_CREATE), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    assertCustomerTextAiActor(req.userRole, req.actorUserId, req.impersonating);
+    res.set("Cache-Control", "private, no-store").json({ success: true, data: await customerTextAiCapability(req.tenantId!, "COPYWRITING") });
+  } catch (error) { next(error); }
 });
 
 router.post(
@@ -68,8 +76,9 @@ router.post(
   requirePermission(Permissions.CAMPAIGN_CREATE),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
+      assertCustomerTextAiActor(req.userRole, req.actorUserId, req.impersonating);
       const payload = copySchema.parse(req.body);
-      const variants = await generateCopy(req.tenantId!, payload);
+      const variants = await generateCopy(req.tenantId!, payload, req.userId);
       res.json({ success: true, data: { variants } });
     } catch (err) {
       next(err);

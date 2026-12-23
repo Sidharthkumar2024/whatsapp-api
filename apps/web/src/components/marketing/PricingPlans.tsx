@@ -20,15 +20,15 @@ export function PricingPlans({
 
   const visiblePlans =
     segment === "primary"
-      ? plans.filter((plan) => ["STARTER", "SOLO", "GROWTH", "PRO"].includes(plan.name))
+      ? plans.filter((plan) => ["STARTER", "SOLO", "GROWTH", "PRO", "PRO_PLUS"].includes(plan.name))
       : segment === "services"
         ? plans.filter((plan) => ["ENTERPRISE", "CUSTOM"].includes(plan.name))
         : plans;
-  if (segment === "services" && visiblePlans.length === 0) {
+  if (segment === "services") {
     return (
       <div className="rounded-2xl border border-[#e4e4eb] bg-white p-6 text-center">
         <a href="/contact-us" className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#34571b] px-5 py-3 text-sm font-semibold text-white hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]">
-          Ask about enterprise pricing
+          Talk to our support team
         </a>
       </div>
     );
@@ -36,7 +36,7 @@ export function PricingPlans({
 
   return (
     <div>
-      {segment !== "services" && status === "unavailable" && (
+      {status === "unavailable" && (
         <p role="status" className="mb-5 rounded-xl border border-[#e5d8b9] bg-[#fffbef] px-4 py-3 text-sm text-[#634916]">
           Paid plans are temporarily unavailable. You can still create a free account.
         </p>
@@ -44,10 +44,8 @@ export function PricingPlans({
       <div
         className={
           segment === "primary"
-            ? "grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
-            : segment === "services"
-              ? "grid gap-4 md:grid-cols-2"
-              : "grid gap-4 md:grid-cols-2 xl:grid-cols-5"
+            ? "grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
+            : "grid gap-4 md:grid-cols-2 xl:grid-cols-5"
         }
       >
         {visiblePlans.map((plan) => {
@@ -73,7 +71,7 @@ export function PricingPlans({
               </div>
               {!custom && plan.priceInPaisa > 0 && <p className="mt-1 text-xs text-slate-600">Before applicable GST</p>}
               <a
-                href={custom ? "/contact-us" : customerPortalHref(plan.priceInPaisa === 0 ? "/signup" : pricingSignupHref(plan.name))}
+                href={custom ? "/contact-us" : customerPortalHref(plan.priceInPaisa === 0 ? "/signup" : pricingSignupHref(plan.id))}
                 className="mt-6 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#34571b] px-4 py-3 text-center text-sm font-semibold text-white hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]"
               >
                 {custom ? "Talk to sales" : plan.priceInPaisa === 0 ? "Create free account" : "Buy now"}

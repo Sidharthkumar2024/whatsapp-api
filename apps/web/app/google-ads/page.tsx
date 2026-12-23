@@ -11,6 +11,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import Link from "next/link";
+import Image from "next/image";
 import { api, ApiClientError } from "../../src/lib/api";
 
 interface Connection {
@@ -94,7 +95,7 @@ export default function GoogleAdsPage() {
   });
 
   const [conn, setConn] = useState<Connection | null>(null);
-  const [connBusy, setConnBusy] = useState(false);
+  const [connBusy, setConnBusy] = useState(true);
   const [connErr, setConnErr] = useState<string | null>(null);
   const [datePreset, setDatePreset] = useState<DatePreset>("LAST_7_DAYS");
   const [campaigns, setCampaigns] = useState<CampaignRow[]>([]);
@@ -241,16 +242,18 @@ export default function GoogleAdsPage() {
 
   return (
     <DashboardShell user={user} signOut={signOut}>
-      <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
+      <header className="nx-surface mb-6 flex flex-wrap items-start justify-between gap-3 p-5 sm:p-6">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
+          <h1 className="flex items-center gap-3 text-2xl font-semibold tracking-tight text-[var(--nx-text)]">
+            <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-[var(--nx-border)] bg-white"><Image unoptimized src="/integrations/google-ads.png" alt="" width={25} height={25} /></span>
             Google Ads
           </h1>
           <p className="mt-1 text-sm text-slate-600">
             Read-only view of your Google Ads campaigns. Connect a customer
-            account to see live performance metrics from the Google Ads API.
+            account to see live performance metrics from the Google Ads API. Connection, reporting and manual ad planning do not require an AI provider.
           </p>
-          <Link href="/ads-planner" className="nx-workspace-button mt-3 min-h-11 px-4">Plan an ad</Link>
+          <Link href="/ads-planner?platform=google" className="nx-workspace-button mt-3 min-h-11 px-4">Plan an ad</Link>
+          <p className="mt-3 max-w-3xl text-sm text-[var(--nx-muted)]">Optional AI text drafts in Ads planner use your own connected text provider with Copywriting enabled. Image variations separately require your tested OpenAI key. This page does not publish ads; manage live budgets and payment in Google Ads.</p>
         </div>
         {conn && (
           <div className="flex gap-2">
@@ -278,18 +281,19 @@ export default function GoogleAdsPage() {
       </header>
 
       {connErr && (
-        <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-          {connErr}
+        <div role="alert" className="nx-status-danger mb-4 flex flex-wrap items-center gap-3 rounded-xl border p-3 text-sm font-semibold">
+          <span>{connErr}</span>
+          <button type="button" className="nx-workspace-button min-h-10" disabled={connBusy} onClick={() => void loadConnection()}>Retry connection check</button>
         </div>
       )}
 
-      {!connBusy && !conn && !showForm && (
+      {!connBusy && !connErr && !conn && !showForm && (
         <section className="mb-6 rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center shadow-sm">
-          <h2 className="text-lg font-semibold text-slate-900">
-            Connect a Google Ads account
+          <h2 className="nx-action-danger text-lg font-semibold">
+            Google Ads account is not connected
           </h2>
           <p className="mt-1 text-sm text-slate-600">
-            Authorize through Google&apos;s consent screen. NexaFlow stores only
+            Authorize through Google&apos;s consent screen. Nexadly stores only
             the encrypted offline refresh token.
           </p>
           <button

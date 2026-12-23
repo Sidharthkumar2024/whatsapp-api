@@ -9,9 +9,13 @@ import { Permissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
 import { SOCIAL_PLATFORMS } from "../services/socialCore";
+import { SOCIAL_POST_FORMATS } from "../services/socialPostCore";
+import { youtubeOptionsSchema } from "../services/socialYouTubePost";
 import {
   connectAccount,
   createPost,
+  clonePost,
+  getPost,
   deleteAccount,
   deletePost,
   listAccounts,
@@ -20,6 +24,7 @@ import {
   updatePost,
 } from "../services/social.service";
 import { publishPostNow } from "../services/socialPublish.service";
+import { logAudit } from "../services/audit.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope);
@@ -87,7 +92,7 @@ router.delete(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       await deleteAccount(req.tenantId!, req.params.id);
-      res.json({ success: true });
+      res.json({ success: true, data: null });
     } catch (err) {
       next(err);
     }
@@ -98,11 +103,29 @@ router.delete(
 
 const postSchema = z.object({
   caption: z.string().trim().min(1).max(63206),
+  title: z.string().trim().refine(title => [...title].length <= 120, "Enter a title of up to 120 characters.").nullable().optional(),
+  format: z.enum(SOCIAL_POST_FORMATS).optional(),
+  youtubeOptions: youtubeOptionsSchema.nullable().optional(),
+  locationId: z.string().trim().regex(/^[1-9][0-9]{0,29}$/, "Enter a numeric Meta Place Page ID.").nullable().optional(),
   mediaUrls: z.array(z.string().trim().url()).max(10).optional(),
   targetAccountIds: z.array(z.string().cuid()).max(20).optional(),
   scheduledAt: z.string().datetime().nullable().optional(),
 });
-const postUpdateSchema = postSchema.partial();
+const postUpdateSchema = postSchema.partial().extend({ expectedUpdatedAt: z.string().datetime().optional() });
+
+router.get("/posts/:id", requirePermission(Permissions.SOCIAL_MANAGE), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try { res.json({ success: true, data: await getPost(req.tenantId!, req.params.id) }); }
+  catch (error) { next(error); }
+});
+
+router.post("/posts/:id/clone", requirePermission(Permissions.SOCIAL_MANAGE), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const data = await clonePost(req.tenantId!, req.params.id);
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "CREATE", resource: "SocialPost", resourceId: data.id, newValues: { clonedFrom: req.params.id, status: "DRAFT" } });
+    res.status(201).json({ success: true, data });
+  }
+  catch (error) { next(error); }
+});
 
 router.get(
   "/posts",
@@ -135,7 +158,9 @@ router.patch(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = postUpdateSchema.parse(req.body);
-      res.json({ success: true, data: await updatePost(req.tenantId!, req.params.id, body) });
+      const data = await updatePost(req.tenantId!, req.params.id, body);
+      await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "SocialPost", resourceId: req.params.id, newValues: { status: data.status, scheduledAt: data.scheduledAt } });
+      res.json({ success: true, data });
     } catch (err) {
       next(err);
     }
@@ -148,7 +173,7 @@ router.delete(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       await deletePost(req.tenantId!, req.params.id);
-      res.json({ success: true });
+      res.json({ success: true, data: null });
     } catch (err) {
       next(err);
     }
@@ -161,8 +186,7 @@ router.post(
   requirePermission(Permissions.SOCIAL_MANAGE),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
-      await publishPostNow(req.tenantId!, req.params.id);
-      res.json({ success: true });
+      res.json({ success: true, data: await publishPostNow(req.tenantId!, req.params.id) });
     } catch (err) {
       next(err);
     }

@@ -1,11 +1,15 @@
 import { z } from "zod";
+import { commentSenderRuleKey } from "./commentSenderClaim";
+export { commentSenderRuleKey } from "./commentSenderClaim";
 import { prisma, Prisma, SocialAccountStatus, SocialPlatform } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
+import { META_GRAPH_BASE } from "../lib/metaGraph";
 import { matchAutoReply, type AutoReplyRule } from "./instagram.service";
 import { runCommentIntentJson } from "./commentIntentAi.service";
 import { getTenantFeatures } from "./features.service";
 import { isChannelAvailable } from "./channelAvailability.service";
+import { enhancedCommentRule } from "./commentAutomationOptions";
 
 // =====================================================================
 // Comment to DM (ADR-095). Instagram and Facebook Page comments are matched
@@ -26,7 +30,7 @@ import { isChannelAvailable } from "./channelAvailability.service";
 // metered and capped), "Continue on WhatsApp" links, and a post picker.
 // =====================================================================
 
-const GRAPH = () => process.env.META_GRAPH_BASE_URL ?? "https://graph.facebook.com/v20.0";
+const GRAPH = () => process.env.META_GRAPH_BASE_URL ?? META_GRAPH_BASE;
 
 export type CommentPlatform = "INSTAGRAM" | "FACEBOOK";
 export const COMMENT_PLATFORMS = ["INSTAGRAM", "FACEBOOK", "ALL"] as const;
@@ -47,9 +51,15 @@ export interface CommentRule extends AutoReplyRule {
   platform: string;
   postIds: string[];
   publicReply: string | null;
+  oncePerSender?: boolean;
+  publicReplyVariants?: readonly string[];
   intent?: string | null;
   waNumberId?: string | null;
   waText?: string | null;
+  continuationType?: string;
+  continuationTargetId?: string | null;
+  autoHide?: boolean;
+  autoLike?: boolean;
 }
 
 function obj(v: unknown): Record<string, unknown> {
@@ -201,9 +211,9 @@ export function fillCommentReply(template: string, senderName: string | null): s
   return template.replace(/\{\{\s*(name|first_name|username)\s*\}\}/g, first).slice(0, 1000);
 }
 
-interface Target { tenantId: string; pageId: string; token: string | null; ownId: string }
+export interface CommentTarget { tenantId: string; pageId: string; token: string | null; ownId: string }
 
-async function resolveTarget(event: CommentEvent): Promise<Target | null> {
+export async function resolveCommentTarget(event: CommentEvent): Promise<CommentTarget | null> {
   if (event.platform === "INSTAGRAM") {
     const accounts = await prisma.instagramAccount.findMany({
       where: { igUserId: event.accountId, connected: true },
@@ -254,27 +264,30 @@ async function graphPost(path: string, token: string, body: object): Promise<str
 }
 
 /** Pure: the Graph calls for one matched comment. `waLink` is added to the DM. */
-export function buildCommentReplies(event: CommentEvent, pageId: string, rule: CommentRule, waLink: string | null = null) {
+export function buildCommentReplies(event: CommentEvent, pageId: string, rule: CommentRule, waLink: string | null = null, hitCount = 1) {
   const calls: Array<{ path: string; body: object; kind: "private" | "public" }> = [];
-  const reply = fillCommentReply(rule.responseText, event.senderName);
-  const main = waLink && rule.replyVia !== "COMMENT" ? `${reply}\n\nChat with us on WhatsApp: ${waLink}` : reply;
   const publicPath = event.platform === "INSTAGRAM" ? `${event.commentId}/replies` : `${event.commentId}/comments`;
-  if (rule.replyVia === "COMMENT") {
-    calls.push({ kind: "public", path: publicPath, body: { message: main } });
-  } else {
+  if (rule.replyVia !== "COMMENT") {
     // Private Replies: a DM tied to the comment (Messenger API for both platforms).
-    calls.push({ kind: "private", path: `${pageId}/messages`, body: { recipient: { comment_id: event.commentId }, message: { text: main } } });
-    if (rule.publicReply?.trim()) calls.push({ kind: "public", path: publicPath, body: { message: fillCommentReply(rule.publicReply, event.senderName) } });
+    const reply = fillCommentReply(rule.responseText, event.senderName);
+    const text = waLink ? `${reply}\n\nChat with us on WhatsApp: ${waLink}` : reply;
+    calls.push({ kind: "private", path: `${pageId}/messages`, body: { recipient: { comment_id: event.commentId }, message: { text } } });
+  }
+  const firstPublicReply = rule.replyVia === "COMMENT" ? rule.responseText : rule.publicReply;
+  if (firstPublicReply?.trim()) {
+    const replies = [firstPublicReply, ...(rule.publicReplyVariants ?? [])];
+    const replyIndex = (hitCount - 1) % replies.length;
+    calls.push({ kind: "public", path: publicPath, body: { message: fillCommentReply(replies[replyIndex], event.senderName) } });
   }
   return calls;
 }
 
 export type CommentOutcome =
-  | { status: "no_account" | "own_comment" | "no_match" | "duplicate" | "error" }
-  | { status: "sent" | "failed"; tenantId: string; ruleId: string; error?: string };
+  | { status: "no_account" | "own_comment" | "no_match" | "duplicate" | "sender_already_attempted" | "error" }
+  | { status: "sent" | "failed" | "queued"; tenantId: string; ruleId: string; error?: string };
 
 export async function handleCommentEvent(event: CommentEvent): Promise<CommentOutcome> {
-  const target = await resolveTarget(event);
+  const target = await resolveCommentTarget(event);
   if (!target) return { status: "no_account" };
   // Signed inbound ingestion remains intact. Disabling a channel suppresses
   // automatic outbound work before AI spending or a send claim is created.
@@ -295,23 +308,49 @@ export async function handleCommentEvent(event: CommentEvent): Promise<CommentOu
     rule = await matchIntentRule(target.tenantId, rules, event);
   }
   if (!rule) return { status: "no_match" };
+  if (rule.oncePerSender && (!event.senderId?.trim() || !event.accountId?.trim())) return { status: "no_match" };
 
-  // Claim the comment first: a retried webhook hits the unique key and stops.
+  // One insert claims both the comment and (when enabled) sender/rule scope.
+  // Failed or unconfirmed provider results retain the claim; never blindly resend.
   let logId: string;
   try {
     const log = await prisma.commentReplyLog.create({
-      data: { tenantId: target.tenantId, platform: event.platform, commentId: event.commentId, postId: event.postId, ruleId: rule.id },
+      data: { tenantId: target.tenantId, platform: event.platform, commentId: event.commentId, postId: event.postId, ruleId: rule.id,
+        ...(enhancedCommentRule(rule) ? { accountId: event.accountId, processingStatus: "PREPARING" } : {}),
+        ...(rule.oncePerSender ? { senderRuleKey: commentSenderRuleKey(target.tenantId, rule.id, event) } : {}),
+      },
       select: { id: true },
     });
     logId = log.id;
   } catch (err) {
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return { status: "duplicate" };
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      const target = err.meta?.target;
+      const key = Array.isArray(target) ? target.join(" ") : String(target ?? "");
+      return { status: key.includes("senderRuleKey") ? "sender_already_attempted" : "duplicate" };
+    }
     throw err;
   }
-  await prisma.instagramAutoReply.updateMany({
-    where: { id: rule.id, tenantId: target.tenantId },
-    data: { hitCount: { increment: 1 }, lastHitAt: new Date() },
-  });
+  let hitCount: number;
+  try {
+    // The increment and returned position are one database operation, so
+    // concurrent claimed comments each advance the rotation exactly once.
+    ({ hitCount } = await prisma.instagramAutoReply.update({
+      where: { id: rule.id, tenantId: target.tenantId, enabled: true },
+      data: { hitCount: { increment: 1 }, lastHitAt: new Date() },
+      select: { hitCount: true },
+    }));
+  } catch (err) {
+    if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== "P2025") throw err;
+    const error = "The matched rule is no longer active.";
+    await prisma.commentReplyLog.update({ where: { id: logId }, data: { status: "FAILED", error, ...(enhancedCommentRule(rule) ? { processingStatus: "COMPLETE" } : {}) } });
+    return { status: "failed", tenantId: target.tenantId, ruleId: rule.id, error };
+  }
+
+  if (enhancedCommentRule(rule)) {
+    const { enqueueEnhancedCommentReply } = await import("./enhancedCommentAutomation.service");
+    const queued = await enqueueEnhancedCommentReply(target.tenantId, logId, event, rule, hitCount);
+    return { status: queued.queued ? "queued" : "failed", tenantId: target.tenantId, ruleId: rule.id, ...(!queued.queued ? { error: queued.error } : {}) };
+  }
 
   let error: string | null = null;
   let waLink: string | null = null;
@@ -326,7 +365,7 @@ export async function handleCommentEvent(event: CommentEvent): Promise<CommentOu
   if (!error && !target.token) error = "The account has no access token. Reconnect it to send replies.";
   if (!error && !target.pageId && rule.replyVia !== "COMMENT") error = "No linked Facebook Page id for private replies.";
   if (!error && target.token) {
-    for (const call of buildCommentReplies(event, target.pageId, rule, waLink)) {
+    for (const call of buildCommentReplies(event, target.pageId, rule, waLink, hitCount)) {
       if (!await isChannelAvailable(event.platform, target.tenantId)) { error = "This messaging channel is unavailable."; break; }
       const failed = await graphPost(call.path, target.token, call.body);
       if (failed) { error = `${call.kind === "private" ? "DM" : "Public reply"}: ${failed}`; break; }
@@ -357,7 +396,8 @@ export async function listCommentReplies(tenantId: string, limit = 20) {
     where: { tenantId },
     orderBy: { createdAt: "desc" },
     take: Math.min(50, Math.max(1, limit)),
-    select: { id: true, platform: true, commentId: true, postId: true, ruleId: true, status: true, error: true, createdAt: true },
+    select: { id: true, platform: true, commentId: true, postId: true, ruleId: true, status: true, error: true, createdAt: true,
+      processingStatus: true, actionResults: true, continuation: { select: { type: true, targetId: true, status: true, confirmedAt: true, expiresAt: true } } },
   });
 }
 

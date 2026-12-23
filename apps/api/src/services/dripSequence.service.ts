@@ -28,6 +28,7 @@ import {
   runComplianceCheck,
 } from "./compliance.service";
 import { isAuthenticationTemplate, normalizeHeaderType, variableNumbers } from "./whatsappTemplate.service";
+import { assertAutomationWorkspaceAccess } from "./automationWorkspaceAccess.service";
 
 // ----------------------------------------------------------------------------
 // Step schema. A drip sequence is an ordered list of these. Stored as JSON
@@ -216,6 +217,7 @@ export async function enrollContact(args: {
   sequenceId: string;
   contactId: string;
 }) {
+  await assertAutomationWorkspaceAccess(args.tenantId);
   const sequence = await prisma.dripSequence.findFirst({
     where: { id: args.sequenceId, tenantId: args.tenantId },
   });
@@ -483,6 +485,17 @@ export async function processEnrollment(enrollmentId: string): Promise<void> {
     return;
   }
 
+  const stopBeforeSend = (lastError: string) => prisma.dripEnrollment.updateMany({ where: {
+    id: enrollment.id, tenantId: enrollment.tenantId, status: DripEnrollmentStatus.RUNNING,
+    currentStep: enrollment.currentStep, sequenceId: enrollment.sequence.id, contactId: enrollment.contact.id,
+  }, data: { status: DripEnrollmentStatus.FAILED, nextStepAt: null, lastError } });
+  try {
+    await assertAutomationWorkspaceAccess(enrollment.tenantId);
+  } catch {
+    await stopBeforeSend("The business workspace, partner or WhatsApp automation access is unavailable.");
+    return;
+  }
+
   const steps = parseSteps(enrollment.sequence.steps);
   const step = steps[enrollment.currentStep];
   if (!step) {
@@ -591,6 +604,23 @@ export async function processEnrollment(enrollmentId: string): Promise<void> {
     return;
   }
 
+  try {
+    await assertAutomationWorkspaceAccess(enrollment.tenantId);
+    const current = await prisma.dripEnrollment.findFirst({ where: {
+      id: enrollment.id, tenantId: enrollment.tenantId, status: DripEnrollmentStatus.RUNNING,
+      currentStep: enrollment.currentStep, sequenceId: enrollment.sequence.id, contactId: enrollment.contact.id,
+      sequence: { tenantId: enrollment.tenantId, status: DripSequenceStatus.ACTIVE },
+      contact: { tenantId: enrollment.tenantId, optedOut: false, phoneNumber: enrollment.contact.phoneNumber },
+      tenant: { status: "ACTIVE", OR: [{ parentTenantId: null }, { parentTenant: { status: "ACTIVE" } }],
+        wabaPhoneNumber: tenant.wabaPhoneNumber, wabaAccessToken: tenant.wabaAccessToken },
+    }, select: { id: true, sequence: { select: { steps: true } } } });
+    if (!current || JSON.stringify(current.sequence.steps) !== JSON.stringify(enrollment.sequence.steps)) {
+      throw new ApiError(ErrorCodes.FORBIDDEN, 403, "The saved sequence, recipient or WhatsApp connection changed before dispatch.");
+    }
+  } catch {
+    await stopBeforeSend("The workspace, automation access, sequence, recipient or WhatsApp connection changed before dispatch.");
+    return;
+  }
   let metaMessageId: string | null = null;
   try {
     metaMessageId = await sendWhatsAppTemplate({

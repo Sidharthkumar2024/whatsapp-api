@@ -8,6 +8,7 @@ import { showPlatformLink } from "../../src/lib/platformNavigation";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { HomeNumberHealth, useHomeNumbers } from "../../src/components/HomeNumberHealth";
+import { HomeWhatsAppConnect } from "../../src/components/HomeWhatsAppConnect";
 import { api, ApiClientError } from "../../src/lib/api";
 import { useI18n } from "../../src/i18n/I18nProvider";
 import {
@@ -17,7 +18,6 @@ import {
 } from "../../src/lib/billingIntent";
 import { PUBLIC_BRAND } from "../../src/lib/brand";
 import { platformAppHref } from "../../src/lib/platformOrigins";
-import { ModernActionCard } from "../../src/components/ui/ModernUI";
 import { HomeUpcomingBookings } from "../../src/components/HomeUpcomingBookings";
 import {
   Users,
@@ -29,6 +29,7 @@ import {
   CreditCard,
   HeartPulse,
   LifeBuoy,
+  RefreshCw,
   Workflow,
   Smartphone,
   ArrowRight,
@@ -156,8 +157,8 @@ function DashboardContent() {
       signOut={signOut}
     >
       {!businessWorkspace && (
-        <header className="mb-6 flex flex-col justify-between gap-4 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 sm:flex-row sm:items-center sm:p-6">
-          <div>
+        <header className={`mb-6 flex flex-col justify-between gap-4 rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 sm:flex-row sm:items-center sm:p-6 ${user.role === "SUPER_ADMIN" ? "nx-sa-welcome" : ""}`}>
+          <div className={user.role === "SUPER_ADMIN" ? "nx-sa-heading-copy" : undefined}>
             <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--ag-green-strong)]">
               {user.role === "SUPER_ADMIN" ? PUBLIC_BRAND : "WhatsApp customer operations"}
             </p>
@@ -170,7 +171,7 @@ function DashboardContent() {
                 : t("dashboard.subtitleBusiness")}
             </p>
           </div>
-          <div className="inline-flex w-fit items-center gap-2 rounded-lg border border-[var(--nx-control-selected-border)] bg-[var(--nx-live-soft)] px-3 py-2 text-xs font-semibold text-[var(--ag-green-strong)]">
+          <div className={`inline-flex w-fit items-center gap-2 rounded-lg border border-[var(--nx-control-selected-border)] bg-[var(--nx-live-soft)] px-3 py-2 text-xs font-semibold text-[var(--ag-green-strong)] ${user.role === "SUPER_ADMIN" ? "nx-sa-role" : ""}`}>
             {user.role === "SUPER_ADMIN" ? "Super Admin" : "Portal"}
           </div>
         </header>
@@ -231,10 +232,10 @@ function DashboardContent() {
 
 function StatCard({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div className="rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-[0_1px_2px_rgba(18,18,26,.03)]">
-      <div className="text-xs font-medium text-[var(--nx-muted)]">{label}</div>
-      <div className="mt-2 text-3xl font-semibold tabular-nums tracking-tight text-[var(--nx-text)]">{value}</div>
-      {hint && <div className="mt-2 text-xs text-[var(--nx-muted)]">{hint}</div>}
+    <div className="nx-sa-stat">
+      <div className="nx-sa-stat-label">{label}</div>
+      <div className="nx-sa-stat-value">{value}</div>
+      {hint && <div className="nx-sa-stat-hint">{hint}</div>}
     </div>
   );
 }
@@ -260,6 +261,19 @@ const platformActions = [
   { title: "Backup & releases", description: "Review backup status, release history and operational controls.", href: "/platform-operations", icon: Workflow },
 ] as const;
 
+function PlatformAction({ icon: Icon, href, title, description }: (typeof platformActions)[number]) {
+  return (
+    <Link href={href} className="nx-sa-action">
+      <span className="nx-sa-action-icon"><Icon aria-hidden="true" size={19} /></span>
+      <span className="nx-sa-action-copy">
+        <span className="nx-sa-action-title">{title}</span>
+        <span className="nx-sa-action-description">{description}</span>
+      </span>
+      <ArrowRight aria-hidden="true" size={16} className="nx-sa-action-arrow" />
+    </Link>
+  );
+}
+
 function SuperAdminCards({
   summary,
   platformRole,
@@ -280,11 +294,11 @@ function SuperAdminCards({
   return (
     <>
       {failed || invalidScope ? (
-        <div className="nx-surface flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
+        <div className="nx-sa-error nx-surface flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
           <p role="status">Platform activity could not be loaded.</p>
           <button type="button" className="nx-workspace-button min-h-9" onClick={onRetry}>Retry platform activity</button>
         </div>
-      ) : <div aria-busy={!summary} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      ) : <div aria-label="Platform activity" aria-busy={!summary} className="nx-sa-stats">
         <StatCard
           label={t("dashboard.tenants")}
           value={totals?.tenants?.toString() ?? "—"}
@@ -303,26 +317,20 @@ function SuperAdminCards({
           hint={t("dashboard.fromActiveSubs")}
         />}
       </div>}
-      <div className="mt-6 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(17rem,23rem)]">
-        {workflows.length > 0 && <section aria-labelledby="platform-actions-heading">
-          <h2 id="platform-actions-heading" className="mb-3 text-lg font-semibold text-[var(--nx-text)]">Manage the platform</h2>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {workflows.map(({ icon: Icon, ...action }) => (
-              <ModernActionCard key={action.href} {...action} icon={<Icon className="h-6 w-6" />} />
+      <div className="nx-sa-layout" data-layout={workflows.length > 0 && operations.length > 0 ? "split" : "single"}>
+        {workflows.length > 0 && <section aria-labelledby="platform-actions-heading" className="nx-sa-panel">
+          <h2 id="platform-actions-heading" className="nx-sa-section-title">Manage the platform</h2>
+          <div className="nx-sa-action-list">
+            {workflows.map(action => (
+              <PlatformAction key={action.href} {...action} />
             ))}
           </div>
         </section>}
-        {operations.length > 0 && <aside aria-labelledby="platform-operations-heading" className="nx-surface p-4 xl:col-start-2">
-          <h2 id="platform-operations-heading" className="mb-3 text-lg font-semibold text-[var(--nx-text)]">Operations</h2>
-          <div className="grid gap-2">
-            {operations.map(({ icon: Icon, href, title, description }) => (
-              <Link key={href} href={href} className="nx-workspace-button min-h-14 justify-start gap-3 whitespace-normal text-left">
-                <Icon aria-hidden="true" className="size-5 shrink-0 text-[var(--ag-green-strong)]" />
-                <span className="py-1">
-                  <span className="block font-semibold">{title}</span>
-                  <span className="block text-xs font-normal text-[var(--nx-muted)]">{description}</span>
-                </span>
-              </Link>
+        {operations.length > 0 && <aside aria-labelledby="platform-operations-heading" className="nx-sa-panel">
+          <h2 id="platform-operations-heading" className="nx-sa-section-title">Operations</h2>
+          <div className="nx-sa-action-list">
+            {operations.map(action => (
+              <PlatformAction key={action.href} {...action} />
             ))}
           </div>
         </aside>}
@@ -531,7 +539,7 @@ function BusinessCards({
             </div>
           </div>
           {workspaceConnected ? <Link href="/whatsapp-numbers" className="nx-workspace-button min-h-10 rounded-xl">Manage numbers <ArrowRight aria-hidden="true" className="size-4 shrink-0 rtl:rotate-180" /></Link>
-            : <Link href="/whatsapp-settings" className="nx-workspace-button nx-workspace-button-primary min-h-10 px-3">Connect now <ArrowRight aria-hidden="true" className="size-4 shrink-0 rtl:rotate-180" /></Link>}
+            : <HomeWhatsAppConnect key={`${tenantId}:${userId}`} scopeKey={`${tenantId}:${userId}`} />}
         </section>
       )}
 
@@ -545,11 +553,11 @@ function BusinessCards({
         </section>
       )}
       {canManageWorkspace && healthNumber && !localPreview && (
-        <HomeNumberHealth key={healthNumber.id} numberId={healthNumber.id} number={healthNumber} />
+        <HomeNumberHealth key={`number-health:${healthNumber.id}`} numberId={healthNumber.id} number={healthNumber} />
       )}
 
       {canManageWorkspace && workspaceConnected && (!numberId || selectedNumber?.isPrimary) && (
-        <HomeMetaPaymentWarning key={primaryNumber?.id ?? "primary"} />
+        <HomeMetaPaymentWarning key={`meta-payment:${primaryNumber?.id ?? "primary"}`} />
       )}
       {!workspaceConnected && setup && <div className="mb-6">{setup}</div>}
 
@@ -794,12 +802,18 @@ function HomeWorkspaceAnalytics({ report, retry, numberId, campaignsEnabled }: {
 
   return (
     <section aria-labelledby="home-whatsapp-heading" aria-busy={!report} className="mt-6 space-y-4">
-      <div>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
         <h2 id="home-whatsapp-heading" className="text-lg font-semibold text-[var(--nx-text)]">WhatsApp activity</h2>
         <p className="mt-1 break-words text-sm text-[var(--nx-muted)]">
           {scopeLabel} · Last 14 calendar days
           {data && ` · ${formatHomeDate(data.period.from)} – ${formatHomeDate(data.period.through)} (${data.period.timeZone})`}
         </p>
+        </div>
+        <button type="button" aria-label="Refresh WhatsApp activity" onClick={retry} disabled={!report} className="nx-workspace-button min-h-10 gap-2 disabled:opacity-60">
+          <RefreshCw aria-hidden="true" className={`size-4 ${!report ? "motion-safe:animate-spin" : ""}`} />
+          {!report ? "Refreshing…" : "Refresh"}
+        </button>
       </div>
       {error && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 text-sm">
@@ -949,7 +963,7 @@ function HomeMessageChart({ days, selectedNumber }: { days: HomeDay[]; selectedN
 
 function HomeCampaigns({ campaigns }: { campaigns: NonNullable<HomeAnalytics["recentCampaigns"]> }) {
   return (
-    <section aria-labelledby="home-campaigns-heading" className="nx-card p-4 sm:p-5">
+    <section aria-labelledby="home-campaigns-heading" className="nx-card min-w-0 p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 id="home-campaigns-heading" className="font-semibold text-slate-950">Recent campaigns</h3>

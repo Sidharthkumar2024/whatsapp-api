@@ -1,9 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { Response } from "express";
+import type { RequestWithAuth } from "./auth";
 import {
   PlatformCapabilities,
   platformCapabilityForRequest,
   platformRoleCanAccessRequest,
   platformRoleHasCapability,
+  requirePlatformRequestPolicy,
 } from "./rbac";
 
 describe("platform operator capability matrix", () => {
@@ -94,5 +97,40 @@ describe("platform operator capability matrix", () => {
     expect(platformRoleCanAccessRequest("SUPPORT", "POST", domainPath)).toBe(false);
     expect(platformRoleCanAccessRequest("AUDITOR", "PUT", feePath)).toBe(false);
     expect(platformRoleCanAccessRequest("OPERATIONS", "POST", "/api/v1/admin/queues/campaign-dispatch/retry-failed")).toBe(false);
+  });
+});
+
+describe("shared-router platform request policy", () => {
+  const variants = ["/api/v1/secret-vault/key/reveal", "/api/v1/secret-vault/key/REVEAL", "/API/V1/Secret-Vault/key/ReVeAl/", "/api/v1/secret-vault/key/reveal?reason=review", "/api/v1/secret-vault/key/REVEAL/?x=1"];
+  it.each(variants)("keeps plaintext owner-only before broad OPS classification: %s", path => {
+    expect(platformCapabilityForRequest("post", path)).toBeNull();
+    for (const role of ["OPERATIONS", "FINANCE", "SUPPORT", "AUDITOR", "UNKNOWN"]) expect(platformRoleCanAccessRequest(role, "POST", path)).toBe(false);
+    for (const role of ["OWNER", null, undefined]) expect(platformRoleCanAccessRequest(role, "POST", path)).toBe(true);
+  });
+  it.each(["GET", "HEAD", "OPTIONS"])("retains redacted %s reads and denies unknown operator roles", method => {
+    for (const path of ["/api/v1/ai-providers", "/api/v1/secret-vault", "/api/v1/domains"]) {
+      for (const role of ["OWNER", "OPERATIONS", "FINANCE", "SUPPORT", "AUDITOR"]) expect(platformRoleCanAccessRequest(role, method, path)).toBe(true);
+      expect(platformRoleCanAccessRequest("UNKNOWN", method, path)).toBe(false);
+    }
+  });
+  it.each(["POST", "PUT", "PATCH", "DELETE"])("reuses OPS for ordinary shared-router %s mutations", method => {
+    for (const path of ["/api/v1/ai-providers/one/test", "/api/v1/secret-vault/one/rotate", "/api/v1/domains/one/check"]) {
+      expect(platformRoleCanAccessRequest("OPERATIONS", method, path)).toBe(true);
+      for (const role of ["FINANCE", "SUPPORT", "AUDITOR"]) expect(platformRoleCanAccessRequest(role, method, path)).toBe(false);
+    }
+  });
+  it("requires an authenticated actor and applies the policy using the canonical router prefix", () => {
+    const response = {} as Response;
+    for (const actor of [{}, { userId: "operator" }, { userRole: "SUPER_ADMIN" }]) {
+      const next = vi.fn(); requirePlatformRequestPolicy({ ...actor, method: "GET", baseUrl: "/api/v1/ai-providers", path: "/" } as RequestWithAuth, response, next);
+      expect(next).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ statusCode: 401 }));
+    }
+    const next = vi.fn(); requirePlatformRequestPolicy({ userId: "operator", userRole: "SUPER_ADMIN", platformRole: "OPERATIONS", method: "POST", baseUrl: "/api/v1/secret-vault", path: "/key/REVEAL/" } as RequestWithAuth, response, next);
+    expect(next).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ statusCode: 403 }));
+  });
+  it.each(["BUSINESS_ADMIN", "WHITE_LABEL_ADMIN", "TEAM_LEAD", "AGENT"])("passes %s to its existing permission/ownership guards without changing its scope", role => {
+    const request = { userId: "member", userRole: role, tenantId: "own", platformRole: "AUDITOR", method: "POST", baseUrl: "/api/v1/secret-vault", path: "/key/reveal" } as RequestWithAuth;
+    const before = { ...request }; const next = vi.fn(); requirePlatformRequestPolicy(request, {} as Response, next);
+    expect(next).toHaveBeenCalledExactlyOnceWith(); expect(request).toEqual(before);
   });
 });

@@ -1,10 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { launchMetaEmbeddedSignup } from "./metaEmbeddedSignup";
 
 type SignupSdk = Parameters<typeof launchMetaEmbeddedSignup>[0];
 type LoginCallback = Parameters<SignupSdk["login"]>[0];
 
-function startSignup() {
+function startSignup(waiting?: () => void, throws = false) {
   const events = new EventTarget();
   const browser = {
     addEventListener: events.addEventListener.bind(events),
@@ -17,9 +17,11 @@ function startSignup() {
   }
 
   const controller = new AbortController();
-  const login = vi.fn((_callback: LoginCallback, _options: Parameters<SignupSdk["login"]>[1]) => {});
+  const login = vi.fn((_callback: LoginCallback, _options: Parameters<SignupSdk["login"]>[1]) => {
+    if (throws) throw new Error("provider-internal-error");
+  });
   const sdk = { init: vi.fn(), login };
-  const result = launchMetaEmbeddedSignup(sdk, "configuration-123", controller.signal, browser);
+  const result = launchMetaEmbeddedSignup(sdk, "configuration-123", controller.signal, browser, waiting);
   const [callback, options] = login.mock.calls[0];
 
   return {
@@ -35,6 +37,7 @@ function startSignup() {
 }
 
 describe("Meta Embedded Signup", () => {
+  afterEach(() => vi.useRealTimers());
   const assets = {
     type: "WA_EMBEDDED_SIGNUP",
     event: "FINISH",
@@ -49,7 +52,7 @@ describe("Meta Embedded Signup", () => {
 
     await expect(signup.result).resolves.toEqual({ code: "oauth-code", wabaId: "123", phoneNumberId: "456" });
     expect(signup.browser.removeEventListener).toHaveBeenCalledOnce();
-    expect(signup.browser.clearTimeout).toHaveBeenCalledOnce();
+    expect(signup.browser.clearTimeout).toHaveBeenCalledTimes(2);
     expect(signup.options).toEqual({
       config_id: "configuration-123",
       auth_type: "rerequest",
@@ -83,5 +86,38 @@ describe("Meta Embedded Signup", () => {
 
     await expect(signup.result).rejects.toMatchObject({ name: "AbortError" });
     expect(signup.browser.removeEventListener).toHaveBeenCalledOnce();
+  });
+
+  it("offers recovery for an unacknowledged popup without assuming it was blocked", async () => {
+    vi.useFakeTimers();
+    const waiting = vi.fn();
+    const signup = startSignup(waiting);
+    const rejected = expect(signup.result).rejects.toMatchObject({ name: "AbortError" });
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(waiting).toHaveBeenCalledOnce();
+    signup.controller.abort();
+    await rejected;
+    signup.callback({ authResponse: { code: "late-code" } });
+    signup.send("https://www.facebook.com", assets);
+    expect(signup.browser.removeEventListener).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("sanitizes synchronous SDK launch failures and removes both timers", async () => {
+    const signup = startSignup(undefined, true);
+    await expect(signup.result).rejects.toThrow("Meta sign-in could not open. Allow pop-ups for this site, then try again.");
+    expect(signup.browser.removeEventListener).toHaveBeenCalledOnce();
+    expect(signup.browser.clearTimeout).toHaveBeenCalledTimes(2);
+  });
+
+  it("expires an unfinished attempt and ignores subsequent Meta messages", async () => {
+    vi.useFakeTimers();
+    const signup = startSignup();
+    const rejected = expect(signup.result).rejects.toThrow("Meta signup timed out");
+    await vi.advanceTimersByTimeAsync(15 * 60 * 1000);
+    await rejected;
+    signup.send("https://www.facebook.com", assets);
+    signup.callback({ authResponse: { code: "late-code" } });
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

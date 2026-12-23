@@ -78,6 +78,11 @@ export function PageHeader({
   );
 }
 
+/** Transparent edge bevel; never intercepts touches or paints over the text. */
+export function SurfaceSheen({ rounded = radius.lg }: { rounded?: number }) {
+  return <View accessible={false} pointerEvents="none" style={[styles.surfaceSheen, { borderRadius: rounded }]} />;
+}
+
 export function Card({
   children,
   style,
@@ -99,6 +104,7 @@ export function Card({
         style,
       ]}
     >
+      <SurfaceSheen />
       {children}
     </View>
   );
@@ -180,6 +186,7 @@ export function PrimaryButton({
       ]}
       {...props}
     >
+      <SurfaceSheen rounded={radius.md} />
       {busy ? (
         <ActivityIndicator color={colors.onPrimary} size="small" />
       ) : (
@@ -210,6 +217,7 @@ export function IconButton({
       ]}
       {...props}
     >
+      <SurfaceSheen rounded={16} />
       <Ionicons color={colors.text} name={icon} size={20} />
     </Pressable>
   );
@@ -313,30 +321,31 @@ const styles = StyleSheet.create({
   pageHeader: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
   headerCopy: { flex: 1 },
   eyebrow: { fontSize: 11, fontWeight: "800", letterSpacing: 1.4, textTransform: "uppercase" },
-  pageTitle: { fontSize: 28, lineHeight: 34, fontWeight: "800", letterSpacing: -0.6, marginTop: 2 },
+  pageTitle: { fontSize: 26, lineHeight: 32, fontWeight: "800", letterSpacing: -0.4, marginTop: 2 },
   pageSubtitle: { fontSize: 14, lineHeight: 20, marginTop: 5 },
-  card: { borderWidth: 1, borderRadius: radius.lg, padding: space.lg, ...shadow },
+  card: { borderWidth: 1, borderRadius: radius.lg, padding: space.lg, ...shadow, shadowOpacity: 0.04, elevation: 1 },
   sectionHeader: { flexDirection: "row", alignItems: "center", gap: 12 },
   sectionTitle: { fontSize: 17, fontWeight: "800", letterSpacing: -0.2 },
-  sectionCaption: { fontSize: 12, lineHeight: 17, marginTop: 2 },
+  sectionCaption: { fontSize: 13, lineHeight: 19, marginTop: 2 },
   badge: { alignSelf: "flex-start", borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 5 },
-  badgeText: { fontSize: 10, fontWeight: "800", letterSpacing: 0.4, textTransform: "uppercase" },
-  primaryButton: { minHeight: 46, borderRadius: radius.md, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
-  compactButton: { minHeight: 38, paddingHorizontal: 12 },
+  badgeText: { fontSize: 11, fontWeight: "700", letterSpacing: 0.3, textTransform: "uppercase" },
+  surfaceSheen: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, borderWidth: 1, borderTopColor: "rgba(255, 255, 255, 0.28)", borderLeftColor: "rgba(255, 255, 255, 0.08)", borderRightColor: "rgba(255, 255, 255, 0.08)", borderBottomColor: "rgba(0, 0, 0, 0.08)" },
+  primaryButton: { minHeight: 48, borderRadius: radius.md, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
+  compactButton: { minHeight: 48, paddingHorizontal: 12 },
   primaryButtonText: { color: "#FFFFFF", fontSize: 14, fontWeight: "800" },
   pressed: { opacity: 0.76, transform: [{ scale: 0.99 }] },
   disabled: { opacity: 0.48 },
-  iconButton: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
+  iconButton: { borderWidth: 1, borderColor: "rgba(127, 145, 134, 0.16)", width: 48, height: 48, borderRadius: 16, alignItems: "center", justifyContent: "center" },
   avatar: { alignItems: "center", justifyContent: "center" },
   avatarText: { fontSize: 14, fontWeight: "900" },
   metricCard: { flex: 1, minWidth: 142, padding: 14 },
   metricIcon: { width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", marginBottom: 14 },
   metricValue: { fontSize: 24, fontWeight: "900", letterSpacing: -0.6 },
-  metricLabel: { fontSize: 12, marginTop: 2 },
+  metricLabel: { fontSize: 13, marginTop: 2 },
   banner: { borderWidth: 1, borderRadius: radius.md, padding: 12, flexDirection: "row", gap: 9, alignItems: "flex-start" },
   bannerText: { flex: 1, fontSize: 13, lineHeight: 18, fontWeight: "600" },
   stateView: { alignItems: "center", justifyContent: "center", paddingVertical: 44, paddingHorizontal: 26 },
   stateIcon: { width: 54, height: 54, borderRadius: 27, alignItems: "center", justifyContent: "center", marginBottom: 14 },
   stateTitle: { fontSize: 17, fontWeight: "800", textAlign: "center" },
-  stateBody: { fontSize: 13, lineHeight: 19, textAlign: "center", marginTop: 5, marginBottom: 14 },
+  stateBody: { fontSize: 14, lineHeight: 21, textAlign: "center", marginTop: 5, marginBottom: 14 },
 });

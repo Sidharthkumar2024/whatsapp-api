@@ -79,6 +79,15 @@ describe("assertAiSpendAllowed", () => {
 });
 
 describe("per-chat limit and hand-off", () => {
+  it("replaces an expired native timed pause with an indefinite human handoff", async () => {
+    m.convUpdateMany.mockResolvedValueOnce({ count: 1 });
+    expect(await handChatToTeam("t1", "c1", "agent_failed", "WEBCHAT")).toBe(true);
+    expect(m.convUpdateMany).toHaveBeenCalledWith({
+      where: { id: "c1", tenantId: "t1", OR: [{ chatbotPaused: false }, { chatbotPaused: true, chatbotPausedUntil: { lte: expect.any(Date) } }] },
+      data: { chatbotPaused: true, chatbotPausedUntil: null },
+    });
+    expect(m.notify).toHaveBeenCalledWith(expect.objectContaining({ linkUrl: "/inbox?conversation=c1&channel=WEBCHAT" }));
+  });
   it("counts only this tenant's AI replies in the last 24 hours", async () => {
     m.messageCount.mockResolvedValue(3);
     expect(await aiRepliesInChat("t1", "c1", NOW)).toBe(3);

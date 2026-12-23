@@ -451,7 +451,7 @@ function NotificationCard({
 
       {open && (
         <div className="space-y-4 border-t border-slate-100 p-4">
-          <fieldset disabled={saving || !canManage}>
+          <fieldset disabled={saving || !canManage} className="text-[var(--nx-text)]">
             <legend className="text-sm font-semibold text-slate-700">
               Email status
             </legend>
@@ -485,7 +485,7 @@ function NotificationCard({
               value={subject}
               disabled={saving || !canManage}
               onChange={(event) => setSubject(event.target.value)}
-              className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
+              className="nx-workspace-field w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
             />
           </label>
 
@@ -498,7 +498,7 @@ function NotificationCard({
               disabled={saving || !canManage}
               onChange={(event) => setMessage(event.target.value)}
               rows={5}
-              className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm leading-6 outline-none focus:border-emerald-500"
+              className="nx-workspace-field w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm leading-6 outline-none focus:border-emerald-500"
             />
           </label>
 
@@ -571,7 +571,7 @@ function GatewayCard({
       {open && (
         <div className="grid gap-4 border-t border-slate-100 p-5 lg:grid-cols-2">
           <div className="rounded-lg border border-slate-200 p-4">
-            <fieldset disabled={saving || !canManage}>
+            <fieldset disabled={saving || !canManage} className="text-[var(--nx-text)]">
               <legend className="text-sm font-semibold text-slate-700">
                 Gateway status
               </legend>
@@ -605,7 +605,7 @@ function GatewayCard({
                 value={mode}
               disabled={saving || !canManage}
                 onChange={(event) => setMode(event.target.value)}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2.5 outline-none focus:border-emerald-500"
+                className="nx-workspace-field w-full rounded-lg border border-slate-200 px-3 py-2.5 outline-none focus:border-emerald-500"
               >
                 <option value="test">Test</option>
                 <option value="live">Live</option>
@@ -639,7 +639,7 @@ function GatewayCard({
               disabled={saving || !canManage}
                 onChange={(event) => setInstructions(event.target.value)}
                 rows={5}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm leading-6 outline-none focus:border-emerald-500"
+                className="nx-workspace-field w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm leading-6 outline-none focus:border-emerald-500"
               />
             </label>
             {canOpenVault && <Link

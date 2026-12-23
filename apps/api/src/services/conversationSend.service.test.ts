@@ -207,6 +207,22 @@ describe("sendConversationReply", () => {
     expect(mocks.debitMessage).toHaveBeenCalledWith("t1", "wamid.123", expect.objectContaining({ metaBillingDirect: true }));
   });
 
+  it.each([false, true])("runs an internal final policy guard after sender preparation and blocks transport/ledger (media=%s)", async media => {
+    happyPath();
+    const beforeWhatsAppSend = vi.fn(async () => {
+      expect(mocks.enforceCompliance).toHaveBeenCalledOnce();
+      expect(mocks.assertCanSend).toHaveBeenCalledOnce();
+      expect(mocks.assertCanAffordMessage).toHaveBeenCalledOnce();
+      throw new Error("Store connection disabled during reply preparation");
+    });
+    await expect(sendConversationReply({ tenantId: "t1", conversationId: "c1", body: "Offer",
+      ...(media ? { mediaUrl: "https://example.test/product.png", mediaType: "image" as const } : {}), beforeWhatsAppSend,
+    })).rejects.toThrow("connection disabled");
+    expect(beforeWhatsAppSend).toHaveBeenCalledOnce();
+    expect(mocks.sendWhatsAppText).not.toHaveBeenCalled(); expect(mocks.sendWhatsAppMedia).not.toHaveBeenCalled();
+    expect(mocks.debitMessage).not.toHaveBeenCalled(); expect(mocks.recordSend).not.toHaveBeenCalled(); expect(mocks.msgCreate).not.toHaveBeenCalled();
+  });
+
   it("counts an explicit Inbox reply and leaves a send with only a billing actor unclassified", async () => {
     happyPath();
     const input = { tenantId: "t1", conversationId: "c1", body: "hello", actorUserId: "u1" };

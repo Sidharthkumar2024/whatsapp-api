@@ -1,8 +1,8 @@
 "use client";
 
-import { type ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
+import { type ChangeEvent, FormEvent, Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check, ClipboardPaste, Download, FileSpreadsheet, FileUp, Layers, Link2, MessageCircle, Pencil, Plus, Search, Sheet, Trash2, Upload, X } from "lucide-react";
 import { Permissions } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -10,7 +10,8 @@ import { DashboardShell } from "../../src/components/DashboardShell";
 import { ListPagination } from "../../src/components/ListPagination";
 import { api, ApiClientError, API_BASE, getBrowserAccessToken } from "../../src/lib/api";
 import { inboxDestination, navigatePlatform, platformAppHref } from "../../src/lib/platformOrigins";
-import { formatRelativeTime } from "../../src/lib/utils";
+import { cn, formatRelativeTime } from "../../src/lib/utils";
+import { contactChannel, contactDisplayName, contactIdentityLabel } from "../../src/lib/contactIdentity";
 import { contactsRequest } from "./contactRequests";
 
 type LifecycleStage =
@@ -22,12 +23,12 @@ type LifecycleStage =
   | "CHURNED";
 
 const STAGE_STYLES: Record<LifecycleStage, string> = {
-  LEAD: "bg-slate-100 text-slate-700",
-  PROSPECT: "bg-blue-50 text-blue-700",
-  CUSTOMER: "bg-emerald-50 text-emerald-700",
-  REPEAT_CUSTOMER: "bg-emerald-100 text-emerald-800",
-  VIP: "bg-amber-100 text-amber-800",
-  CHURNED: "bg-red-50 text-red-700",
+  LEAD: "bg-slate-100 text-slate-700 [[data-portal-appearance=dark]_&]:bg-slate-800 [[data-portal-appearance=dark]_&]:text-slate-100",
+  PROSPECT: "bg-blue-50 text-blue-700 [[data-portal-appearance=dark]_&]:bg-blue-950 [[data-portal-appearance=dark]_&]:text-blue-200",
+  CUSTOMER: "bg-emerald-50 text-emerald-700 [[data-portal-appearance=dark]_&]:bg-emerald-950 [[data-portal-appearance=dark]_&]:text-emerald-200",
+  REPEAT_CUSTOMER: "bg-emerald-100 text-emerald-800 [[data-portal-appearance=dark]_&]:bg-emerald-950 [[data-portal-appearance=dark]_&]:text-emerald-200",
+  VIP: "bg-amber-100 text-amber-800 [[data-portal-appearance=dark]_&]:bg-amber-950 [[data-portal-appearance=dark]_&]:text-amber-200",
+  CHURNED: "bg-red-50 text-red-700 [[data-portal-appearance=dark]_&]:bg-red-950 [[data-portal-appearance=dark]_&]:text-red-200",
 };
 
 const STAGE_LABELS: Record<LifecycleStage, string> = {
@@ -42,6 +43,7 @@ const STAGE_LABELS: Record<LifecycleStage, string> = {
 interface Contact {
   id: string;
   phoneNumber: string;
+  channel?: string;
   name: string;
   email: string | null;
   tags: string[];
@@ -62,6 +64,9 @@ const DEFAULT_PAGE_SIZE = 10;
 const controlClass = "inline-flex min-h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 text-sm font-semibold text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] active:bg-[var(--nx-control-selected)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-50";
 const primaryControlClass = "inline-flex min-h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-700 px-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-800 active:bg-emerald-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)] disabled:opacity-50";
 const fieldClass = "min-h-9 w-full rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-1.5 text-sm text-[var(--nx-text)]";
+const rowChipClass = "inline-flex max-w-full items-center rounded-xl border px-2.5 py-1 text-xs font-medium leading-4 [overflow-wrap:anywhere]";
+const neutralRowChipClass = cn(rowChipClass, "border-[var(--nx-border)] bg-[var(--nx-surface-raised)] text-[var(--nx-text)]");
+const rowDateClass = "block whitespace-nowrap text-[11px] leading-5 tabular-nums text-[var(--nx-muted)]";
 
 interface ContactFilters { source: string; stage: string; search: string }
 
@@ -103,12 +108,27 @@ const SOURCE_LABELS: Record<string, string> = {
   EMAIL_MARKETING: "Email Marketing",
   SMS_MARKETING: "SMS Marketing",
   WHATSAPP: "WhatsApp",
+  CTWA: "Click-to-WhatsApp Ad",
+  INSTAGRAM: "Instagram",
+  FACEBOOK: "Facebook Messenger",
+  WEBCHAT: "Website Chat",
+  TELEGRAM: "Telegram",
   MANUAL: "Manual",
   IMPORT: "Import",
   API: "API",
 };
 
 export default function ContactsPage() {
+  return <Suspense fallback={<p role="status" className="p-6 text-sm text-[var(--nx-muted)]">Loading contacts…</p>}><ContactsRoute /></Suspense>;
+}
+
+function ContactsRoute() {
+  const params = useSearchParams();
+  const initialSearch = (params?.get("search") ?? "").trim().slice(0, 80);
+  return <ContactsWorkspace key={initialSearch} initialSearch={initialSearch} />;
+}
+
+function ContactsWorkspace({ initialSearch }: { initialSearch: string }) {
   const router = useRouter();
   const { user, access, features, loading, signOut } = useAuth({
     required: true,
@@ -122,8 +142,8 @@ export default function ContactsPage() {
   const fileInput = useRef<HTMLInputElement>(null);
   const [sourceFilter, setSourceFilter] = useState("");
   const [stageFilter, setStageFilter] = useState("");
-  const [searchInput, setSearchInput] = useState("");
-  const [search, setSearch] = useState("");
+  const [searchInput, setSearchInput] = useState(initialSearch);
+  const [search, setSearch] = useState(searchInput);
   const [callbackOnly, setCallbackOnly] = useState(false);
   const [callbackCount, setCallbackCount] = useState<number | null>(null);
   const [total, setTotal] = useState<number | null>(null);
@@ -210,15 +230,18 @@ export default function ContactsPage() {
       const { conversations } = await api.get<{
         conversations: Array<{ id: string; channel: string }>;
       }>(`/api/v1/contacts/${encodeURIComponent(contact.id)}`);
-      const conversation = conversations.find((chat) => chat.channel === "WHATSAPP");
+      const conversation = conversations.find((chat) => chat.channel === contactChannel(contact));
       if (!conversation) {
-        setErr(`No WhatsApp conversation is available for ${contact.name}.`);
+        setErr(`No conversation is available for ${contactDisplayName(contact)}.`);
         return;
       }
       const query = new URLSearchParams({ conversation: conversation.id });
+      // Explicit social scope prevents a saved WhatsApp-number default from
+      // filtering the requested conversation out of the shared Inbox.
+      if (conversation.channel !== "WHATSAPP") query.set("channel", conversation.channel);
       navigatePlatform(platformAppHref(`${destination}?${query}`), router.push);
     } catch (error) {
-      setErr(error instanceof ApiClientError ? error.message : "Could not open the WhatsApp conversation.");
+      setErr(error instanceof ApiClientError ? error.message : "Could not open the conversation.");
     } finally {
       setOpeningContact(null);
     }
@@ -401,7 +424,7 @@ export default function ContactsPage() {
           <thead className="sticky top-0 z-10 bg-[var(--nx-surface-raised)] text-left text-xs text-[var(--nx-muted)]">
             <tr>
               <th className="px-4 py-3">Name</th>
-              <th className="px-4 py-3">Phone</th>
+              <th className="px-4 py-3">Phone / channel</th>
               <th className="px-4 py-3">Stage</th>
               <th className="px-4 py-3">Source</th>
               <th className="px-4 py-3">Tags</th>
@@ -412,10 +435,10 @@ export default function ContactsPage() {
           </thead>
           <tbody className="divide-y divide-[var(--nx-border)]">
             {!listLoading && contacts.map((c) => (
-              <tr key={c.id}>
+              <tr key={c.id} className="[&>td]:align-top">
                 <td className="px-4 py-3 font-medium">
                   <div className="flex items-center gap-1.5">
-                    <span>{c.name}</span>
+                    <span>{contactDisplayName(c)}</span>
                     {canMerge && (
                       <Link
                         href={`/contacts/${encodeURIComponent(c.id)}/merge`}
@@ -431,15 +454,16 @@ export default function ContactsPage() {
                     <div className="text-[11px] text-[var(--nx-muted)]">{c.email}</div>
                   )}
                 </td>
-                <td className="px-4 py-3 font-mono text-xs">{c.phoneNumber}</td>
-                <td className="px-4 py-3">
+                <td className={`px-4 py-3 text-xs ${contactChannel(c) === "WHATSAPP" ? "font-mono" : "text-[var(--nx-muted)]"}`}>{contactIdentityLabel(c)}</td>
+                <td className="min-w-32 px-4 py-3">
                   {user.role !== "AGENT" ? (
                     <select
                       value={c.lifecycleStage}
+                      aria-label={`Stage for ${contactDisplayName(c)}`}
                       onChange={(e) =>
                         setStage(c.id, e.target.value as LifecycleStage)
                       }
-                      className={`rounded-full px-2 py-0.5 text-xs ${STAGE_STYLES[c.lifecycleStage]} border-0 focus:ring-1 focus:ring-emerald-500`}
+                      className={cn("min-h-8 min-w-24 rounded-full border border-transparent px-2.5 py-1 text-xs leading-4 max-md:min-h-11 [@media(pointer:coarse)]:min-h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)]", STAGE_STYLES[c.lifecycleStage])}
                     >
                       {(Object.keys(STAGE_LABELS) as LifecycleStage[]).map((s) => (
                         <option key={s} value={s}>
@@ -449,48 +473,48 @@ export default function ContactsPage() {
                     </select>
                   ) : (
                     <span
-                      className={`rounded-full px-2 py-0.5 text-xs ${STAGE_STYLES[c.lifecycleStage]}`}
+                      className={cn(rowChipClass, "border-transparent", STAGE_STYLES[c.lifecycleStage])}
                     >
                       {STAGE_LABELS[c.lifecycleStage]}
                     </span>
                   )}
                 </td>
-                <td className="px-4 py-3">
+                <td className="min-w-32 px-4 py-3">
                   {c.source ? (
-                    <span className="rounded-full bg-[var(--nx-surface-raised)] px-2 py-0.5 text-xs text-[var(--nx-muted)]">
-                      {SOURCE_LABELS[c.source] ?? c.source}
+                    <span className={neutralRowChipClass}>
+                      <span className="min-w-0">{SOURCE_LABELS[c.source] ?? c.source}</span>
                     </span>
                   ) : (
                     <span className="text-slate-400">—</span>
                   )}
                 </td>
-                <td className="px-4 py-3">
+                <td className="min-w-40 px-4 py-3">
                   {c.tags.length === 0 ? (
                     <span className="text-slate-400">—</span>
                   ) : (
-                    <div className="flex flex-wrap gap-1">
+                    <div className="flex max-w-72 flex-wrap items-start gap-1.5">
                       {c.tags.map((t) => (
                         <span
                           key={t}
-                          className="rounded-full bg-[var(--nx-surface-raised)] px-2 py-0.5 text-xs"
+                          className={neutralRowChipClass}
                         >
-                          {t === CALLBACK_TAG ? "Callback requested" : t}
+                          <span className="min-w-0">{t === CALLBACK_TAG ? "Callback requested" : t}</span>
                         </span>
                       ))}
                     </div>
                   )}
                 </td>
-                <td className="px-4 py-3">
+                <td className="min-w-40 px-4 py-3">
                   {c.optedOut ? (
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-                      <div className="flex flex-col items-start gap-1">
-                        <span className="whitespace-nowrap rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700">
+                      <div className="flex flex-col items-start gap-1.5">
+                        <span className={cn(rowChipClass, "border-red-200 bg-red-50 text-red-800 [[data-portal-appearance=dark]_&]:border-red-900 [[data-portal-appearance=dark]_&]:bg-red-950 [[data-portal-appearance=dark]_&]:text-red-200")}>
                           Opted out
                         </span>
                         {c.optedOutAt && (
-                          <div className="text-[11px] text-slate-500">
+                          <time dateTime={c.optedOutAt} className={rowDateClass}>
                             {new Date(c.optedOutAt).toLocaleDateString()}
-                          </div>
+                          </time>
                         )}
                       </div>
                       {user.role !== "AGENT" && (
@@ -505,15 +529,15 @@ export default function ContactsPage() {
                       )}
                     </div>
                   ) : c.optInSource ? (
-                    <div className="space-y-0.5">
-                      <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800">{optInLabel(c.optInSource)}</span>
-                      {c.optedInAt && <div className="text-[11px] text-slate-500">{new Date(c.optedInAt).toLocaleDateString()}</div>}
+                    <div className="flex max-w-72 flex-col items-start gap-1.5">
+                      <span className={cn(rowChipClass, "border-[var(--nx-control-selected-border)] bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]")}><span className="min-w-0">{optInLabel(c.optInSource)}</span></span>
+                      {c.optedInAt && <time dateTime={c.optedInAt} className={rowDateClass}>{new Date(c.optedInAt).toLocaleDateString()}</time>}
                     </div>
                   ) : (
-                    <span className="text-xs text-slate-500">Not recorded</span>
+                    <span className="text-xs text-[var(--nx-muted)]">Not recorded</span>
                   )}
                 </td>
-                <td className="whitespace-nowrap px-4 py-3 text-xs text-[var(--nx-muted)]">
+                <td className="whitespace-nowrap px-4 py-3 text-xs leading-5 tabular-nums text-[var(--nx-muted)]">
                   {c.lastInteractionAt && Number.isFinite(Date.parse(c.lastInteractionAt)) ? <time dateTime={c.lastInteractionAt} title={new Date(c.lastInteractionAt).toLocaleString()}>{formatRelativeTime(c.lastInteractionAt)}</time> : "—"}
                 </td>
                 <td className="px-4 py-3">

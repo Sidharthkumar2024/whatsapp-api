@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import {
   normalizeTemplateCategory,
   normalizeHeaderType,
@@ -11,6 +12,19 @@ import {
   buildMetaTemplatePayload,
   mapMetaTemplateStatus,
 } from "./whatsappTemplate.service";
+
+describe("Nexadly welcome marketing draft", () => {
+  const draft = JSON.parse(readFileSync(new URL("../../../../outputs/nexadly-test-assets-2026-12-11/welcome-template-draft.json", import.meta.url), "utf8")) as Parameters<typeof buildMetaTemplatePayload>[0];
+  it("passes the real content and button policies with one review example and no provider I/O", () => {
+    expect(draft).toMatchObject({ name: "nexadly_welcome_demo_en", category: "MARKETING", templateType: "CUSTOM", language: "en_US", headerType: "TEXT" });
+    expect(() => assertTemplateContentPolicy(draft)).not.toThrow();
+    expect(validateTemplateButtons(draft.buttons)).toEqual([{ type: "QUICK_REPLY", text: "Request demo" }, { type: "QUICK_REPLY", text: "Talk to team" }]);
+    expect(draft.bodyText).toContain("Reply STOP to opt out.");
+    const preview = buildMetaTemplatePayload(draft);
+    expect(preview.components.find(component => component.type === "BODY")).toMatchObject({ text: draft.bodyText, example: { body_text: [["Asha"]] } });
+    expect(preview.components.find(component => component.type === "BUTTONS")).toMatchObject({ buttons: [{ type: "QUICK_REPLY", text: "Request demo" }, { type: "QUICK_REPLY", text: "Talk to team" }] });
+  });
+});
 
 describe("normalizeTemplateCategory", () => {
   it("accepts the three Meta buckets case-insensitively, defaults to MARKETING", () => {

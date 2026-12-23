@@ -38,6 +38,8 @@ export interface SendTemplateToPhoneArgs {
   contactSource?: string;
   /** Send from this WhatsApp number (ADR-088); omitted = the main number. */
   wabaNumberId?: string | null;
+  /** Internal worker guard, rerun after preparation and immediately before I/O. */
+  beforeSend?: () => Promise<void>;
 }
 
 export interface SendTemplateResult {
@@ -127,6 +129,7 @@ export async function sendTemplateToPhone(
   await assertCanAffordMessage(args.tenantId, billing);
   await assertCanSend(args.tenantId, { phoneNumberId: config.phoneNumberId });
 
+  await args.beforeSend?.();
   const metaMessageId = await sendWhatsAppTemplate({
     ...billing,
     tenantId: args.tenantId,

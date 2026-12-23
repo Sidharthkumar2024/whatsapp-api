@@ -1,0 +1,290 @@
+{
+  "status": "source_candidate_prepared_for_review_not_pushed_or_deployed",
+  "baseCommit": "98b2f8731c06bfc7dba4f0d71647816a4fbb95c2",
+  "repository": "Sidharthkumar2024/whatsapp-api",
+  "targetBranch": "codex/meapi-calling-beta-20261213",
+  "source": {
+    "runtimePaths": 12,
+    "testPaths": 3,
+    "exactPaths": [
+      {
+        "path": "apps/api/src/services/platformSession.service.ts",
+        "kind": "runtime",
+        "beforeExists": true,
+        "beforeSha256": "25025d0a5402ca5868e1be312f4f50bab98e3d7ee91a4c26d0946618dcafae9e",
+        "afterSha256": "5791d142daba5400da03361bc650e0c0a83003f358fc28a332d99d30452dc000",
+        "bytes": 6701
+      },
+      {
+        "path": "apps/api/src/routes/platform-session.routes.ts",
+        "kind": "runtime",
+        "beforeExists": true,
+        "beforeSha256": "2be0f73ff2c0481f83833e934c7d4b61ac51af43717ce8cd07632eadb58a95f4",
+        "afterSha256": "0ada1935bca6327a30816443d65488cfc3fcdeba12dee69025a0d82a6e576aae",
+        "bytes": 6594
+      },
+      {
+        "path": "apps/api/src/lib/realtime.ts",
+        "kind": "runtime",
+        "beforeExists": true,
+        "beforeSha256": "04532caa6b489613907cfe485b36281789237974d80d06f18eeabcb63857b2b5",
+        "afterSha256": "a84edd1652f2f7d2baa02c6742920e3152386d2d4cf887dfdb51d37803703c30",
+        "bytes": 11827
+      },
+      {
+        "path": "apps/web/src/components/AuthRecoveryProvider.tsx",
+        "kind": "runtime",
+        "beforeExists": true,
+        "beforeSha256": "e0db429d93cecb8c892807c4d2d7226676ba75247f971afe472444dbf54e6359",
+        "afterSha256": "18304c80af098b1ec1c77da9a38e4aee3fd0360da177f5625286888f29407688",
+        "bytes": 5324
+      },
+      {
+        "path": "apps/web/src/components/WhatsAppCalling.tsx",
+        "kind": "runtime",
+        "beforeExists": true,
+        "beforeSha256": "b82588e6a48ec1e3d08a9416d312c3c07c4ee4cfcbc3af16b3cd2b97d05f825b",
+        "afterSha256": "01b4ddd7ac108e3dbb8ceccdf366006f674264f757bedd33f49d352f1c548c37",
+        "bytes": 28674
+      },
+      {
+        "path": "apps/web/src/lib/api.ts",
+        "kind": "runtime",
+        "beforeExists": true,
+        "beforeSha256": "4ec01eec5dd2e6a23da31fb3818777253eded799c7b5b6b84136e7850d1c863c",
+        "afterSha256": "b71890b3aa6537bb64c226a394d387b1e1ce6e60eea0361aa110f1373348cc35",
+        "bytes": 43735
+      },
+      {
+        "path": "apps/web/src/lib/browserIdle.ts",
+        "kind": "runtime",
+        "beforeExists": false,
+        "beforeSha256": null,
+        "afterSha256": "bded0065366d95f277b75d39bc50abdbf8aac0e463db92a63e17692193f32b4a",
+        "bytes": 6075
+      },
+      {
+        "path": "apps/web/src/components/SessionIdleBoundary.tsx",
+        "kind": "runtime",
+        "beforeExists": false,
+        "beforeSha256": null,
+        "afterSha256": "7e45cfe07d2078aaf1f8bc29969a04472558cadadba59f915cac27c479df7594",
+        "bytes": 13815
+      },
+      {
+        "path": "apps/api/src/routes/platform-session.routes.test.ts",
+        "kind": "test",
+        "beforeExists": true,
+        "beforeSha256": "fdabc47bdefcdd36ed67798373490eb21f489283e6957c51ac761ec8c15d6d47",
+        "afterSha256": "4e3104a28f3ee6f040f4639e3cc269542b0b9863302f069b68fbffd95f68730a",
+        "bytes": 28212
+      },
+      {
+        "path": "apps/web/src/lib/browserIdle.test.ts",
+        "kind": "test",
+        "beforeExists": false,
+        "beforeSha256": null,
+        "afterSha256": "d48f8f9cbfd48a7b7543a940eed202908d0e15d6ecce4003584b3bb96ad59667",
+        "bytes": 9136
+      },
+      {
+        "path": "apps/web/e2e/session-idle.spec.ts",
+        "kind": "test",
+        "beforeExists": false,
+        "beforeSha256": null,
+        "afterSha256": "41e7345f2f8f6ec3e2824ea66b2a4032b5c5c2dc569a93612cf9bc79ddc77a6c",
+        "bytes": 15558
+      },
+      {
+        "path": "apps/web/app/loading.tsx",
+        "kind": "runtime",
+        "beforeExists": true,
+        "beforeSha256": "98efe31713f970af1b8bb1dd6db84863f6e95b53fba76fb2721c25773d6e1c85",
+        "afterSha256": "c15c08230c9b4b6cbdd66d22cf636481d441687ba3995f641244183ab844c5bb",
+        "bytes": 907
+      },
+      {
+        "path": "apps/web/src/components/NavigationPendingIcon.tsx",
+        "kind": "runtime",
+        "beforeExists": true,
+        "beforeSha256": "5e1ac0f27128fd9887a88f77af38fde25a87d096a104a66ac6485d212dae8759",
+        "afterSha256": "0aba806678c7f6ee7ba27395846ff644308af8e4f833b9048e31eef0c9f9a1a9",
+        "bytes": 632
+      },
+      {
+        "path": "apps/web/src/components/PageLoadingIndicator.tsx",
+        "kind": "runtime",
+        "beforeExists": false,
+        "beforeSha256": null,
+        "afterSha256": "4c74b5cc069ce0941c6f1c66075d238bf98175574ad01d1dd5e1b35a0cac7093",
+        "bytes": 512
+      },
+      {
+        "path": "apps/web/src/lib/portalLinks.ts",
+        "kind": "runtime",
+        "beforeExists": true,
+        "beforeSha256": "1073c3d1277d42d0e4f25d64920f21ad291c7a84e98cf2879af9073244679034",
+        "afterSha256": "1c2daad62a399e878c6ca52810fb0be798cbb2af69dac1cbb5d16974c094d73d",
+        "bytes": 1314
+      }
+    ],
+    "preimagesMatchPublishedBase": true,
+    "postimagesMatchReviewedCaptures": true,
+    "unrelatedDirtyFilesIncluded": false
+  },
+  "documentation": {
+    "readme": {
+      "path": "docs/releases/2026-12-15-idle-loading/README.md",
+      "sha256": "85e346821b225a5259c9effb570f9bfb5263e574281eb42b6c5f295c55273c09",
+      "bytes": 2585
+    },
+    "evidenceSelfHash": "Recorded in the publication review outside this file to avoid a self-referential digest."
+  },
+  "policy": {
+    "defaultIdleMinutes": 10,
+    "optionalEnvironment": "WEB_SESSION_IDLE_MINUTES",
+    "acceptedMinutes": {
+      "min": 5,
+      "max": 10
+    },
+    "productionEnvironmentChangeRequired": false,
+    "databaseMigrationRequired": false,
+    "ordinaryPollingRenewsIdle": false,
+    "connectedOwnedCallCountsAsWork": true,
+    "nativeAndroidBearerPolicyChanged": false,
+    "legacyBrowserAccessJwtServerExpiryChanged": false
+  },
+  "verification": {
+    "apiBuild": {
+      "command": "npm run build --workspace=@nexaflow/api",
+      "exitCode": 0,
+      "log": {
+        "path": "outputs/idle-loading-verification-2026-12-15/api-build.log",
+        "sha256": "c1cbddc392002d01e153eb72d2c0105dd694c4a8ba094717e2d4c055b0e8910b",
+        "bytes": 36
+      }
+    },
+    "webBuild": {
+      "command": "npm run build --workspace=@nexaflow/web",
+      "exitCode": 0,
+      "log": {
+        "path": "outputs/idle-loading-verification-2026-12-15/web-build-reviewed-final.log",
+        "sha256": "62bf8f8afcf8a533eacf9416acd70a41c411b7a03d48ce69d59368c5558502a0",
+        "bytes": 11010
+      },
+      "sourceBinding": "Reviewed final runtime postimages listed in source.exactPaths."
+    },
+    "compiledApi": {
+      "exitCode": 0,
+      "result": {
+        "path": "outputs/idle-loading-verification-2026-12-15/compiled-api-final-result.json",
+        "sha256": "1e1ae9ccf9e94d34956a89afc312d0ba2bf515a9a28fd606bb4c33a0a4fa21d7",
+        "bytes": 1417
+      },
+      "proofSha256": "dde81316cb5f218bc13e4c751b2ded5d92604bc66b62ebf5e3e2f76f805d8ae7",
+      "controlledDependenciesOnly": true,
+      "actualProviderAcceptance": false
+    },
+    "compiledWeb": {
+      "exitCode": 0,
+      "result": {
+        "path": "outputs/idle-loading-verification-2026-12-15/compiled-web-final-result.json",
+        "sha256": "b03923dd3814a45b50cfb576afc609b5a7ecda665d7c41299f92e8b3305d6121",
+        "bytes": 3874
+      },
+      "proofSha256": "2f36c5c2e35751f44ff1f966916bc2429b6feebb06231e351a5b3cde91c8a359",
+      "controlledDependenciesOnly": true,
+      "actualProviderAcceptance": false
+    },
+    "unit": {
+      "passed": 84,
+      "exitCode": 0,
+      "command": "npx vitest run apps/api/src/routes/platform-session.routes.test.ts apps/web/src/lib/browserIdle.test.ts apps/web/src/lib/api.test.ts apps/web/src/lib/apiRefresh.test.ts apps/web/src/lib/browserPushSession.test.ts apps/web/src/lib/passkeySession.test.ts --maxWorkers=1 --minWorkers=1",
+      "log": {
+        "path": "outputs/idle-loading-verification-2026-12-15/idle/all-unit-tests.log",
+        "sha256": "74ef8115c6de2a9affe96fca8a7d400d029e94cbc5b01aab0da8fdfff7560c0f",
+        "bytes": 928
+      }
+    },
+    "productionBrowser": {
+      "passed": 10,
+      "exitCode": 0,
+      "command": "PLAYWRIGHT_BASE_URL=http://127.0.0.1:3481 PLAYWRIGHT_SKIP_WEB_SERVER=1 npx playwright test e2e/session-idle.spec.ts --workers=1",
+      "testOwnedBrowser": true,
+      "fullyMockedApi": true,
+      "actualProviderAcceptance": false,
+      "log": {
+        "path": "outputs/idle-loading-verification-2026-12-15/idle/browser-production-tests.log",
+        "sha256": "cbdd930b27c557ec8b69583c079ce5d0bac04fac0327672a3426a7e6e828b72b",
+        "bytes": 2261
+      }
+    },
+    "typesAndLint": {
+      "apiTypeCheckExitCode": 0,
+      "webTypeCheckExitCode": 0,
+      "scopedWebEslintExitCode": 0,
+      "results": {
+        "path": "outputs/idle-loading-verification-2026-12-15/idle/verification-results.json",
+        "sha256": "cd6d93f38c99ce98cc82feac39a93838758201a3ceb39ba60e96ea98fc7e1aba",
+        "bytes": 1398
+      }
+    },
+    "independentReview": {
+      "sourceCleared": true,
+      "independentIdleUnitCasesPassed": 7,
+      "independentProductionBrowserCasesPassed": 2,
+      "cases": [
+        "manual warning signout offline, sibling login/reload, old protected-portal cookie rejected",
+        "connected owned call stays active in a background tab"
+      ],
+      "evidenceKind": "Independent collaborating reviewer reports bound to the same final runtime postimages; no provider acceptance claimed."
+    },
+    "loader": {
+      "viewportThemeRendersPassed": 6,
+      "pendingNavigationLifecyclePassed": true,
+      "reducedMotionChecked": true,
+      "result": {
+        "path": "outputs/idle-loading-verification-2026-12-15/loading/render-results.json",
+        "sha256": "9b78d9820828be245f8bfd4531136cc99698323163532165f47a018d8da42f0a",
+        "bytes": 2753
+      }
+    }
+  },
+  "androidPreview": {
+    "version": "0.2.10",
+    "versionCode": 11,
+    "package": "com.nexaflow.ai.preview",
+    "sha256": "9316585710f6589d15343489201a648a18f21566e0013cf3e7a5d25ab10a6943",
+    "bytes": 102838296,
+    "rebuilt": false,
+    "previewSigningOnly": true,
+    "productionSigned": false,
+    "playStorePublished": false,
+    "publicArtifactPublished": false,
+    "publicBinaryTransferCompleted": false,
+    "webPointerChangedInSourceOnly": true,
+    "publishExactArtifactBeforeDeployingPointer": true
+  },
+  "externalStatus": {
+    "vpsDeployedThisTurn": false,
+    "productionCacheClearedThisTurn": false,
+    "metaBusinessVerificationSubmittedThisTurn": false,
+    "metaApprovalClaimed": false,
+    "apkPublicThisTurn": false,
+    "blockers": [
+      "VPS browser/console connection did not remain usable for the guarded release transaction.",
+      "Meta business-verification form returned a technical error.",
+      "The large APK transfer did not complete; the locally verified preview binary is not public."
+    ]
+  },
+  "safeguards": {
+    "schemaAndLockfilesChanged": false,
+    "environmentChanged": false,
+    "workersChanged": false,
+    "providerActivationFlagsChanged": false,
+    "companyDocumentsIncluded": false,
+    "credentialsIncluded": false,
+    "generatedApkIncludedInGit": false,
+    "rollback": "Restore the prior matched API and web images together. No database migration, Redis flush or broad session purge is needed."
+  }
+}

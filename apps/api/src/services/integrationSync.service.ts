@@ -1,3 +1,4 @@
+import { assertOwnedIntegrationDispatchAllowed } from "./planIntegrationAccess.service";
 import {
   IntegrationProvider,
   IntegrationSyncRunStatus,
@@ -26,6 +27,7 @@ async function dispatchSync(args: {
   direction: SyncDirection;
 }): Promise<Record<string, unknown>> {
   const { tenantId, integration, direction } = args;
+  await assertOwnedIntegrationDispatchAllowed(tenantId, integration.id, integration.provider);
   if (integration.provider === IntegrationProvider.GOOGLE_SHEETS) {
     if (integration.authMethod === "OAUTH") {
       return syncGoogleSheetsOAuth(tenantId, integration.id, direction);
@@ -92,6 +94,7 @@ export async function runIntegrationSync(args: {
   });
   if (!integration) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Integration not found.");
   if (integration.status === "DISABLED") throw new ApiError(ErrorCodes.CONFLICT, 409, "Integration is disabled.");
+  await assertOwnedIntegrationDispatchAllowed(args.tenantId, integration.id, integration.provider);
   const connector = getConnector(integration.provider);
   if (!connector?.supportedDirections.includes(args.direction)) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `${connector?.name ?? integration.provider} does not support ${args.direction.toLowerCase()}.`);

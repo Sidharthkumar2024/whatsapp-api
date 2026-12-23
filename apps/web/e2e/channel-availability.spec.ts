@@ -6,6 +6,10 @@ async function fixture(page: Page, baseURL: string, options: { admin?: boolean; 
   const origin = new URL(baseURL).origin;
   const calls: string[] = [];
   const writes: Record<string, unknown>[] = [];
+  const state = { delayReplacementAuth: false, replacementAuthStarted: false, releaseReplacementAuth: () => undefined as void,
+    delayOldRead: false, oldReadStarted: false, oldReadFinished: false, releaseOldRead: () => undefined as void, replacementReadStarted: false };
+  const authGate = new Promise<void>(resolve => { state.releaseReplacementAuth = resolve; });
+  const oldGate = new Promise<void>(resolve => { state.releaseOldRead = resolve; });
   let current = { channels: { ...all }, updatedAt: revision };
   await page.addInitScript(() => { localStorage.setItem("nx_access", "channel-availability-local-fixture"); localStorage.setItem("nx-theme", "dark"); });
   await page.route("**/*", async route => {
@@ -14,24 +18,31 @@ async function fixture(page: Page, baseURL: string, options: { admin?: boolean; 
     const headers = { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, PATCH, OPTIONS" };
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
     calls.push(path);
-    const success = (data: unknown) => route.fulfill({ headers, json: { success: true, data } });
-    if (path === "/api/v1/auth/me") return success({ user: { id: "owner", tenantId: options.admin ? null : "store", role: options.admin ? "SUPER_ADMIN" : "BUSINESS_ADMIN", platformRole: options.admin ? "OWNER" : null, name: "Preview owner", email: "owner@example.test" }, features: { ...options.flags }, products: {} });
+    const replacement = ["Bearer another-account-local-fixture", "Bearer another-product-account-local-fixture"].includes(request.headers().authorization ?? "");
+    const success = (data: unknown) => route.fulfill({ headers, json: { success: true, data } }).catch(() => undefined);
+    if (path === "/api/v1/auth/me") {
+      if (replacement) { state.replacementAuthStarted = true; if (state.delayReplacementAuth) await authGate; }
+      return success({ user: { id: replacement ? "other-owner" : "owner", tenantId: options.admin ? null : replacement ? "other-store" : "store", role: options.admin ? "SUPER_ADMIN" : "BUSINESS_ADMIN", platformRole: options.admin ? "OWNER" : null, name: replacement ? "Replacement owner" : "Preview owner", email: replacement ? "other@example.test" : "owner@example.test" }, features: { ...options.flags }, products: {} });
+    }
     if (path === "/api/v1/products/customer-access" && options.productFlags) return success({ products: [], productsByKey: {}, features: options.productFlags, terminology: { public: "Customer", internal: "Tenant" } });
     if (path === "/api/v1/admin/channel-availability") {
+      if (replacement) state.replacementReadStarted = true;
       if (options.unavailable) return route.fulfill({ headers, status: 503, json: { success: false, error: { message: "Settings temporarily unavailable." } } });
       if (request.method() === "PATCH") {
         const body = request.postDataJSON(); writes.push(body);
         if (options.stale) { current = { channels: { ...all, INSTAGRAM: false }, updatedAt: "2026-11-27T18:01:00.000Z" }; return route.fulfill({ headers, status: 409, json: { success: false, error: { message: "Availability changed. Refresh before saving." } } }); }
         current = { channels: { ...current.channels, ...body.channels }, updatedAt: "2026-11-27T18:02:00.000Z" };
       }
-      return success(current);
+      const snapshot = { channels: { ...current.channels }, updatedAt: current.updatedAt };
+      if (state.delayOldRead && !replacement && request.method() === "GET") { state.oldReadStarted = true; await oldGate; }
+      return success(snapshot).finally(() => { if (state.delayOldRead && !replacement && request.method() === "GET") state.oldReadFinished = true; });
     }
     if (path === "/api/v1/conversations") return success([]);
     if (path === "/api/v1/social/accounts") return success([]);
     if (path === "/api/v1/instagram/rules" || path === "/api/v1/instagram/comment-replies") return success([]);
     return route.fulfill({ headers, status: 404, json: { success: false, error: { message: "Outside this fixture." } } });
   });
-  return { calls, writes };
+  return { calls, writes, state };
 }
 
 test("disabled channels disappear from Inbox, header number tools and connection cards without reading their settings", async ({ page, baseURL }) => {
@@ -58,9 +69,21 @@ test("a disabled direct channel link shows unavailable without fetching another 
   await expect(page.getByRole("combobox", { name: "Inbox channel", exact: true })).toBeVisible();
 });
 
+test("Inbox empty copy follows the selected channel", async ({ page, baseURL }) => {
+  await fixture(page, baseURL!);
+  await page.goto("/inbox");
+  const picker = page.getByRole("combobox", { name: "Inbox channel", exact: true });
+  await expect(page.getByText("Incoming messages from your channels will appear here.", { exact: false })).toBeVisible();
+  await picker.selectOption("INSTAGRAM");
+  await expect(page.getByText("Incoming Instagram DMs will appear here.", { exact: false })).toBeVisible();
+  await picker.selectOption("WEBCHAT");
+  await expect(page.getByText("Incoming website chat messages will appear here.", { exact: false })).toBeVisible();
+});
+
 test("Facebook comment controls retain only enabled platforms and omit WhatsApp continuation", async ({ page, baseURL }) => {
   const { calls } = await fixture(page, baseURL!, { flags: { channelWhatsApp: false, channelInstagram: false, channelMessenger: true } });
   await page.goto("/instagram");
+  await page.getByRole("button", { name: "Create rule", exact: true }).click();
   await expect(page.getByRole("combobox", { name: "Rule trigger", exact: true }).locator("option")).toHaveText(["On comment"]);
   await expect(page.getByRole("combobox", { name: "Comments on", exact: true }).locator("option")).toHaveText(["Comments on Facebook Page"]);
   await expect(page.getByRole("group", { name: "Continue on WhatsApp", exact: true })).toHaveCount(0);
@@ -78,7 +101,8 @@ test("Super Admin saves only changed channel choices with the observed revision"
   await expect(section.getByRole("status")).toContainText("Channel availability saved");
   expect(writes).toEqual([{ channels: { INSTAGRAM: false }, expectedUpdatedAt: revision }]);
   await expect(section.getByRole("checkbox", { name: /Instagram/ })).not.toBeChecked();
-  await expect(section.getByRole("checkbox", { name: /Telegram/ })).toHaveCount(0);
+  await expect(section.getByRole("checkbox", { name: /Telegram/ })).toBeVisible();
+  await expect(section.getByRole("checkbox", { name: /Telegram/ })).not.toBeChecked();
 });
 
 test("stale global choices require a deliberate reload", async ({ page, baseURL }) => {
@@ -167,17 +191,29 @@ test("canceling a dirty refresh keeps the edited choices without reading or savi
 });
 
 test("a changed browser account discards availability choices and prevents a write", async ({ page, baseURL }) => {
-  const { writes } = await fixture(page, baseURL!, { admin: true });
+  const { writes, state } = await fixture(page, baseURL!, { admin: true });
+  state.delayReplacementAuth = true;
   await page.goto("/platform-settings");
   const section = page.getByRole("region", { name: "Channel availability", exact: true });
   await section.getByRole("checkbox", { name: /Instagram/ }).uncheck();
+  // Hold a real A read after discarding the edited choice, then finish it only
+  // after the browser has replaced the principal.
+  state.delayOldRead = true; page.once("dialog", dialog => dialog.accept());
+  await section.getByRole("button", { name: "Refresh availability", exact: true }).click();
+  await expect.poll(() => state.oldReadStarted).toBe(true);
   await page.evaluate(() => {
     localStorage.setItem("nx_access", "another-account-local-fixture");
     window.dispatchEvent(new Event("nexaflow:auth-token-changed"));
   });
-  await expect(section.getByRole("alert")).toContainText("Your browser account changed");
-  await expect(section.getByRole("checkbox")).toHaveCount(0);
+  await expect.poll(() => state.replacementAuthStarted).toBe(true);
+  await expect(section).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Save channel availability", exact: true })).toHaveCount(0);
+  state.releaseOldRead(); await expect.poll(() => state.oldReadFinished).toBe(true);
+  await expect(section).toHaveCount(0); expect(writes).toHaveLength(0);
+  state.releaseReplacementAuth(); await expect.poll(() => state.replacementReadStarted).toBe(true);
+  await expect(section.getByRole("checkbox", { name: /Instagram/ })).toBeChecked();
   await expect(section.getByRole("button", { name: "Save channel availability", exact: true })).toBeDisabled();
-  await expect(section.getByRole("button", { name: "Refresh availability", exact: true })).toBeDisabled();
+  await expect(section.getByRole("button", { name: "Refresh availability", exact: true })).toBeEnabled();
+  await expect(page.getByText("Preview owner", { exact: true })).toHaveCount(0);
   expect(writes).toHaveLength(0);
 });

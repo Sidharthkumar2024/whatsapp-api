@@ -43,6 +43,7 @@ import {
   checkNumberHealth,
   removeNumber,
   resolveSendIdentity,
+  resolveSendIdentities,
   updateNumber,
 } from "./wabaNumber.service";
 import { stampVerifiedMetaBusinessId } from "../lib/metaDirectBilling";
@@ -124,6 +125,29 @@ describe("resolveSendIdentity", () => {
     mocks.tenantFindUnique.mockResolvedValue({ wabaAccessToken: null });
     const result = await resolveSendIdentity("t1", "wn4");
     expect(result).toBeNull();
+  });
+});
+
+describe("resolveSendIdentities", () => {
+  it("uses two owned queries and the same direct-primary, own-token and fallback rules", async () => {
+    mocks.tenantFindUnique.mockResolvedValue({ metaBusinessId: stampVerifiedMetaBusinessId("1234"), wabaPhoneNumber: "PN-1", wabaAccessToken: "enc(primaryToken)" });
+    mocks.wabaFindMany.mockResolvedValue([
+      { id: "primary", tenantId: "t1", phoneNumberId: "PN-1", accessToken: "enc(staleMirror)", isPrimary: true, status: "ACTIVE" },
+      { id: "own", tenantId: "t1", phoneNumberId: "PN-2", accessToken: "enc(ownToken)", isPrimary: false, status: "ACTIVE" },
+      { id: "fallback", tenantId: "t1", phoneNumberId: "PN-3", accessToken: null, isPrimary: false, status: "ACTIVE" },
+      { id: "disabled", tenantId: "t1", phoneNumberId: "PN-4", accessToken: "enc(disabledToken)", isPrimary: false, status: "DISABLED" },
+      { id: "foreign", tenantId: "other", phoneNumberId: "PN-5", accessToken: "enc(foreignToken)", isPrimary: false, status: "ACTIVE" },
+    ]);
+    const result = await resolveSendIdentities("t1", ["primary", "own", "fallback", "disabled", "foreign", "own"]);
+    expect(result.get("primary")).toEqual({ phoneNumberId: "PN-1", accessToken: "primaryToken" });
+    expect(result.get("own")).toEqual({ phoneNumberId: "PN-2", accessToken: "ownToken" });
+    expect(result.get("fallback")).toEqual({ phoneNumberId: "PN-3", accessToken: "primaryToken" });
+    expect(result.get("disabled")).toBeNull(); expect(result.has("foreign")).toBe(false);
+    expect(mocks.wabaFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: "t1", id: { in: ["primary", "own", "fallback", "disabled", "foreign"] } } }));
+    expect(mocks.tenantFindUnique).toHaveBeenCalledTimes(1); expect(mocks.wabaFindFirst).not.toHaveBeenCalled();
+  });
+  it("performs no credential query for an empty selection", async () => {
+    expect(await resolveSendIdentities("t1", [])).toEqual(new Map()); expect(mocks.wabaFindMany).not.toHaveBeenCalled(); expect(mocks.tenantFindUnique).not.toHaveBeenCalled();
   });
 });
 
@@ -224,6 +248,13 @@ describe("checkNumberHealth", () => {
         phoneStatus: null, nameStatus: null, verificationStatus: null, messagingStatus: null, reason: "meta_unavailable",
       });
     }
+  });
+
+  it("identifies rejected Meta credentials without exposing provider details", async () => {
+    graphFetch.mockResolvedValueOnce(Response.json({ error: { code: 190, message: "private expired token detail" } }, { status: 401 }));
+    const result = await checkNumberHealth("t1", "wn2");
+    expect(result).toMatchObject({ status: "unavailable", reason: "invalid_credentials", messagingStatus: null });
+    expect(JSON.stringify(result)).not.toContain("private expired token detail");
   });
 });
 

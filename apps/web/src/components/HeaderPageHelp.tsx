@@ -59,7 +59,7 @@ export function HeaderPageHelp({ pathname, canOpenSupport }: { pathname: string;
           {canOpenSupport && (
             <Popover.Close asChild>
               <Link href={platformAppHref("/dashboard/support#support-guides-heading")} className="mt-3 inline-flex min-h-10 items-center text-sm font-semibold text-[var(--ag-green-strong)] underline underline-offset-2">
-                Support guides and Ask Nexa Flow
+                Support guides and Ask Nexadly
               </Link>
             </Popover.Close>
           )}

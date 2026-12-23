@@ -37,6 +37,8 @@ vi.mock("./reviewRequest.service", () => ({
   buildReviewTemplateParams: (_count: number, name: string, url: string) => [name, url],
   getReviewTemplateVariableCount: () => 2,
   listAvailableReviewTemplates: mocks.listTemplates,
+  resolveReviewSendConfig: async () => ({ wabaId: "customer-waba", phoneNumberId: "customer-phone", accessToken: "fixture-token" }),
+  reviewSenderBinding: ({ wabaId, phoneNumberId }: { wabaId: string; phoneNumberId: string }) => ({ wabaId, phoneNumberId }),
 }));
 
 const dueAppointment = {
@@ -145,6 +147,7 @@ describe("queueAppointmentReviewRequest", () => {
         status: "SCHEDULED",
         templateId: "tpl1",
         totalContacts: 1,
+        description: expect.stringContaining('"reviewSender":{"wabaId":"customer-waba","phoneNumberId":"customer-phone"}'),
       }),
     });
     expect(mocks.appointmentUpdate).toHaveBeenCalledWith({

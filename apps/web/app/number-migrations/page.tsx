@@ -1,9 +1,11 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
+import { canUsePlatformSupport, platformActorUiKey } from "../../src/lib/platformNavigation";
+import { useScopedPlatformApi } from "../../src/hooks/useScopedPlatformApi";
 import { DashboardShell } from "../../src/components/DashboardShell";
-import { api, ApiClientError } from "../../src/lib/api";
+import { ApiClientError } from "../../src/lib/api";
 
 type MigrationStatus =
   | "PENDING_ELIGIBILITY"
@@ -121,11 +123,20 @@ function nextForwardStatus(meta?: StatusMeta): MigrationStatus | null {
 }
 
 export default function NumberMigrationsPage() {
-  const { user, features, loading, signOut } = useAuth({
-    required: true,
-    roles: ["SUPER_ADMIN"],
-  });
+  const auth = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
+  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm">Loading…</p>;
+  return <NumberMigrationsWorkspace key={platformActorUiKey(auth.user, auth.access?.permissions)} auth={auth} />;
+}
 
+function NumberMigrationsWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
+  const { user, features, signOut } = auth;
+  const { api, isCurrent, invalidated } = useScopedPlatformApi();
+  const canManage = canUsePlatformSupport(user?.platformRole) && !invalidated;
+
+  const loadSequence = useRef(0);
+  const [tenantError, setTenantError] = useState<string | null>(null);
+  const [tenantsReady, setTenantsReady] = useState(false);
+  const [tenantsBusy, setTenantsBusy] = useState(false);
   const [tenants, setTenants] = useState<TenantOption[]>([]);
   const [items, setItems] = useState<NumberMigration[]>([]);
   const [statuses, setStatuses] = useState<StatusMeta[]>([]);
@@ -147,12 +158,21 @@ export default function NumberMigrationsPage() {
   }, [statuses]);
 
   const loadTenants = useCallback(async () => {
-    const rows = await api.get<TenantOption[]>("/api/v1/tenants?limit=100");
-    setTenants(rows);
-    setFormTenantId((current) => current || rows[0]?.id || "");
-  }, []);
+    if (!isCurrent()) return;
+    setTenantsBusy(true); setTenantError(null);
+    try {
+      const rows = await api.get<TenantOption[]>("/api/v1/tenants?limit=100");
+      if (!isCurrent()) return;
+      setTenants(rows); setTenantsReady(true);
+      setFormTenantId((current) => current || rows[0]?.id || "");
+    } catch (cause) {
+      if (isCurrent()) { setTenantsReady(false); setTenantError(cause instanceof ApiClientError ? cause.message : "Could not load customer accounts."); }
+    } finally { if (isCurrent()) setTenantsBusy(false); }
+  }, [api, isCurrent]);
 
   const load = useCallback(async () => {
+    if (!isCurrent()) return;
+    const sequence = ++loadSequence.current;
     setBusy(true);
     setErr(null);
     try {
@@ -163,18 +183,21 @@ export default function NumberMigrationsPage() {
         api.get<ListResult>(`/api/v1/admin/number-migrations?${params.toString()}`),
         api.get<StatusMeta[]>("/api/v1/admin/number-migrations/statuses"),
       ]);
+      if (!isCurrent() || sequence !== loadSequence.current) return;
       setItems(list.items);
       setStatuses(statusList);
     } catch (e) {
+      if (!isCurrent() || sequence !== loadSequence.current) return;
       setErr(
         e instanceof ApiClientError
           ? e.message
           : "Failed to load number migrations.",
       );
     } finally {
+      if (!isCurrent() || sequence !== loadSequence.current) return;
       setBusy(false);
     }
-  }, [tenantFilter, statusFilter]);
+  }, [tenantFilter, statusFilter, api, isCurrent]);
 
   useEffect(() => {
     if (user) void loadTenants();
@@ -186,7 +209,7 @@ export default function NumberMigrationsPage() {
 
   async function createMigration(event: FormEvent) {
     event.preventDefault();
-    if (!formTenantId) return;
+    if (!formTenantId || !tenantsReady || !canManage || !isCurrent()) return;
     setBusy(true);
     setErr(null);
     setNotice(null);
@@ -196,15 +219,18 @@ export default function NumberMigrationsPage() {
         phoneNumber,
         targetWabaId: targetWabaId || null,
       });
+      if (!isCurrent()) return;
       setPhoneNumber("");
       setTargetWabaId("");
       setNotice("Migration created. Start with the eligibility check.");
       await load();
     } catch (e) {
+      if (!isCurrent()) return;
       setErr(
         e instanceof ApiClientError ? e.message : "Failed to create migration.",
       );
     } finally {
+      if (!isCurrent()) return;
       setBusy(false);
     }
   }
@@ -214,6 +240,7 @@ export default function NumberMigrationsPage() {
     status: MigrationStatus,
     reason?: string,
   ) {
+    if (!canManage || !isCurrent()) return;
     setMutatingId(migration.id);
     setErr(null);
     setNotice(null);
@@ -222,16 +249,20 @@ export default function NumberMigrationsPage() {
         status,
         reason: reason || null,
       });
+      if (!isCurrent()) return;
       setNotice(`${migration.phoneNumber} moved to ${STATUS_LABEL[status]}.`);
       await load();
     } catch (e) {
+      if (!isCurrent()) return;
       setErr(e instanceof ApiClientError ? e.message : "Failed to update status.");
     } finally {
+      if (!isCurrent()) return;
       setMutatingId(null);
     }
   }
 
   async function resendOtp(migration: NumberMigration) {
+    if (!canManage || !isCurrent()) return;
     setMutatingId(migration.id);
     setErr(null);
     setNotice(null);
@@ -242,18 +273,19 @@ export default function NumberMigrationsPage() {
       setNotice(`OTP resend recorded for ${migration.phoneNumber}.`);
       await load();
     } catch (e) {
+      if (!isCurrent()) return;
       setErr(e instanceof ApiClientError ? e.message : "Failed to resend OTP.");
     } finally {
+      if (!isCurrent()) return;
       setMutatingId(null);
     }
   }
 
-  if (loading || !user) {
-    return <div className="min-h-screen bg-slate-50" />;
-  }
+  if (invalidated || !user) return <p role="status" className="p-5 text-sm">The browser account changed. Reopen this page to continue.</p>;
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
+      {!canManage && <p role="status" className="mb-4 text-sm text-slate-600">Read-only: your platform role can inspect this page but cannot change operational state.</p>}
       <div className="space-y-5">
         <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
@@ -272,6 +304,7 @@ export default function NumberMigrationsPage() {
             </div>
           </div>
 
+          {tenantError && <p role="alert" className="mt-4 text-sm text-red-700">{tenantError} <button type="button" className="ml-3 underline" disabled={tenantsBusy} onClick={() => void loadTenants()}>Retry customer accounts</button></p>}
           <form
             onSubmit={createMigration}
             className="mt-5 grid gap-3 md:grid-cols-[1.4fr_1fr_1fr_auto]"
@@ -280,6 +313,7 @@ export default function NumberMigrationsPage() {
               Tenant
               <select
                 value={formTenantId}
+                disabled={!canManage || !tenantsReady || busy}
                 onChange={(event) => setFormTenantId(event.target.value)}
                 className="mt-1 h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-emerald-500"
               >
@@ -294,6 +328,7 @@ export default function NumberMigrationsPage() {
               Phone number
               <input
                 value={phoneNumber}
+                disabled={!canManage || !tenantsReady || busy}
                 onChange={(event) => setPhoneNumber(event.target.value)}
                 placeholder="+919876543210"
                 className="mt-1 h-11 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-emerald-500"
@@ -303,6 +338,7 @@ export default function NumberMigrationsPage() {
               Target WABA
               <input
                 value={targetWabaId}
+                disabled={!canManage || !tenantsReady || busy}
                 onChange={(event) => setTargetWabaId(event.target.value)}
                 placeholder="optional"
                 className="mt-1 h-11 w-full rounded-lg border border-slate-200 px-3 text-sm outline-none focus:border-emerald-500"
@@ -310,7 +346,7 @@ export default function NumberMigrationsPage() {
             </label>
             <button
               type="submit"
-              disabled={busy || !formTenantId || !phoneNumber}
+              disabled={!canManage || busy || !tenantsReady || !formTenantId || !phoneNumber}
               className="mt-6 h-11 rounded-lg bg-slate-950 px-5 text-sm font-bold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-300 md:mt-7"
             >
               Create
@@ -326,7 +362,7 @@ export default function NumberMigrationsPage() {
                 : "border-emerald-200 bg-emerald-50 text-emerald-700"
             }`}
           >
-            {err ?? notice}
+            {err ?? notice}{err && <button type="button" className="ml-3 underline" disabled={busy} onClick={() => void load()}>Retry migrations</button>}
           </div>
         )}
 
@@ -435,7 +471,7 @@ export default function NumberMigrationsPage() {
                       {nextStatus && (
                         <button
                           type="button"
-                          disabled={mutatingId === migration.id}
+                          disabled={!canManage || busy || mutatingId === migration.id}
                           onClick={() => transition(migration, nextStatus)}
                           className="inline-flex h-9 items-center rounded-lg bg-slate-950 px-3 text-xs font-bold text-white hover:bg-slate-800 disabled:bg-slate-300"
                         >
@@ -445,7 +481,7 @@ export default function NumberMigrationsPage() {
                       {migration.status === "OTP_REQUESTED" && (
                         <button
                           type="button"
-                          disabled={mutatingId === migration.id}
+                          disabled={!canManage || busy || mutatingId === migration.id}
                           onClick={() => resendOtp(migration)}
                           className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50"
                         >
@@ -455,7 +491,7 @@ export default function NumberMigrationsPage() {
                       {meta?.cancellable && (
                         <button
                           type="button"
-                          disabled={mutatingId === migration.id}
+                          disabled={!canManage || busy || mutatingId === migration.id}
                           onClick={() =>
                             transition(migration, "CANCELLED", "Cancelled by operator")
                           }
@@ -467,7 +503,7 @@ export default function NumberMigrationsPage() {
                       {meta?.cancellable && (
                         <button
                           type="button"
-                          disabled={mutatingId === migration.id}
+                          disabled={!canManage || busy || mutatingId === migration.id}
                           onClick={() =>
                             transition(
                               migration,

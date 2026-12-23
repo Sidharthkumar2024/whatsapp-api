@@ -1,3 +1,4 @@
+import { assertOwnedIntegrationDispatchAllowed } from "./planIntegrationAccess.service";
 import {
   IntegrationProvider,
   SecretScope,
@@ -83,6 +84,7 @@ async function refreshCredential(
   row: OwnedIntegration,
   credential: OAuthCredential,
 ): Promise<OAuthCredential> {
+  await assertOwnedIntegrationDispatchAllowed(row.tenantId, row.id, row.provider);
   const refreshToken = credential.refreshToken!;
   let response: Response;
   if (
@@ -187,6 +189,7 @@ export async function getConnectorCredential(
     },
   });
   if (!row) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Integration not found.");
+  await assertOwnedIntegrationDispatchAllowed(tenantId, integrationId, row.provider);
   const raw = await resolveSecretValue(
     { scope: SecretScope.CUSTOMER, tenantId },
     row.secretId,

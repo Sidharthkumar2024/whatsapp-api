@@ -1,0 +1,33 @@
+.preview { position: relative; display: flex; flex: 1; flex-direction: column; width: 100%; min-width: 0; color: #f6f8f4; }
+.glows { pointer-events: none; position: absolute; inset: 4% -30% 10%; z-index: -1; overflow: hidden; }
+.glows span { position: absolute; top: 20%; left: 18%; width: 70%; height: 55%; border-radius: 50%; background: radial-gradient(ellipse, color-mix(in srgb, var(--auth-preview-accent) 25%, transparent), transparent 70%); filter: blur(35px); animation: drift 14s ease-in-out infinite alternate; }
+.glows span:last-child { top: 35%; left: 5%; background: radial-gradient(ellipse, #318b3529, transparent 70%); animation-duration: 18s; animation-direction: alternate-reverse; }
+.card { display: flex; flex: 1; flex-direction: column; justify-content: center; padding: 36px 0; }
+.scene { display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 8px 0; text-align: center; }
+.scene:focus-visible { outline: 2px solid #f6f8f4; outline-offset: 8px; border-radius: 12px; }
+.pixelArt { display: block; width: clamp(180px, 19vw, 285px); aspect-ratio: 1; height: auto; pointer-events: none; }
+.copyStack { display: grid; width: 100%; }
+.copy { max-width: 560px; }
+.copyStack .copy { grid-area: 1 / 1; justify-self: center; width: 100%; }
+.copyOut { animation: copyLeave .25s ease both; pointer-events: none; }
+.copyIn { animation: copyArrive .55s .18s ease both; }
+.copy h3 { margin: 0; font-size: clamp(30px, 2.8vw, 46px); line-height: 1.12; font-weight: 700; letter-spacing: -.045em; text-wrap: balance; }
+.copy p { max-width: 440px; margin: 20px auto 0; color: #b6bdb6; font-size: 15px; line-height: 1.8; text-wrap: balance; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 18px; margin-top: 24px; }
+.controls > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; }
+.controls button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 44px; padding: 0 10px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: #bcc6b8; font-size: 11px; font-weight: 600; cursor: pointer; }
+.controls button:hover { background: #ffffff0d; color: white; }
+.controls button[aria-selected=true] { border-color: #ffffff29; background: #ffffff0a; color: white; }
+.controls button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+.controls button:disabled { cursor: default; color: #bcc6b8; }
+.chipWindow { flex: none; overflow: hidden; border-top: 1px solid #ffffff0d; padding-top: 22px; mask-image: linear-gradient(90deg, transparent, black 8%, black 92%, transparent); }
+.chips { display: flex; width: max-content; gap: 32px; animation: travel 32s linear infinite; }
+.chips span { display: inline-flex; flex: none; align-items: center; gap: 10px; font-size: 12px; font-weight: 500; color: #e0e5dc; white-space: nowrap; }
+.chips svg { color: var(--auth-preview-accent); }
+.preview[data-running=false] .glows span, .preview[data-running=false] .chips, .preview[data-running=false] .copyIn, .preview[data-running=false] .copyOut { animation-play-state: paused; }
+@keyframes copyLeave { to { opacity: 0; transform: translateY(-9px); } }
+@keyframes copyArrive { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes drift { to { transform: translate3d(25px, -18px, 0) scale(1.12); } }
+@keyframes travel { to { transform: translateX(calc(-50% - 16px)); } }
+@media (max-height: 760px) { .card { padding: 24px 0; } .pixelArt { width: 180px; } .scene { gap: 16px; } .copy h3 { font-size: 30px; } .copy p { margin-top: 14px; font-size: 13px; } .controls { margin-top: 16px; } }
+@media (prefers-reduced-motion: reduce) { .preview *, .preview *::before, .preview *::after { animation: none !important; transition: none !important; } .copyOut { display: none; } }

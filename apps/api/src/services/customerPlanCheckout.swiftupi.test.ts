@@ -14,6 +14,7 @@ vi.mock("./audit.service", () => ({ logAudit: vi.fn() }));
 vi.mock("./platformSettings.service", () => ({ getWebUrl: vi.fn() }));
 
 import { beginCustomerPlanCheckout, getCustomerPlanCheckout, handlePaidCustomerPlanSwiftUpiOrder } from "./customerPlanCheckout.service";
+import { CUSTOMER_ANNUAL_PRICE_REVISION } from "./customerCatalogRevision";
 
 const referenceId = "c" + "a".repeat(24);
 const orderId = "ORD123";
@@ -75,7 +76,10 @@ describe("customer plan checkout pricing changes", () => {
     const tx = {
       $executeRaw: vi.fn(),
       tenant: { findUnique: vi.fn().mockResolvedValue({ type: "DIRECT", status: "ACTIVE", parentTenantId: null }) },
-      plan: { findUnique: vi.fn().mockResolvedValue({ id: "solo", name: "SOLO", billingCycle: "annual", priceInPaisa: 399900 }) },
+      plan: {
+        findUnique: vi.fn().mockResolvedValue({ id: "solo", name: "SOLO", billingCycle: "annual", priceInPaisa: 399900 }),
+        findMany: vi.fn().mockResolvedValue([{ id: "solo", name: "SOLO", billingCycle: "annual" }]),
+      },
       subscription: { findFirst: vi.fn().mockResolvedValue(null) },
       customerPlanCheckout: {
         findUnique: vi.fn().mockResolvedValue(prior), findFirst: vi.fn().mockResolvedValue(null), create: vi.fn(),
@@ -101,7 +105,19 @@ describe("customer plan checkout pricing changes", () => {
     const tx = configureTransaction({ ...checkout, planId: "solo", status: "PAID" });
     await expect(beginCustomerPlanCheckout(input)).resolves.toMatchObject({ status: "PAID", amountInPaisa: input.expectedAmountInPaisa });
     expect(tx.platformSetting.findUnique).not.toHaveBeenCalled();
+    expect(tx.plan.findMany).not.toHaveBeenCalled();
     expect(tx.customerPlanCheckout.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects a new checkout for a retired price after complete catalog publication", async () => {
+    const tx = configureTransaction(null);
+    tx.plan.findMany.mockResolvedValue([
+      { id: "solo", name: "SOLO", billingCycle: "annual" },
+      ...Object.entries(CUSTOMER_ANNUAL_PRICE_REVISION).map(([name, value]) => ({ id: value.id, name, billingCycle: "annual" })),
+    ]);
+    await expect(beginCustomerPlanCheckout(input)).rejects.toThrow("plan catalog changed");
+    expect(tx.customerPlanCheckout.create).not.toHaveBeenCalled();
+    expect(tx.platformSetting.findUnique).not.toHaveBeenCalled();
   });
 
   it("rejects starting direct checkout for a workspace managed by a reseller", async () => {

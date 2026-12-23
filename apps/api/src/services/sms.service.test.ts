@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   findUnique: vi.fn(),
   upsert: vi.fn(),
   create: vi.fn(),
+  updateMany: vi.fn(),
   segmentFindFirst: vi.fn(),
   contactFindMany: vi.fn(),
 }));
@@ -11,17 +12,19 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@nexaflow/db", () => ({
   prisma: {
     smsConfig: { findUnique: mocks.findUnique, upsert: mocks.upsert },
-    smsMessage: { create: mocks.create },
+    smsMessage: { create: mocks.create, updateMany: mocks.updateMany },
     segment: { findFirst: mocks.segmentFindFirst },
     contact: { findMany: mocks.contactFindMany },
   },
 }));
 
 import { broadcastToSegment, normalizeSmsRecipient, sendSms, smsSegments, upsertConfig } from "./sms.service";
+import { decryptToken, isEncryptedToken } from "../lib/tokenCrypto";
 
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.create.mockImplementation((a: { data: Record<string, unknown> }) => ({ id: "m1", ...a.data }));
+  mocks.updateMany.mockResolvedValue({ count: 1 });
 });
 
 describe("smsSegments", () => {
@@ -48,6 +51,17 @@ describe("normalizeSmsRecipient", () => {
 });
 
 describe("sendSms", () => {
+  it("encrypts new and legacy saved credentials without double encryption or public disclosure", async () => {
+    mocks.findUnique.mockResolvedValue({ apiKey: "legacy-key", apiSecret: "legacy-secret" });
+    mocks.upsert.mockImplementation(({ create }: { create: Record<string, unknown> }) => create);
+    const publicValue = await upsertConfig("t1", { enabled: true });
+    const sealed = mocks.upsert.mock.calls[0][0].update;
+    expect(isEncryptedToken(sealed.apiKey)).toBe(true); expect(decryptToken(sealed.apiKey)).toBe("legacy-key"); expect(decryptToken(sealed.apiSecret)).toBe("legacy-secret");
+    expect(JSON.stringify(publicValue)).not.toMatch(/legacy-key|legacy-secret|v1:/);
+    mocks.findUnique.mockResolvedValue(sealed);
+    await upsertConfig("t1", { enabled: true });
+    expect(mocks.upsert.mock.calls[1][0].update.apiKey).toBe(sealed.apiKey);
+  });
   it("rejects saved private endpoints before connecting", async () => {
     mocks.findUnique.mockResolvedValue({ provider: "GENERIC", enabled: true, baseUrl: "http://127.0.0.1:5432" });
     const msg = await sendSms({ tenantId: "t1", to: "+919876543210", body: "hi" });

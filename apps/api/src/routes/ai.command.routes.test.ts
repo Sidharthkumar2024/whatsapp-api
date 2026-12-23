@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   limiterOptions: [] as Array<{ name: string; max: unknown; key?: (req: Request) => string }>,
 }));
 
-vi.mock("@nexaflow/db", () => ({ prisma: { tenant: { findFirst: mocks.findTenant } } }));
+vi.mock("@nexaflow/db", async importOriginal => ({ ...await importOriginal<typeof import("@nexaflow/db")>(), prisma: { tenant: { findFirst: mocks.findTenant } } }));
 vi.mock("../middleware/auth", () => ({
   requireAuth: (_req: Request, _res: Response, next: NextFunction) => next(),
   requireTenantScope: (_req: Request, _res: Response, next: NextFunction) => next(),

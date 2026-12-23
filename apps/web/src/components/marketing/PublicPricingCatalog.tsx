@@ -7,6 +7,8 @@ import { fallbackPublicPlans, type PublicPlan } from "./pricingCatalog";
 type Catalog = {
   plans: PublicPlan[];
   status: "loading" | "live" | "unavailable";
+  cycle?: string;
+  setCycle?: (value: string) => void;
 };
 
 const initialCatalog: Catalog = { plans: fallbackPublicPlans(), status: "loading" };
@@ -14,6 +16,7 @@ const CatalogContext = createContext(initialCatalog);
 
 export function PublicPricingCatalog({ children }: { children: ReactNode }) {
   const [catalog, setCatalog] = useState(initialCatalog);
+  const [cycle, setCycle] = useState("monthly");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -38,7 +41,7 @@ export function PublicPricingCatalog({ children }: { children: ReactNode }) {
     return () => controller.abort();
   }, []);
 
-  return <CatalogContext.Provider value={catalog}>{children}</CatalogContext.Provider>;
+  return <CatalogContext.Provider value={{ ...catalog, cycle, setCycle, plans: catalog.plans.filter(p => p.priceInPaisa === 0 || p.billingCycle === cycle) }}>{children}</CatalogContext.Provider>;
 }
 
 export function usePublicPricingCatalog() {

@@ -313,6 +313,15 @@ export interface PlatformTicketListFilter {
   limit?: number;
 }
 
+/** Platform support already sees these workspace names through ticket rows. */
+export async function listPlatformTicketWorkspaces(search = "") {
+  const rows = await prisma.tenant.findMany({
+    where: { supportTickets: { some: {} }, ...(search ? { name: { contains: search, mode: "insensitive" as const } } : {}) },
+    select: { id: true, name: true }, orderBy: [{ name: "asc" }, { id: "asc" }], take: 101,
+  });
+  return { items: rows.slice(0, 100), hasMore: rows.length > 100 };
+}
+
 export async function listPlatformTickets(filter: PlatformTicketListFilter = {}) {
   const page = Math.max(1, Math.floor(filter.page ?? 1));
   const limit = Math.min(100, Math.max(1, Math.floor(filter.limit ?? 50)));

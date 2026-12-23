@@ -1,5 +1,7 @@
 // Shared types across NexaFlow AI platform
 
+export { emailDesignSchema, emailBlockSchema, renderEmailDesign, emailDesignText, emailPreviewDocument, mergeEmailText, escapeEmailHtml, safeEmailUrl, emailMediaTenant, emailDesignBelongsToTenant, type EmailDesign, type EmailBlock, type EmailMergeValues } from "./emailDesign.js";
+
 export { NEXADLY_ORIGINS, NEXTEDLY_ORIGINS, nextedlyWebHost, platformOriginsFor, platformWebHost, type NextedlyWebHost, type PlatformOrigins } from "./nextedlyOrigins.js";
 
 // ============================================================================
@@ -456,6 +458,7 @@ export enum PlanName {
   SOLO = "SOLO",
   GROWTH = "GROWTH",
   PRO = "PRO",
+  PRO_PLUS = "PRO_PLUS",
   ENTERPRISE = "ENTERPRISE",
   CUSTOM = "CUSTOM",
 }
@@ -794,6 +797,7 @@ export interface AuthUserPublic {
 
 export interface MetaWebhookEntry {
   id: string;
+  time?: number;
   changes: Array<{
     value: {
       // Present for message/status events; absent for WABA-level events
@@ -854,7 +858,7 @@ export interface MetaWebhookEntry {
       event?: string;
       reason?: string | null;
     };
-    field: "messages" | "message_template_status_update" | "calls";
+    field: "messages" | "message_template_status_update" | "calls" | "account_update";
   }>;
 }
 
@@ -910,3 +914,5 @@ export {
 } from "./commerceStarters.js";
 
 export * from "./whatsappCallingPolicy.js";
+export * from "./whatsappCallingHistory.js";
+export { smsSegments, isGsm7Text } from "./smsEncoding.js";

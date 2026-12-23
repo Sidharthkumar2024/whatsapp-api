@@ -122,7 +122,7 @@ function formatPlanPrice(plan: Plan, resellerCatalog = false) {
 
 function hasSupportedCycle(plan: Plan) {
   const cycle = billingLabel(plan.billingCycle);
-  return plan.priceInPaisa === 0 || cycle === "month" || cycle === "year";
+  return plan.priceInPaisa === 0 || cycle === "month" || cycle === "quarter" || cycle === "year";
 }
 
 const feeCurrency = new Intl.NumberFormat("en-IN", {
@@ -203,7 +203,7 @@ export default function DashboardBillingPage() {
     roles: ["BUSINESS_ADMIN", "WHITE_LABEL_ADMIN"],
   });
   const [billing, setBilling] = useState<TenantBillingResponse | null>(null);
-  const [cycle, setCycle] = useState<"month" | "year">("year");
+  const [cycle, setCycle] = useState<"month" | "quarter" | "year">("year");
   const [selectedPlanId, setSelectedPlanId] = useState("");
   const [requestedPlan, setRequestedPlan] = useState<string | null>(null);
   const [requesting, setRequesting] = useState(false);
@@ -248,7 +248,7 @@ export default function DashboardBillingPage() {
       const preferredCycle = initial && initial.priceInPaisa > 0 ? billingLabel(initial.billingCycle) : null;
       const yearlyAvailable = plans.some(plan => plan.priceInPaisa > 0 && billingLabel(plan.billingCycle) === "year");
       const monthlyAvailable = plans.some(plan => plan.priceInPaisa > 0 && billingLabel(plan.billingCycle) === "month");
-      setCycle(preferredCycle === "month" || (preferredCycle !== "year" && monthlyAvailable && !yearlyAvailable) ? "month" : "year");
+      setCycle(preferredCycle === "quarter" ? "quarter" : preferredCycle === "month" || (preferredCycle !== "year" && monthlyAvailable && !yearlyAvailable) ? "month" : "year");
       setSelectedPlanId(initial?.id ?? plans[0]?.id ?? "");
       return data.catalogSource !== "PARTNER";
     } catch (e) {
@@ -455,8 +455,8 @@ export default function DashboardBillingPage() {
         <section className="nx-surface mb-5 flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center" aria-label="Partner billing">
           {resellerCatalog ? (
             <div>
-              <h2 className="font-semibold text-[var(--nx-text)]">Nexa Flow reseller plans</h2>
-              <p className="mt-1 text-sm leading-6 text-[var(--nx-muted)]">These are Nexa Flow list prices. Ask your reseller to confirm your total, activate a plan or renew your workspace.</p>
+              <h2 className="font-semibold text-[var(--nx-text)]">Nexadly reseller plans</h2>
+              <p className="mt-1 text-sm leading-6 text-[var(--nx-muted)]">These are Nexadly list prices. Ask your reseller to confirm your total, activate a plan or renew your workspace.</p>
             </div>
           ) : (
             <>
@@ -715,17 +715,17 @@ export default function DashboardBillingPage() {
                 </div>
               )}
               <div role="group" aria-label="Billing period" className="flex gap-2">
-                {(["month", "year"] as const).map(period => (
+                {(["month", "quarter", "year"] as const).map(period => (
                   <button type="button" key={period} disabled={requesting} aria-pressed={cycle === period} onClick={() => setCycle(period)}
                     className={`nx-workspace-button min-h-11 px-4 ${cycle === period ? "nx-workspace-button-primary" : ""}`}>
-                    {period === "month" ? "Monthly" : "Yearly"}
+                    {period === "month" ? "Monthly" : period === "quarter" ? "Quarterly" : "Yearly"}
                   </button>
                 ))}
               </div>
             </div>
           </div>
           {!visiblePlans.some(plan => plan.priceInPaisa > 0) &&
-            <p className="mb-4 text-sm text-[var(--nx-muted)]">No paid {cycle === "month" ? "monthly" : "yearly"} plans are available.</p>}
+            <p className="mb-4 text-sm text-[var(--nx-muted)]">No paid {cycle === "month" ? "monthly" : cycle === "quarter" ? "quarterly" : "yearly"} plans are available.</p>}
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Available plans">
             {visiblePlans.map((plan) => {
               const isCurrent = currentPlanId === plan.id;
@@ -819,7 +819,7 @@ export default function DashboardBillingPage() {
       <section aria-labelledby="billing-history-heading" className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 shadow-sm">
         <div>
           <h2 id="billing-history-heading" className="text-base font-semibold text-[var(--nx-text)]">Payment history</h2>
-          <p className="mt-1 text-sm text-[var(--nx-muted)]">View Nexa Flow wallet transactions.</p>
+          <p className="mt-1 text-sm text-[var(--nx-muted)]">View Nexadly wallet transactions.</p>
         </div>
         <a href="/dashboard/wallet" className="inline-flex min-h-10 items-center rounded-lg border border-[var(--nx-border)] px-3 text-sm font-semibold text-[var(--nx-text)] transition hover:bg-[var(--nx-surface-raised)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700">
           View payment history

@@ -217,7 +217,7 @@ export default function PlatformHealthPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Platform Health</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Live checks for the core services required to run NexaFlow. Auto-refreshes every 30 seconds.
+            Live checks for the core services required to run Nexadly. Auto-refreshes every 30 seconds.
           </p>
         </div>
         <button

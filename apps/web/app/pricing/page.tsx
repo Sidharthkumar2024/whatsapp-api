@@ -1,3 +1,5 @@
+import { PricingPlans } from "../../src/components/marketing/PricingPlans";
+import { PricingCards } from "../../src/components/marketing/v3/PricingCards";
 import { publicPageMetadata } from "../../src/lib/publicSeo";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
@@ -6,7 +8,7 @@ import {
   SectionHeader,
 } from "../../src/components/marketing/MarketingShell";
 import { PricingComparison } from "../../src/components/marketing/PricingComparison";
-import { PricingPlans } from "../../src/components/marketing/PricingPlans";
+
 import { PublicPricingCatalog } from "../../src/components/marketing/PublicPricingCatalog";
 import { CustomerAddOns } from "../../src/components/marketing/CustomerAddOns";
 import { PublicChannelCapabilities } from "../../src/components/marketing/PublicChannelCapabilities";
@@ -34,13 +36,13 @@ const billingItems = [
   { title: "Template delivery fee", description: `When enabled, ${PRODUCT_NAME} charges ₹0.08 for each eligible template confirmed delivered. Your Billing page shows the rate and recorded deliveries.` },
 ];
 
-export const metadata = publicPageMetadata("/pricing", "Pricing", `${PRODUCT_NAME} pricing for WhatsApp CRM, campaigns, AI agents, workflows, compliance, and partner operations.`);
+export const metadata = publicPageMetadata("/pricing", "WhatsApp Plans for E-commerce Teams", `Compare ${PRODUCT_NAME} plans for Shopify, WooCommerce and e-commerce teams. Review connected numbers, team capacity, configured tax and payment totals in Billing.`);
 
 export default function PricingPage() {
   const signupHref = customerPortalHref("/signup");
   return (
     <MarketingPageShell>
-      <section className="border-b border-slate-200 bg-white px-4 py-16 text-center sm:px-6 lg:px-8">
+      <section className="border-b border-slate-200 bg-white px-4 py-10 text-center sm:px-6 lg:px-8">
         <div className="mx-auto max-w-4xl">
           <span className="nx-mono text-[10px] font-semibold text-[#1769e0]">
             Direct Meta billing on eligible numbers
@@ -49,7 +51,7 @@ export default function PricingPage() {
             Start free. Upgrade when your team needs more.
           </h1>
           <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-slate-600">
-            Create an account without adding a card. Choose your plan and review your team capacity, automation, tax and payment total in Billing.
+            Start your Shopify, WooCommerce or e-commerce team on Free without adding a card. Choose the connected numbers and team capacity you need, then review the current price, tax and payment total in Billing.
           </p>
         </div>
       </section>
@@ -73,14 +75,14 @@ export default function PricingPage() {
       </section>
 
       <PublicPricingCatalog>
-        <section className="bg-slate-50 px-4 py-20 sm:px-6 lg:px-8">
+        <section className="bg-slate-50 px-4 py-10 sm:px-6 lg:px-8">
           <div className="mx-auto max-w-7xl">
-            <PricingPlans />
+            <PricingCards />
             <CustomerAddOns />
           </div>
         </section>
 
-        <section className="bg-white px-4 py-20 sm:px-6 lg:px-8">
+        <section className="bg-white px-4 py-10 sm:px-6 lg:px-8">
           <div className="mx-auto max-w-7xl">
             <SectionHeader
               align="center"
@@ -93,12 +95,12 @@ export default function PricingPage() {
           </div>
         </section>
 
-        <section className="bg-slate-50 px-4 py-20 sm:px-6 lg:px-8">
+        <section className="bg-slate-50 px-4 py-10 sm:px-6 lg:px-8">
           <div className="mx-auto max-w-7xl">
             <SectionHeader
               align="center"
-              title="Enterprise and managed operations"
-              description="Choose a tailored enterprise account or let our specialists plan, execute, and report your WhatsApp campaigns."
+              title="Enterprise"
+              description=""
             />
             <div className="mx-auto mt-10 max-w-5xl">
               <PricingPlans segment="services" />
@@ -130,7 +132,7 @@ export default function PricingPage() {
         </div>
       </section>
 
-      <section className="bg-white px-4 py-20 sm:px-6 lg:px-8">
+      <section className="bg-white px-4 py-10 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-4xl">
           <SectionHeader align="center" title="Pricing FAQ" />
           <div className="mt-10 divide-y divide-slate-200 rounded-lg border border-slate-200">

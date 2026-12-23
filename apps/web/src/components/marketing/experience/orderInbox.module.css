@@ -1,0 +1,20 @@
+.frame{border:1px solid #d2e2d8;background:#fff;border-radius:25px;overflow:hidden;box-shadow:0 25px 55px -26px #16442d55;font-size:14px;color:#18382d;line-height:1.5}
+.top,.order,.actions>div,.assignment,.frame button,.top span,.order span{display:flex;align-items:center;gap:8px}
+.top{padding:16px 22px;gap:13px;background:#113c30;color:white}
+.top span,.order span{margin-left:auto;font-size:12px}
+.frame small,.frame strong{display:block}
+.top small{color:#c8e5d6}.avatar{border-radius:50%;background:#dcf4b3;color:#23543c;display:grid;place-items:center;font-weight:bold;width:42px;height:42px}
+.log{padding:20px;background:radial-gradient(#d1e2d1 1px, transparent 1px) 0 0/16px 16px,#eff6ee}
+.order,.bubble,.answer{border-radius:16px;background:white;border:1px solid #d6e7d9;padding:11px 15px;box-shadow:0 3px 5px #1e62350a}
+.order{gap:12px}.order img{width:62px;height:68px;object-fit:contain;background:#f4f6ed;border-radius:10px}
+.order span{color:#246342;background:#e9f6e8;padding:6px 10px;border-radius:20px}.order small,.answer small{color:#42644f}
+.bubble,.answer{margin-top:16px;width:fit-content;max-width:85%;border-bottom-left-radius:3px}
+.answer{margin-left:auto;margin-top:0;background:#d4f9bc;border-radius:16px 16px 3px 16px;min-height:84px;width:85%}.answer small{font-weight:650;margin-bottom:3px}.answer svg{float:right}
+.assignment{justify-content:center;font-size:12px;margin:14px auto;color:#43624d}
+.actions{padding:14px 18px 18px}.actions>div{flex-wrap:wrap;margin-bottom:12px}
+.frame button{justify-content:center;padding:8px 11px;min-height:40px;border:1px solid #d8e7db;border-radius:12px;background:white;font-weight:600;font-size:12px;color:#215636;cursor:pointer}
+.frame button[aria-pressed=true]{background:#e2f4de;border-color:#578b60}
+.frame .send{background:#10774a;border:none;color:white;width:100%;font-size:14px;min-height:44px}
+.frame button:hover{box-shadow:inset 0 0 0 2px #a2d6ad}
+@media(prefers-reduced-motion:no-preference){.bubble,.answer{animation:enter .34s ease-out}@keyframes enter{from{opacity:.5;transform:translateY(7px)}}}
+@media(max-width:480px){.top,.log,.actions{padding:13px}.frame button{padding:7px}.order{flex-wrap:wrap;gap:7px;padding:10px}.order span{padding:4px 7px;font-size:11px}.order img{width:46px;height:54px}.actions>div{gap:5px}.frame button:not(.send) svg{display:none}.frame{font-size:13px}.top span{display:none}}

@@ -21,7 +21,7 @@ import { sendWhatsAppTemplate } from "./whatsapp.service";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import {
   isReviewCampaign,
-  resolveReviewSendConfig,
+  resolveReviewCampaignSender,
 } from "./reviewRequest.service";
 import { specToWhere, type SegmentFilterSpec } from "./segment.service";
 import { canSendNow, recordSend } from "./sendThrottle.service";
@@ -608,6 +608,25 @@ function runningRecurringCampaign(
   });
 }
 
+// Queue workers run outside the authenticated request that scheduled a send.
+async function campaignWorkspaceAvailable(tenantId: string): Promise<boolean> {
+  const workspace = await prisma.tenant.findFirst({
+    where: { id: tenantId, status: TenantStatus.ACTIVE, OR: [{ parentTenantId: null }, { parentTenant: { status: TenantStatus.ACTIVE } }] },
+    select: { id: true },
+  });
+  return !!workspace && (await getTenantFeatures(tenantId)).campaigns;
+}
+
+async function findBlockingCampaignEscalation(tenantId: string) {
+  const escalation = await prisma.complianceEscalation.findUnique({
+    where: { tenantId },
+    select: { stage: true, reason: true },
+  });
+  return escalation?.stage === ComplianceEscalationStage.BLOCK || escalation?.stage === ComplianceEscalationStage.SUSPEND
+    ? escalation
+    : null;
+}
+
 export async function dispatchCampaign(campaignId: string, intent: DispatchIntent = { kind: "manual" }): Promise<void> {
   const campaign = await prisma.campaign.findUnique({
     where: { id: campaignId },
@@ -647,25 +666,14 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
   if (recurrence) {
     if (await skipMissedOccurrence()) return;
     if (await runningRecurringCampaign(campaign.tenantId, recurrence.seriesId)) return;
-    if (campaign.tenant.status !== TenantStatus.ACTIVE || !(await getTenantFeatures(campaign.tenantId)).campaigns) {
-      await setPreflightStatus(CampaignStatus.FAILED);
-      return;
-    }
+  }
+  if (!(await campaignWorkspaceAvailable(campaign.tenantId))) {
+    await setPreflightStatus(CampaignStatus.FAILED);
+    return;
   }
 
-  // Compliance escalation ladder: BLOCK and SUSPEND stages refuse new
-  // campaign dispatch (SUSPEND also blocks all requests at the auth layer,
-  // but the campaign worker runs independent of a request context, so this
-  // check is the enforcement point for that path too).
-  const escalation = await prisma.complianceEscalation.findUnique({
-    where: { tenantId: campaign.tenantId },
-    select: { stage: true, reason: true },
-  });
-  if (
-    escalation &&
-    (escalation.stage === ComplianceEscalationStage.BLOCK ||
-      escalation.stage === ComplianceEscalationStage.SUSPEND)
-  ) {
+  const escalation = await findBlockingCampaignEscalation(campaign.tenantId);
+  if (escalation) {
     await setPreflightStatus(CampaignStatus.FAILED);
     console.warn(
       `[campaign] tenant ${campaign.tenantId} campaign ${campaign.id} blocked by compliance escalation stage=${escalation.stage} (${escalation.reason})`,
@@ -695,25 +703,12 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
   let reviewConfig = null;
   if (reviewCampaign) {
     try {
-      reviewConfig = await resolveReviewSendConfig(campaign.tenantId);
+      reviewConfig = await resolveReviewCampaignSender(campaign);
     } catch (error) {
       await setPreflightStatus(CampaignStatus.FAILED);
       console.error(
         `[campaign:${campaign.id}] review sender unavailable`,
         error,
-      );
-      return;
-    }
-    const centrallyAllowed =
-      reviewConfig.allowedTemplateIds === null ||
-      reviewConfig.allowedTemplateIds.includes(campaign.templateId ?? "");
-    if (
-      campaign.template.status !== TemplateStatus.APPROVED ||
-      !centrallyAllowed
-    ) {
-      await setPreflightStatus(CampaignStatus.FAILED);
-      console.error(
-        `[campaign:${campaign.id}] review template is no longer approved or enabled`,
       );
       return;
     }
@@ -738,12 +733,9 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
     return;
   }
 
-  const billing = marketingMessages ? { metaBillingDirect: true } : await resolveWhatsAppMessageBilling(
-    campaign.tenantId,
-    !reviewConfig || reviewConfig.ownership === "CUSTOMER_OWNED"
-      ? { phoneNumberId, accessToken }
-      : undefined,
-  );
+  const billing = marketingMessages || reviewConfig
+    ? { metaBillingDirect: true }
+    : await resolveWhatsAppMessageBilling(campaign.tenantId, { phoneNumberId, accessToken });
 
   const renderedBody = renderCampaignTemplateBody(campaign.template.bodyText, audience.bodyParams);
   const compliance = await runComplianceCheck({
@@ -835,7 +827,7 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
       // campaign (don't fail individual messages) so the remaining contacts
       // can be picked up after a top-up.
       try {
-        await assertCanAffordMessage(campaign.tenantId, billing);
+        if (!reviewConfig) await assertCanAffordMessage(campaign.tenantId, billing);
       } catch (err) {
         if (err instanceof ApiError && err.statusCode === 402) {
           paused = true;
@@ -845,19 +837,20 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
         throw err;
       }
 
-      // Throttling and billing can wait while the contact opts out. Check the
-      // exact tenant contact and selected number again at the send boundary.
+      // Check the exact tenant contact again at the send boundary.
       if (!(await findEligibleCampaignRecipient(campaign.tenantId, contact, audience))) {
         await recordSkips(campaign, [{ contactId: contact.id, phone: contact.phoneNumber, name: null, reason: "opted_out_before_send" }]);
         continue;
       }
       if (personal && !(await allowPersonalizedSend(campaign, contact, body, renderedBody))) continue;
+      // Request/preflight access can be revoked while per-recipient checks wait.
+      if (!(await campaignWorkspaceAvailable(campaign.tenantId))) {
+        paused = true;
+        break;
+      }
       const metaMessageId = await sendWhatsAppTemplate({
         ...billing,
-        tenantId:
-          reviewConfig?.ownership === "NEXAFLOW_OWNED"
-            ? undefined
-            : campaign.tenantId,
+        tenantId: campaign.tenantId,
         phoneNumberId,
         accessToken,
         to: contact.phoneNumber.replace(/^\+/, ""),
@@ -870,11 +863,9 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
       });
       acceptedMessageId = metaMessageId;
       await recordSend(campaign.tenantId, throttleOpts);
-      await debitMessage(campaign.tenantId, metaMessageId, {
+      if (!reviewConfig) await debitMessage(campaign.tenantId, metaMessageId, {
         ...billing,
-        reason: reviewCampaign
-          ? `Ask for Reviews ${campaign.id}`
-          : `Campaign ${campaign.id}`,
+        reason: `Campaign ${campaign.id}`,
       });
       await recordCampaignMessage(campaign, contact.id, {
         content: body,
@@ -941,17 +932,24 @@ export async function retryCampaign(campaignId: string): Promise<void> {
   // Clear the retry marker up-front for the guard cases so a bad campaign
   // can't be re-scanned forever.
   const clear = () =>
-    prisma.campaign.update({
-      where: { id: campaign.id },
+    prisma.campaign.updateMany({
+      where: { id: campaign.id, tenantId: campaign.tenantId, retryCount: campaign.retryCount, nextRetryAt: campaign.nextRetryAt },
       data: { nextRetryAt: null },
     });
   if (readCampaignRecurrence(campaign.runEvery) || campaign.retryCount >= MAX_AUTO_RETRIES) return void (await clear());
+  const audience = parseAudience(campaign.targetContacts);
+  if (retryHours(audience) === 0 || campaign.status === CampaignStatus.PAUSED) return void (await clear());
+  if (!(await campaignWorkspaceAvailable(campaign.tenantId))) return void (await clear());
+  const escalation = await findBlockingCampaignEscalation(campaign.tenantId);
+  if (escalation) {
+    await clear();
+    console.warn(`[campaign] tenant ${campaign.tenantId} campaign ${campaign.id} retry blocked by compliance escalation stage=${escalation.stage} (${escalation.reason})`);
+    return;
+  }
   const reviewCampaign = isReviewCampaign(campaign);
   const deliveryFee = !reviewCampaign && DELIVERY_FEE_CAMPAIGN_TYPES.has(campaign.type)
     ? { templateId: campaign.template.id, source: "CAMPAIGN" as const }
     : undefined;
-  const audience = parseAudience(campaign.targetContacts);
-  if (retryHours(audience) === 0 || campaign.status === CampaignStatus.PAUSED) return void (await clear());
   const offerValues = isOfferTemplate(campaign.template) ? (campaign.templateOffer as OfferValues | null) : null;
   if (!reviewCampaign && campaignTemplateIssue(campaign.template, audience.bodyParams, offerValues)) {
     return void (await clear());
@@ -965,23 +963,11 @@ export async function retryCampaign(campaignId: string): Promise<void> {
   let reviewConfig = null;
   if (reviewCampaign) {
     try {
-      reviewConfig = await resolveReviewSendConfig(campaign.tenantId);
+      reviewConfig = await resolveReviewCampaignSender(campaign);
     } catch (error) {
       console.error(
         `[campaign:${campaign.id}] review retry sender unavailable`,
         error,
-      );
-      return void (await clear());
-    }
-    const centrallyAllowed =
-      reviewConfig.allowedTemplateIds === null ||
-      reviewConfig.allowedTemplateIds.includes(campaign.templateId ?? "");
-    if (
-      campaign.template.status !== TemplateStatus.APPROVED ||
-      !centrallyAllowed
-    ) {
-      console.error(
-        `[campaign:${campaign.id}] review retry template is no longer approved or enabled`,
       );
       return void (await clear());
     }
@@ -997,12 +983,9 @@ export async function retryCampaign(campaignId: string): Promise<void> {
   const nativeGif = !reviewCampaign && campaignUsesNativeGif(campaign.template);
   const marketingMessages = nativeGif ? await getNativeGifSender(campaign.tenantId, { phoneNumberId, accessToken }) : null;
   if (nativeGif && !marketingMessages) return void (await clear());
-  const billing = marketingMessages ? { metaBillingDirect: true } : await resolveWhatsAppMessageBilling(
-    campaign.tenantId,
-    !reviewConfig || reviewConfig.ownership === "CUSTOMER_OWNED"
-      ? { phoneNumberId, accessToken }
-      : undefined,
-  );
+  const billing = marketingMessages || reviewConfig
+    ? { metaBillingDirect: true }
+    : await resolveWhatsAppMessageBilling(campaign.tenantId, { phoneNumberId, accessToken });
 
   // Claim the one allowed retry before reading recipients. Losing a retry on
   // a process crash is safer than sending duplicate review requests; an
@@ -1035,7 +1018,7 @@ export async function retryCampaign(campaignId: string): Promise<void> {
     }
     if (!gate.allowed) break; // throttle exhausted — stop this pass
     try {
-      await assertCanAffordMessage(campaign.tenantId, billing);
+      if (!reviewConfig) await assertCanAffordMessage(campaign.tenantId, billing);
     } catch (err) {
       if (err instanceof ApiError && err.statusCode === 402) break; // unfunded — stop
       throw err;
@@ -1046,12 +1029,10 @@ export async function retryCampaign(campaignId: string): Promise<void> {
         continue;
       }
       if (personal && !(await allowPersonalizedSend(campaign, contact, body, renderedBody))) continue;
+      if (!(await campaignWorkspaceAvailable(campaign.tenantId))) break;
       const metaMessageId = await sendWhatsAppTemplate({
         ...billing,
-        tenantId:
-          reviewConfig?.ownership === "NEXAFLOW_OWNED"
-            ? undefined
-            : campaign.tenantId,
+        tenantId: campaign.tenantId,
         phoneNumberId,
         accessToken,
         to: contact.phoneNumber.replace(/^\+/, ""),
@@ -1064,7 +1045,7 @@ export async function retryCampaign(campaignId: string): Promise<void> {
       });
       acceptedMessageId = metaMessageId;
       await recordSend(campaign.tenantId, throttleOpts);
-      await debitMessage(campaign.tenantId, metaMessageId, {
+      if (!reviewConfig) await debitMessage(campaign.tenantId, metaMessageId, {
         ...billing,
         reason: `Campaign ${campaign.id} retry`,
       });

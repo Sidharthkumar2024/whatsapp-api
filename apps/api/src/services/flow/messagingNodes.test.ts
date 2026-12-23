@@ -57,3 +57,23 @@ describe("simulator with ask steps", () => {
     expect(preview.steps.at(-1)?.detail).toBe("Asks: Hi Asha, which service?\n\n1. Haircut\n2. Spa");
   });
 });
+
+describe("preview of reply buttons with a linear next step", () => {
+  it.each([false, undefined])("continues without pausing when waitForButtonReply is %s", async waitForButtonReply => {
+    const { simulateFlow } = await import("./simulator");
+    const nodes = [
+      { id: "start", type: "START", config: {}, next: "menu" },
+      { id: "menu", type: "BUTTONS", config: {
+        body: "Choose a service", buttons: [{ id: "a", title: "Salon" }], waitForButtonReply,
+      }, next: "followup" },
+      { id: "followup", type: "MESSAGE", config: { text: "We are here to help." } },
+    ];
+    const result = simulateFlow({ nodes: JSON.stringify(nodes), edges: null }, {});
+    expect(result.status).toBe("COMPLETED");
+    expect(result.awaitingReply).toBeUndefined();
+    expect(result.transcript).toEqual([
+      { speaker: "bot", text: "Choose a service\n[Salon]" },
+      { speaker: "bot", text: "We are here to help." },
+    ]);
+  });
+});

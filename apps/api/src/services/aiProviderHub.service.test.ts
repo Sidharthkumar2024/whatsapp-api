@@ -192,3 +192,24 @@ describe("customer text provider module selection", () => {
     await expect(updateProvider(ctx, customer.id, { modules: [] })).rejects.toMatchObject({ statusCode: 409 });
   });
 });
+
+describe("explicit opt-in for customer copywriting and ads analysis", () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+  it.each(["COPYWRITING", "ADS_OPTIMIZER"] as const)("rejects an unsupported Replicate text module %s before writes", async module => {
+    await expect(createProvider({ scope: SecretScope.CUSTOMER, tenantId: "t" }, { provider: AiProviderKey.REPLICATE, label: "Images", modules: [module] })).rejects.toThrow(/supported text AI provider/);
+    expect(provider.create).not.toHaveBeenCalled();
+  });
+  it.each(["COPYWRITING", "ADS_OPTIMIZER"] as const)("does not enable %s on legacy/null or unrelated module selection", async module => {
+    provider.findMany.mockResolvedValue([
+      row({ id: "legacy", scope: SecretScope.CUSTOMER, tenantId: "t" }),
+      row({ id: "agents", scope: SecretScope.CUSTOMER, tenantId: "t", metadata: '{"nexaFlowCustomerModulesV1":["AI_AGENTS"]}' }),
+      row({ id: "explicit", scope: SecretScope.CUSTOMER, tenantId: "t", metadata: JSON.stringify({ nexaFlowCustomerModulesV1: [module] }) }),
+    ]);
+    expect((await resolveProviderChain({ scope: SecretScope.CUSTOMER, tenantId: "t" }, AiProviderKind.TEXT, module)).map(item => item.id)).toEqual(["explicit"]);
+    expect(provider.findMany).toHaveBeenCalledWith({ where: { scope: SecretScope.CUSTOMER, tenantId: "t", kind: AiProviderKind.TEXT, status: AiProviderStatus.ACTIVE } });
+  });
+  it.each(["AI_AGENTS", "VOICE_PREVIEW"] as const)("keeps legacy null selection for %s", async module => {
+    provider.findMany.mockResolvedValue([row({ id: "legacy", scope: SecretScope.CUSTOMER, tenantId: "t" })]);
+    expect((await resolveProviderChain({ scope: SecretScope.CUSTOMER, tenantId: "t" }, AiProviderKind.TEXT, module)).map(item => item.id)).toEqual(["legacy"]);
+  });
+});

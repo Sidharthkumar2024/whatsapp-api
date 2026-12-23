@@ -31,8 +31,9 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { featurePreviewHref } from "../lib/featureDiscovery";
 import { api } from "../lib/api";
-import { COMPANY_BRAND, PRODUCT_NAME } from "../lib/brand";
+import { PRODUCT_NAME } from "../lib/brand";
 import { PortalAppearance, usePortalAppearance } from "./PortalAppearance";
 import "../styles/console.css";
 
@@ -103,6 +104,8 @@ function partnerPathAllowed(
   role: "OWNER" | "ADMIN" | "STAFF",
   pathname: string,
 ) {
+  // This authenticated route contains static product information, never account actions.
+  if (pathMatches(pathname, featurePreviewHref())) return true;
   if (role === "OWNER") return true;
   const staffPaths = ["/partner/tickets", "/partner/account"];
   if (role === "STAFF") {
@@ -125,7 +128,7 @@ function partnerPathAllowed(
 
 function PartnerBrand({ logo, name }: { logo: string; name: string }) {
   const title = name || (logo ? "Partner Portal" : PRODUCT_NAME);
-  const attribution = name ? "Partner portal" : logo ? null : `by ${COMPANY_BRAND}`;
+  const attribution = !name && logo ? null : "Partner portal";
 
   return (
     <div className="flex min-w-0 items-center gap-3">
@@ -435,6 +438,11 @@ export function PartnerShell({
     };
   });
 
+  if (effectivePartnerRole !== "STAFF") {
+    navItems.push({ href: featurePreviewHref(), label: "Beta & upcoming features", Icon: Sparkles,
+      customIcon: undefined, group: "Customer operations" });
+  }
+
   const groupedNavigation = new Map<string, typeof navItems>();
   for (const item of navItems) {
     const existing = groupedNavigation.get(item.group) ?? [];
@@ -500,10 +508,12 @@ export function PartnerShell({
   return (
     <div
       data-portal-appearance={theme === "light" ? "light" : "dark"}
+      data-portal-role={user.role}
       className={`nx-console nx-partner-shell flex h-dvh flex-col overflow-hidden font-sans ${style.wrapper}`}
     >
+      <a className="nx-portal-skip-link" href="#portal-main">Skip to content</a>
       {/* Top Header Navigation */}
-      <header
+      <header data-portal-header
         className={`sticky top-0 z-40 flex h-16 shrink-0 items-center justify-between border-b px-4 sm:px-6 ${style.header}`}
       >
         <div className="flex min-w-0 items-center gap-3 sm:gap-4">
@@ -547,7 +557,7 @@ export function PartnerShell({
             aria-label="Close partner navigation"
             onClick={() => setMobileOpen(false)}
           />
-          <aside
+          <aside data-portal-sidebar
             ref={mobileNavigation}
             role="dialog"
             aria-modal="true"
@@ -648,7 +658,7 @@ export function PartnerShell({
       {/* Sidebar + Main Body wrapper */}
       <div className="flex min-h-0 min-w-0 flex-1">
         {/* Sidebar Nav */}
-        <aside
+        <aside data-portal-sidebar
           className={`hidden w-64 shrink-0 flex-col justify-between border-r transition-colors duration-300 md:flex ${style.sidebar}`}
         >
           <div className="flex-1 overflow-y-auto py-4 px-3">
@@ -729,8 +739,10 @@ export function PartnerShell({
 
         {/* Content Portal */}
         <main
+          id="portal-main"
+          tabIndex={-1}
           aria-label="Partner workspace"
-          className={`min-h-0 min-w-0 flex-1 overflow-y-auto p-4 pb-8 sm:p-6 lg:p-8 ${style.main}`}
+          className={`nx-portal-content min-h-0 min-w-0 flex-1 overflow-y-auto p-4 pb-8 sm:p-6 lg:p-8 ${style.main}`}
         >
           <div className="w-full min-w-0">{children}</div>
         </main>

@@ -72,6 +72,7 @@ interface ConversationDetail {
   signatureRequired?: boolean;
   contact: { id: string; name: string; phoneNumber: string; avatar?: string | null };
   messages: MessageRow[];
+  olderMessagesCursor?: string | null;
 }
 
 interface ReplyResponse {
@@ -132,6 +133,13 @@ function ConversationDetailScreen() {
   const capabilities = channelComposerCapabilities(isInboxChannelEnabled(availability, channel) ? channel : undefined);
   const [draft, setDraft] = useState("");
   const [loading, setLoading] = useState(true);
+  const [olderCursor, setOlderCursor] = useState<string | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [olderError, setOlderError] = useState<string | null>(null);
+  const historyRevision = useRef(0);
+  const historyRequest = useRef<symbol | null>(null);
+  const historyPaged = useRef(false);
+  const prependedMessages = useRef(false);
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [online, setOnline] = useState(true);
@@ -178,7 +186,8 @@ function ConversationDetailScreen() {
     if (!conversationId || !tenantId || !userId) return false;
     const stillHere = requests.current.start();
     if (!stillHere()) return false;
-    setError(null);
+    historyRevision.current += 1; historyRequest.current = null;
+    setLoadingOlder(false); setOlderError(null); setError(null);
     try {
       const [data, queued, rawAvailability] = await Promise.all([
         api.get<ConversationDetail>(`/api/v1/conversations/${conversationId}`),
@@ -197,6 +206,7 @@ function ConversationDetailScreen() {
         content: item.body,
         createdAt: item.createdAt,
       }));
+      if (!historyPaged.current) setOlderCursor(data.olderMessagesCursor ?? null);
       setConversation((current) => ({
         ...data,
         messages: mergeConversationMessages(
@@ -220,6 +230,33 @@ function ConversationDetailScreen() {
     }
   }, [conversationId, tenantId, userId, clearComposerTools]);
 
+
+  async function loadOlder() {
+    if (!olderCursor || loading || historyRequest.current || !conversation) return;
+    const current = requests.current.capture();
+    const revision = historyRevision.current;
+    const cursor = olderCursor;
+    const request = Symbol("older-messages"); historyRequest.current = request;
+    const stillHere = () => current() && historyRevision.current === revision && historyRequest.current === request;
+    if (!stillHere()) return;
+    setLoadingOlder(true); setOlderError(null);
+    try {
+      const page = await api.get<{ messages: MessageRow[]; olderMessagesCursor: string | null }>(`/api/v1/conversations/${conversationId}/messages?${new URLSearchParams({ before: cursor })}`);
+      if (!stillHere()) return;
+      if (!page || !Array.isArray(page.messages) || !(page.olderMessagesCursor === null || (typeof page.olderMessagesCursor === "string" && page.olderMessagesCursor.length > 0 && page.olderMessagesCursor.length <= 256)) || page.olderMessagesCursor === cursor) {
+        throw new ApiClientError("INVALID_PAGE", 502, "Older message pagination could not be verified. Refresh before trying again.");
+      }
+      historyPaged.current = true;
+      setConversation(previous => {
+        if (!previous || previous.id !== conversationId) return previous;
+        const merged = mergeConversationMessages(page.messages, previous.messages);
+        if (merged.length > previous.messages.length) prependedMessages.current = true;
+        return { ...previous, messages: merged };
+      });
+      setOlderCursor(page.olderMessagesCursor);
+    } catch (caught) { if (stillHere()) setOlderError(errorMessage(caught, "Unable to load older messages.")); }
+    finally { if (stillHere()) { historyRequest.current = null; setLoadingOlder(false); } }
+  }
 
   useEffect(() => {
     if (!tenantId || !userId || !conversationId) return;
@@ -285,6 +322,7 @@ function ConversationDetailScreen() {
 
   useEffect(() => {
     if (!conversation?.messages.length) return;
+    if (prependedMessages.current) { prependedMessages.current = false; return; }
     const timer = setTimeout(() => listRef.current?.scrollToEnd({ animated: false }), 45);
     return () => clearTimeout(timer);
   }, [conversation?.messages.length]);
@@ -603,7 +641,7 @@ function ConversationDetailScreen() {
           </Text>
         </View>
         {contact && channel === "WHATSAPP" ? (
-          <Pressable accessibilityLabel="Call contact" hitSlop={8} onPress={() => void Linking.openURL(`tel:${contact.phoneNumber}`)} style={styles.headerButton}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Open phone dialer" accessibilityHint="Uses your device phone service, not WhatsApp Calling" hitSlop={8} onPress={() => void Linking.openURL(`tel:${contact.phoneNumber}`)} style={styles.headerButton}>
             <Ionicons color={colors.primary} name="call-outline" size={22} />
           </Pressable>
         ) : null}
@@ -645,6 +683,13 @@ function ConversationDetailScreen() {
             keyExtractor={(message) => message.id}
             keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"
+            maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+            ListHeaderComponent={olderCursor || olderError ? <View style={{ paddingBottom: 12, gap: 8 }}>
+              {olderError ? <Text accessibilityRole="alert" style={{ color: colors.danger }}>{olderError}</Text> : null}
+              <Pressable accessibilityRole="button" accessibilityLabel={olderError ? "Retry older messages" : "Load older messages"} disabled={loadingOlder} onPress={() => void loadOlder()} style={{ padding: 12, alignItems: "center", backgroundColor: colors.primarySoft, borderRadius: 10 }}>
+                {loadingOlder ? <ActivityIndicator color={colors.primary} /> : <Text style={{ color: colors.primaryStrong }}>{olderError ? "Retry older messages" : "Load older messages"}</Text>}
+              </Pressable>
+            </View> : null}
             renderItem={({ item, index }) => {
               const outbound = item.direction === "OUTBOUND";
               const previous = conversation.messages[index - 1];
@@ -826,7 +871,7 @@ function ConversationDetailScreen() {
           </Pressable>
           {canRecord ? (
             <Pressable accessibilityRole="button" accessibilityLabel="Record voice message" disabled={!online || uploading || !conversation} onPress={() => openTool("voice")} style={[styles.sendButton, { backgroundColor: colors.primary }, (!online || !conversation) && styles.disabled]}>
-              <Ionicons color="#FFFFFF" name="mic" size={20} />
+              <Ionicons color={colors.onPrimary} name="mic" size={20} />
             </Pressable>
           ) : (
             <Pressable
@@ -836,7 +881,7 @@ function ConversationDetailScreen() {
               onPress={() => void sendText()}
               style={[styles.sendButton, { backgroundColor: colors.primary }, (!draft.trim() || !conversation || !capabilities.text) && styles.disabled]}
             >
-              {sending ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Ionicons color="#FFFFFF" name="send" size={19} />}
+              {sending ? <ActivityIndicator color={colors.onPrimary} size="small" /> : <Ionicons color={colors.onPrimary} name="send" size={19} />}
             </Pressable>
           )}
         </View>

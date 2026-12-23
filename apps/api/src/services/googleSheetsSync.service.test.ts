@@ -1,6 +1,8 @@
 // Phase 3: Google Sheets CSV import — parser correctness and the
 // header-mapped contact upsert flow.
 
+vi.mock("./planIntegrationAccess.service", () => ({ assertIntegrationDispatchAllowed: vi.fn(async () => undefined), assertOwnedIntegrationDispatchAllowed: vi.fn(async () => undefined) }));
+
 import { createServer, type IncomingMessage, type RequestOptions, type Server } from "node:http";
 import { gzipSync } from "node:zlib";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";

@@ -118,7 +118,7 @@ export default function PartnerPlanPage() {
       {!err && !status && <p role="status" className="text-sm text-[var(--nx-muted)]">Loading partner plan…</p>}
       {notice && <p role="status" className="mb-4 rounded-md border border-emerald-500 bg-[var(--nx-surface)] p-3 text-sm text-[var(--nx-text)]">{notice}</p>}
       {status && !tier && (
-        <p className="rounded-md border border-amber-500 bg-[var(--nx-surface)] p-4 text-sm text-[var(--nx-text)]">No partner tier is assigned yet. Customers you create are not charged per account until NexaFlow assigns your tier.</p>
+        <p className="rounded-md border border-amber-500 bg-[var(--nx-surface)] p-4 text-sm text-[var(--nx-text)]">No partner tier is assigned yet. Customers you create are not charged per account until Nexadly assigns your tier.</p>
       )}
       {tier && status && (
         <div className="space-y-6">
@@ -161,7 +161,7 @@ export default function PartnerPlanPage() {
           )}
           <section className="grid gap-4 md:grid-cols-3">
             <div className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 md:col-span-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--ag-green-strong)]">{tier.whiteLabel ? "White-label" : "NexaFlow brand"}</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--ag-green-strong)]">{tier.whiteLabel ? "White-label" : "Nexadly brand"}</p>
               <h2 className="text-xl font-semibold text-[var(--nx-text)]">{tier.name}</h2>
               {tier.description && <p className="text-sm text-[var(--nx-muted)]">{tier.description}</p>}
               <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">

@@ -100,7 +100,7 @@ export function SupportGuides({ onContact, contactDisabled }: { onContact: (ques
           <BookOpen aria-hidden="true" className="h-5 w-5" />
         </span>
         <div>
-          <h2 id="support-guides-heading" className="text-base font-semibold text-[var(--nx-text)]">Ask Nexa Flow</h2>
+          <h2 id="support-guides-heading" className="text-base font-semibold text-[var(--nx-text)]">Ask Nexadly</h2>
           <p className="mt-1 text-sm text-[var(--nx-muted)]">Search product guides for free or request an AI answer.</p>
         </div>
       </div>
@@ -127,7 +127,7 @@ export function SupportGuides({ onContact, contactDisabled }: { onContact: (ques
           <Sparkles aria-hidden="true" className="h-4 w-4" /> {asking ? "Asking AI…" : "Ask AI"}
         </button>
         <p id="support-ai-usage" className="max-w-md text-xs leading-5 text-[var(--nx-muted)]">
-          AI requests use your question and product guides and may use an existing account balance. Workspace facts such as number limits are checked in Nexa Flow. Leave out passwords, keys, and customer details.
+          AI requests use your question and product guides and may use an existing account balance. Workspace facts such as number limits are checked in Nexadly. Leave out passwords, keys, and customer details.
         </p>
       </div>
       {answer?.question === question && <AnswerCard request={answer} />}

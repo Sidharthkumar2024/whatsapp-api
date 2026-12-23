@@ -165,6 +165,7 @@ const freePlan = {
 };
 
 const planModel = {
+  findUnique: vi.fn(async (): Promise<typeof freePlan | null> => null),
   findFirst: vi.fn(async (): Promise<typeof freePlan | null> => freePlan),
 };
 
@@ -430,6 +431,7 @@ beforeEach(() => {
   lastVerifyUrl = null;
   lastResetUrl = null;
   vi.clearAllMocks();
+  planModel.findUnique.mockReset().mockResolvedValue(null);
   planModel.findFirst.mockReset().mockResolvedValue(freePlan);
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -669,6 +671,8 @@ describe("auth E2E: signup → verify → login → refresh → logout", () => {
 
   it("keeps a paid signup selection as intent and activates only Free", async () => {
     const paidPlan = { ...freePlan, id: "paid-plan", name: "PRO", displayName: "Advanced", priceInPaisa: 199900 };
+    planModel.findUnique.mockResolvedValue(paidPlan);
+    planModel.findUnique.mockResolvedValue(paidPlan);
     planModel.findFirst.mockResolvedValueOnce(freePlan).mockResolvedValueOnce(paidPlan);
 
     const signup = await post("/signup", { ...SIGNUP_BODY, selectedPlanName: "PRO" });
@@ -683,13 +687,14 @@ describe("auth E2E: signup → verify → login → refresh → logout", () => {
 
   it("retains the verified paid selection when a pending account requests a new link", async () => {
     const paidPlan = { ...freePlan, id: "paid-plan", name: "PRO", displayName: "Pro", priceInPaisa: 499900 };
+    planModel.findUnique.mockResolvedValue(paidPlan);
     planModel.findFirst.mockResolvedValueOnce(freePlan).mockResolvedValueOnce(paidPlan).mockResolvedValueOnce(paidPlan);
     expect((await post("/signup", { ...SIGNUP_BODY, selectedPlanName: paidPlan.id })).status).toBe(201);
     const initialToken = new URL(lastVerifyUrl!).searchParams.get("token");
 
     expect((await post("/resend-verification", { email: SIGNUP_BODY.email })).status).toBe(200);
     const replacement = new URL(lastVerifyUrl!);
-    expect(replacement.searchParams.get("plan")).toBe("PRO");
+    expect(replacement.searchParams.get("plan")).toBe(paidPlan.id);
     expect(replacement.searchParams.get("billing")).toBe("1");
     expect(replacement.searchParams.get("token")).not.toBe(initialToken);
     expect(subscriptionModel.create).toHaveBeenCalledTimes(1);
@@ -698,6 +703,7 @@ describe("auth E2E: signup → verify → login → refresh → logout", () => {
   it("reports verification email outages and lets a pending signup recover", async () => {
     vi.stubEnv("NODE_ENV", "production");
     const paidPlan = { ...freePlan, id: "paid-plan", name: "PRO", displayName: "Pro", priceInPaisa: 499900 };
+    planModel.findUnique.mockResolvedValue(paidPlan);
     planModel.findFirst.mockResolvedValueOnce(freePlan).mockResolvedValue(paidPlan);
     const email = vi.mocked(sendEmail);
     const deliveryError = new Error("Authentication email delivery failed.");
@@ -725,7 +731,7 @@ describe("auth E2E: signup → verify → login → refresh → logout", () => {
 
     expect((await post("/signup", signupBody)).status).toBe(200);
     const verificationLink = new URL(lastVerifyUrl!);
-    expect(verificationLink.searchParams.get("plan")).toBe("PRO");
+    expect(verificationLink.searchParams.get("plan")).toBe(paidPlan.id);
     expect((await post("/verify-email", { token: verificationLink.searchParams.get("token") })).status).toBe(200);
     expect((await post("/login", { email: SIGNUP_BODY.email, password: SIGNUP_BODY.password })).status).toBe(200);
   });
@@ -853,4 +859,53 @@ describe("trusted devices for two-step sign-in (ADR-079)", () => {
     expect((await post("/reset-password", { token, newPassword: "brand-new-password" })).status).toBe(200);
     expect(trustedDevices).toHaveLength(0);
   });
+});
+
+
+describe("password second-factor account budget", () => {
+  it("locks repeated TOTP and recovery guesses but preserves a legitimate sign-in", async () => {
+    await post("/signup", SIGNUP_BODY);
+    await post("/verify-email", { token: new URL(lastVerifyUrl!).searchParams.get("token") });
+    const user = [...users.values()][0]; user.twoFactorEnabled = true;
+    const factor = await import("../services/twoFactor.service");
+    vi.mocked(factor.gateTwoFactor).mockImplementation((_enabled, code, valid) => !code ? "code_required" : valid ? "ok" : "invalid_code");
+    vi.mocked(factor.verifyUserToken).mockResolvedValue(false);
+    const payload = { email: SIGNUP_BODY.email, password: SIGNUP_BODY.password };
+    for (let attempt = 0; attempt < 5; attempt++) {
+      expect((await post("/login", { ...payload, twoFactorCode: attempt % 2 ? "wrong-recovery-code" : "000000" })).status).toBe(401);
+    }
+    vi.mocked(factor.verifyUserToken).mockResolvedValue(true);
+    expect((await post("/login", { ...payload, twoFactorCode: "123456" })).status).toBe(429);
+    loginFailCounts.clear();
+    expect((await post("/login", { ...payload, twoFactorCode: "123456" })).status).toBe(200);
+    expect(loginFailCounts.size).toBe(0);
+  });
+});
+
+
+describe("second-factor budget infrastructure failure", () => {
+  it("fails temporarily before checking a factor when its attempt cannot be reserved", async () => {
+    await post("/signup", SIGNUP_BODY);
+    await post("/verify-email", { token: new URL(lastVerifyUrl!).searchParams.get("token") });
+    const user = [...users.values()][0]; user.twoFactorEnabled = true;
+    const factor = await import("../services/twoFactor.service");
+    vi.mocked(factor.gateTwoFactor).mockReturnValue("ok");
+    vi.mocked(factor.verifyUserToken).mockResolvedValue(true);
+    redisMocks.recordLoginFail.mockResolvedValueOnce({ count: 0, thresholdHit: false });
+    const response = await post("/login", { email: SIGNUP_BODY.email, password: SIGNUP_BODY.password, twoFactorCode: "123456" });
+    expect(response.status).toBe(503);
+    expect(factor.verifyUserToken).not.toHaveBeenCalled();
+  });
+});
+
+it("keeps the exact quarterly SKU through verification and resend", async () => {
+ const paidPlan={...freePlan,id:"nx261220_SOLO_quarterly",name:"SOLO",displayName:"Solo",priceInPaisa:213750,billingCycle:"quarterly"};
+ planModel.findFirst.mockResolvedValueOnce(freePlan).mockResolvedValueOnce(paidPlan);
+ const signup=await post("/signup",{...SIGNUP_BODY,selectedPlanName:paidPlan.id});
+ expect(signup.status).toBe(201);
+ expect(new URL(lastVerifyUrl!).searchParams.get("plan")).toBe(paidPlan.id);
+ planModel.findUnique.mockResolvedValueOnce(paidPlan);
+ const resend=await post("/signup",SIGNUP_BODY);
+ expect(resend.status).toBe(200);
+ expect(new URL(lastVerifyUrl!).searchParams.get("plan")).toBe(paidPlan.id);
 });

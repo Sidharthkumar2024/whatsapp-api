@@ -7,7 +7,7 @@ import { PartnerRegistrationForm } from "../../../src/components/marketing/Partn
 
 export const metadata: Metadata = {
   title: "Create a reseller account",
-  description: "Start a Nexa Flow reseller workspace with no platform fee.",
+  description: "Start a Nexadly reseller workspace with no platform fee.",
 };
 
 export default function ResellerRegistrationPage() {

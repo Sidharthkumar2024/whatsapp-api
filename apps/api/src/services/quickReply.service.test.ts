@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 
 const m = vi.hoisted(() => ({ reply: vi.fn(), convo: vi.fn(), number: vi.fn(), text: vi.fn(), interactive: vi.fn(), location: vi.fn(), used: vi.fn() }));
 vi.mock("@nexaflow/db", () => ({
@@ -9,6 +10,25 @@ vi.mock("./conversationSend.service", () => ({
 }));
 
 import { fillVars, legacyFields, parseQuickReplyCsv, sendQuickReply, stepsOf, stepsSchema, toCsv, type Step } from "./quickReply.service";
+
+describe("Nexadly own-test quick-reply drafts", () => {
+  const bundle = JSON.parse(readFileSync(new URL("../../../../outputs/nexadly-test-assets-2026-12-11/drafts.json", import.meta.url), "utf8")) as {
+    quickReplies: Array<{ shortcut: string; mode: string; wabaNumberIds: string[]; steps: unknown }>;
+  };
+  it.each(bundle.quickReplies)("keeps $shortcut editable and scoped to the saved test sender", (reply) => {
+    expect(reply.mode).toBe("EDIT");
+    expect(reply.wabaNumberIds).toEqual(["cmxhuxgko000i14pbzvyg55zt"]);
+    const messages = stepsSchema.parse(reply.steps);
+    expect(messages).toHaveLength(1);
+    const message = messages[0];
+    expect(message.type).toBe("text");
+    if (message.type !== "text") throw new Error("Expected an editable text quick reply");
+    expect(fillVars(message.text, { name: "Test Owner" })).toContain("Hi Test,");
+    expect(fillVars(message.text, {})).not.toContain("{{");
+    expect(m.text).not.toHaveBeenCalled();
+    expect(m.interactive).not.toHaveBeenCalled();
+  });
+});
 
 const steps: Step[] = [
   { type: "text", text: "Hi {{first_name}}, we're open 10–7." },

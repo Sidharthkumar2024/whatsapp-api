@@ -10,6 +10,7 @@
 // ============================================================================
 
 import express, { Router, Response, NextFunction } from "express";
+import sharp from "sharp";
 import { prisma } from "@nexaflow/db";
 import { z } from "zod";
 import {
@@ -28,6 +29,7 @@ import {
   extForContentType,
   extFromName,
   readMedia,
+  storeMedia,
 } from "../lib/mediaStorage";
 import { storeChatUpload } from "../services/chatMediaStorage.service";
 import { assertTemplateMediaUpload } from "../services/templateMedia.service";
@@ -101,6 +103,53 @@ router.get("/file/:tenantId/:fileName", async (req, res: Response) => {
 
 const parseMedia = express.raw({ type: () => true, limit: "20mb" });
 
+async function uploadPublishingImage(req: RequestWithAuth, res: Response, next: NextFunction) {
+  try {
+    const adCreative = req.path === "/ad-creative-upload";
+    const mimeType = (req.headers["content-type"] ?? "").split(";")[0].trim();
+    const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    const errors = validateMediaUpload("image", mimeType, bytes.length);
+    if (errors.length) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, errors.join(" "));
+    let buffer: Buffer;
+    try {
+      const image = sharp(bytes, { limitInputPixels: 16e6, failOn: "error" });
+      const { format } = await image.metadata();
+      if (`image/${format}` !== mimeType) throw new Error("Image format mismatch.");
+      // Instagram photo publishing requires JPEG. Normalize both upload types.
+      const edge = adCreative ? 1800 : 1440;
+      buffer = await image.rotate().resize(edge, edge, { fit: "inside", withoutEnlargement: true })
+        .flatten({ background: "#ffffff" }).jpeg({ quality: 85 }).toBuffer();
+    } catch {
+      throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose a readable JPEG or PNG image with at most 16 megapixels.");
+    }
+    const stored = !adCreative && req.query.target === "linkedin"
+      ? await storeMedia({ tenantId: req.tenantId!, ext: "jpg", buffer, privateSocial: true })
+      : await storeChatUpload({ tenantId: req.tenantId!, ext: "jpg", buffer, mimeType: "image/jpeg" });
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "CREATE", resource: adCreative ? "AdCreativeMedia" : "SocialMedia",
+      resourceId: stored.id, newValues: { sizeBytes: stored.sizeBytes }, ...extractRequestMeta(req) });
+    res.status(201).json({ success: true, data: { ...stored, mimeType: "image/jpeg", kind: "image" } });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function uploadPublishingVideo(req: RequestWithAuth, res: Response, next: NextFunction) {
+  try {
+    const mimeType = (req.headers["content-type"] ?? "").split(";")[0].trim();
+    const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    assertTemplateMediaUpload("video", mimeType, buffer);
+    if (req.query.target === "linkedin" && buffer.length < 75_000) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose a LinkedIn MP4 from 75 KB to 16 MB.");
+    const asset = { tenantId: req.tenantId!, ext: "mp4", buffer };
+    const stored = req.query.target === "youtube" ? await storeMedia({ ...asset, privateVideo: true })
+      : req.query.target === "linkedin" ? await storeMedia({ ...asset, privateSocial: true }) : await storeChatUpload({ ...asset, mimeType });
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "CREATE", resource: "SocialMedia",
+      resourceId: stored.id, newValues: { kind: "video", sizeBytes: stored.sizeBytes }, ...extractRequestMeta(req) });
+    res.status(201).json({ success: true, data: { ...stored, mimeType, kind: "video" } });
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function uploadMedia(req: RequestWithAuth, res: Response, next: NextFunction) {
   try {
     const kind = String(req.query.kind ?? "");
@@ -110,6 +159,8 @@ async function uploadMedia(req: RequestWithAuth, res: Response, next: NextFuncti
     const templateUpload = req.path === "/template-upload";
     const catalogUpload = req.path === "/catalog-upload";
     if (catalogUpload && kind !== "image") throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose a product image.");
+    const emailUpload = req.path === "/email-upload";
+    if (emailUpload && kind !== "image") throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose an email image.");
     const campaignUpload = req.path === "/campaign-upload";
     if (campaignUpload && kind !== "gif") throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose an MP4 for a campaign GIF header.");
     if (templateUpload || campaignUpload) {
@@ -123,8 +174,8 @@ async function uploadMedia(req: RequestWithAuth, res: Response, next: NextFuncti
       throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "A GIF header needs an eligible WhatsApp number connected to Meta Marketing Messages.");
     }
     const stored = await storeChatUpload({ tenantId: req.tenantId!, ext: extForContentType(mimeType, fileName), buffer, mimeType });
-    if (templateUpload || campaignUpload || req.path === "/flow-upload") {
-      const resource = templateUpload ? "TemplateMedia" : campaignUpload ? "CampaignMedia" : "FlowMedia";
+    if (templateUpload || campaignUpload || emailUpload || req.path === "/flow-upload") {
+      const resource = templateUpload ? "TemplateMedia" : campaignUpload ? "CampaignMedia" : emailUpload ? "EmailMedia" : "FlowMedia";
       const displayFileName = fileName.split(/[\\/]/).at(-1)?.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 180);
       const metadata = resource === "FlowMedia" ? { url: stored.url, fileName: displayFileName || stored.fileName, mimeType } : {};
       await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "CREATE", resource, resourceId: stored.id, newValues: { kind, sizeBytes: stored.sizeBytes, ...metadata }, ...extractRequestMeta(req) });
@@ -137,8 +188,29 @@ async function uploadMedia(req: RequestWithAuth, res: Response, next: NextFuncti
 
 router.post("/upload", requireAuth, requireTenantScope, requirePermission(Permissions.CONVERSATION_REPLY), parseMedia, uploadMedia);
 router.post("/catalog-upload", requireAuth, requireTenantScope, requirePermission(Permissions.COMMERCE_MANAGE), parseMedia, uploadMedia);
+router.post("/email-upload", requireAuth, requireTenantScope, requirePermission(Permissions.TEAM_MANAGE), parseMedia, uploadMedia);
 router.post("/flow-upload", requireAuth, requireTenantScope, requirePermission(Permissions.FLOW_PUBLISH), requireFeature("flows"), parseMedia, uploadMedia);
 router.post("/template-upload", requireAuth, requireTenantScope, requirePermission(Permissions.TEMPLATE_SUBMIT), parseMedia, uploadMedia);
 router.post("/campaign-upload", requireAuth, requireTenantScope, requirePermission(Permissions.CAMPAIGN_CREATE), parseMedia, uploadMedia);
+router.post("/social-upload", requireAuth, requireTenantScope, requirePermission(Permissions.SOCIAL_MANAGE), parseMedia, uploadPublishingImage);
+router.post("/social-video-upload", requireAuth, requireTenantScope, requirePermission(Permissions.SOCIAL_MANAGE), parseMedia, uploadPublishingVideo);
+router.get("/social-private/:tenantId/:fileName", requireAuth, requireTenantScope, requirePermission(Permissions.SOCIAL_MANAGE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      if (req.params.tenantId !== req.tenantId || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.jpg$/i.test(String(req.params.fileName))) {
+        throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Image not found.");
+      }
+      const bytes = await readMedia({ tenantId: req.tenantId!, fileName: String(req.params.fileName), privateSocial: true, maxBytes: 5 * 1024 * 1024 })
+        .catch(() => { throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Image not found."); });
+      res.set("Cache-Control", "private, no-store").set("X-Content-Type-Options", "nosniff").type("image/jpeg").send(bytes);
+    } catch (error) { next(error); }
+  });
+router.post("/ad-creative-upload", requireAuth, requireTenantScope, requireFeature("adsIntegration"), requirePermission(Permissions.META_ADS_MANAGE),
+  (req: RequestWithAuth, _res, next) => {
+    if (req.impersonating || req.actorUserId) {
+      return next(new ApiError(ErrorCodes.IMPERSONATION_BLOCKED, 403, "Use your own workspace account to edit advertising plans."));
+    }
+    next();
+  }, parseMedia, uploadPublishingImage);
 
 export default router;

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import {
   AlertTriangle,
   BadgeCheck,
@@ -12,9 +12,11 @@ import {
   Search,
   Smartphone,
 } from "lucide-react";
+import { canEditPlatformOperations, platformActorUiKey } from "../../src/lib/platformNavigation";
+import { useScopedPlatformApi } from "../../src/hooks/useScopedPlatformApi";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
-import { api, ApiClientError } from "../../src/lib/api";
+import { ApiClientError } from "../../src/lib/api";
 
 type CaseState =
   | "NOT_CONNECTED"
@@ -92,10 +94,17 @@ function StatusBadge({ state }: { state: CaseState }) {
 }
 
 export default function DisplayNameStatusPage() {
-  const { user, features, loading, signOut } = useAuth({
-    required: true,
-    roles: ["SUPER_ADMIN"],
-  });
+  const auth = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
+  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm">Loading…</p>;
+  return <DisplayNameStatusWorkspace key={platformActorUiKey(auth.user, auth.access?.permissions)} auth={auth} />;
+}
+
+function DisplayNameStatusWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
+  const { user, features, signOut } = auth;
+  const { api, isCurrent, invalidated } = useScopedPlatformApi();
+  const canManage = canEditPlatformOperations(user?.platformRole) && !invalidated;
+
+  const loadSequence = useRef(0);
   const [data, setData] = useState<DisplayNameList | null>(null);
   const [query, setQuery] = useState("");
   const [stateFilter, setStateFilter] = useState<"ALL" | CaseState>("ALL");
@@ -105,24 +114,28 @@ export default function DisplayNameStatusPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    if (!isCurrent()) return;
+    const sequence = ++loadSequence.current;
     setBusy(true);
     setError(null);
     try {
-      setData(
-        await api.get<DisplayNameList>(
+      const data = await api.get<DisplayNameList>(
           "/api/v1/admin/platform-settings/display-name-cases",
-        ),
-      );
+        );
+      if (!isCurrent() || sequence !== loadSequence.current) return;
+      setData(data);
     } catch (caught) {
+      if (!isCurrent() || sequence !== loadSequence.current) return;
       setError(
         caught instanceof ApiClientError
           ? caught.message
           : "Display-name statuses could not be loaded.",
       );
     } finally {
+      if (!isCurrent() || sequence !== loadSequence.current) return;
       setBusy(false);
     }
-  }, []);
+  }, [api, isCurrent]);
 
   useEffect(() => {
     if (user) void load();
@@ -144,6 +157,7 @@ export default function DisplayNameStatusPage() {
   }, [data?.items, query, stateFilter]);
 
   async function syncCase(item: DisplayNameCase) {
+    if (!canManage || !isCurrent()) return;
     setSyncingId(item.tenantId);
     setError(null);
     setNotice(null);
@@ -152,25 +166,27 @@ export default function DisplayNameStatusPage() {
         `/api/v1/admin/platform-settings/display-name-cases/${encodeURIComponent(item.tenantId)}/sync`,
         {},
       );
+      if (!isCurrent()) return;
       setNotice(`${item.tenantName} status synced from Meta.`);
       await load();
     } catch (caught) {
+      if (!isCurrent()) return;
       setError(
         caught instanceof ApiClientError
           ? caught.message
           : "Meta status sync failed.",
       );
     } finally {
+      if (!isCurrent()) return;
       setSyncingId(null);
     }
   }
 
-  if (loading || !user) {
-    return <div className="min-h-screen bg-slate-50" />;
-  }
+  if (invalidated || !user) return <p role="status" className="p-5 text-sm">The browser account changed. Reopen this page to continue.</p>;
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>
+      {!canManage && <p role="status" className="mb-4 text-sm text-slate-600">Read-only: your platform role can inspect this page but cannot change operational state.</p>}
       <div className="mx-auto max-w-[1500px] space-y-6">
         <header className="overflow-hidden rounded-3xl bg-slate-950 px-6 py-7 text-white shadow-xl sm:px-8">
           <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
@@ -281,7 +297,7 @@ export default function DisplayNameStatusPage() {
                       <button
                         type="button"
                         onClick={() => void syncCase(item)}
-                        disabled={!item.connected || syncingId === item.tenantId}
+                        disabled={!canManage || !item.connected || busy || syncingId === item.tenantId}
                         className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:border-emerald-300 hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <RefreshCw className={`h-3.5 w-3.5 ${syncingId === item.tenantId ? "animate-spin" : ""}`} />

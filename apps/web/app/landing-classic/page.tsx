@@ -1,3 +1,4 @@
+import { PublicAppLinks } from "../../src/components/marketing/PublicAppLinks";
 // The previous home page, kept at /landing-classic after the new landing
 // page (src/components/marketing/v3) took over "/". Not indexed.
 import Link from "next/link";
@@ -172,6 +173,7 @@ export default function LandingClassicPage() {
                 <a href={ANDROID_PREVIEW_APK_URL} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#bdcead] bg-white px-3 font-semibold text-[#34571b] hover:bg-[#eaf2e3] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]">
                   <Smartphone aria-hidden="true" className="size-4" /> Download Android APK
                 </a>
+              <PublicAppLinks />
               </div>
             </div>
             <HeroProductMockup />
@@ -342,6 +344,7 @@ export default function LandingClassicPage() {
               <a href={ANDROID_PREVIEW_APK_URL} className="inline-flex min-h-11 items-center rounded-xl bg-[#34571b] px-4 text-sm font-semibold text-white hover:bg-[#274313] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#34571b]">
                 Download Android preview
               </a>
+              <PublicAppLinks />
               <Link href="/mobile" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-[#34571b] hover:underline">Mobile setup <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link>
             </div>
           </div>

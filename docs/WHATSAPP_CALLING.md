@@ -15,7 +15,7 @@ Implementation date: 20 November 2026. This is an isolated, default-off browser/
 | Hang up | Stops local media immediately, requests Meta termination and shows pending/unconfirmed end truthfully when the provider has not confirmed. |
 | Open chat | Opens the linked, existing chat in another tab, retaining the audio call in its original tab. |
 | Call timer | Uses the confirmed connection timestamp. |
-| Recent calls | Latest 50 calls plus up to 10 currently owned ongoing calls, with number and status filters. There is no date-range pagination/export yet. |
+| Recent calls | Latest 50 calls plus up to 10 currently owned ongoing calls, with number and status filters. The original panel remains bounded; the 15 December follow-up below adds a separate paginated history page. Export remains outside this slice. |
 | Number calling status | Business Admin can explicitly check the current Meta status. No number is enabled automatically. The existing number-setting request uses uppercase `ENABLED` / `DISABLED`. |
 | Multi-agent race | Database compare-and-set; claimant user and per-tab token are both required for signalling/heartbeat/end. A timeout during provider acceptance never makes the call answerable again. |
 | Missed/declined/failed | Unaccepted calls become `MISSED`, explicit declines remain `REJECTED`, and failed/unconfirmed states remain distinct across duplicate/out-of-order events. |
@@ -119,6 +119,20 @@ Additional API endpoints (same feature gate/fresh authority/no-store policy):
 - Business Admin `POST /numbers/:id/policy/recheck` with an explicit retry boolean.
 - Own-member `POST /numbers/:id/ring-preference` and `POST /panel-presence`; no other member ID is accepted.
 
-Focused local verification now includes 84 API tests (33 on the guarded isolated Postgres database, including 16 policy tests) and 13 browser tests (10 core audio/lifecycle and 3 settings/ringtone/mobile tests). The latter use synthetic users and simulated Meta responses. The new generated policy migration was applied only to the isolated test database. Final release integration, real Meta configuration/audio acceptance, native foreground/background physical-device acceptance and full calling-report pagination/date filtering remain separate gates.
+Focused local verification now includes 84 API tests (33 on the guarded isolated Postgres database, including 16 policy tests) and 13 browser tests (10 core audio/lifecycle and 3 settings/ringtone/mobile tests). The latter use synthetic users and simulated Meta responses. The new generated policy migration was applied only to the isolated test database. Final release integration, real Meta configuration/audio acceptance, native foreground/background physical-device acceptance remain separate gates. The 15 December follow-up below implements read-only calling-history pagination and date filtering.
 
 Native foreground clients use the same scoped `POST /panel-presence` contract: a random per-session `panelId`, `ready: true` while foreground and call-capable, heartbeat at most every 15 seconds, and `ready: false` on background/sign-out/disable. A heartbeat does not grant permission. Incoming prompts must respect server `answerAvailable` and `ringForMe` flags; a disabled audible preference must not falsely mark a foreground member offline. Old-backend 404 compatibility does not imply background or OS calling readiness.
+
+
+## 15 December 2026: scoped call history
+
+This follow-up adds read-only history to the existing incoming human WhatsApp Calling implementation. It does not activate the rollout flag, change a number at Meta, request permissions, create a call or verify live audio. The original dated validation counts above describe their respective slices.
+
+- `GET /api/v1/whatsapp-calls/history` requires the same current calling, conversation-read and conversation-reply authorization as the existing panel. It rereads the active actor and applies current tenant, visible-number and assigned-conversation access before filtering or pagination. Support/impersonated sessions remain excluded.
+- Optional scalar filters are `numberId`, `status` (`ANSWERED`, `MISSED`, `DECLINED`, `FAILED`), `from` and `to`. Timestamps require an offset; `from` is inclusive and `to` is exclusive. `page` defaults to 1 and `pageSize` to 25 (maximum 100). Unknown query fields, inaccessible numbers and invalid ranges fail rather than broadening access.
+- The response contains the safe call summary, permitted number labels/phones, tenant-owned agent name, linked conversation ID, totals and pagination. SDP, claim tokens, stored credentials and routing policies are never selected. Phone masking follows the current member's custom-role settings.
+- Web `/whatsapp-calls` checks discovery before requesting records. It displays number/status/date filters, server pagination, time, contact, agent, number, outcome and duration. Dates include the selected local end day, including daylight-saving changes. The existing call panel links to history. Open chat uses another tab so browser audio stays in its original tab. `/calling` remains the separate Twilio/AI product.
+- Android WhatsApp Calling links to a matching foreground history screen with filters, pagination and the authorized linked chat. Reading history never opens microphone/audio or starts signalling. It does not add background, locked-device or killed-app ringing.
+- Answered history requires a confirmed connection on a connected/ended call. A failed hangup with `termination_unconfirmed` still reads **End unconfirmed**. Outgoing WhatsApp calls, AI voice, recording and transfer remain outside this follow-up.
+
+The Meta enable control remains **WhatsApp numbers → selected number → Calling → Check calling status → Enable calling**. It uses the existing `GET/PUT /api/v1/whatsapp/numbers/:id/calling` route, current number/actor checks, configuration permission and audited explicit update. Saving hours/routing/call-button policy does not enable calling. No provider setting or feature flag was changed while implementing history.

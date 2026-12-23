@@ -82,6 +82,7 @@ function bindContext(
     sendList: (args) => adapter.sendList(args, ctx),
     sendCtaUrl: (args) => adapter.sendCtaUrl(args, ctx),
     sendCatalog: (args) => adapter.sendCatalog(args, ctx),
+    ...(adapter.sendProduct ? { sendProduct: (args: import("./types").SendProductArgs) => adapter.sendProduct!(args, ctx) } : {}),
     sendMpm: (args) => adapter.sendMpm(args, ctx),
     sendOrderDetails: (args) => adapter.sendOrderDetails(args, ctx),
     sendFlow: (args) => adapter.sendFlow(args, ctx),
@@ -427,6 +428,8 @@ function assertExtraComponentsSupported(providerKey: string, parts: Array<Record
 export async function sendWhatsAppTemplate(
   args: Omit<SendTemplateArgs, "bizOpaqueCallbackData"> & ProviderSelector & {
     deliveryFee?: { templateId: string; source: TemplateDeliveryFeeSource };
+    /** Internal conditional-send guard after route/fee preparation, before I/O. */
+    beforeProviderSend?: () => Promise<void>;
   },
 ): Promise<string> {
   await assertChannelAvailable("WHATSAPP", args.tenantId);
@@ -452,8 +455,9 @@ export async function sendWhatsAppTemplate(
     accessToken: args.accessToken,
     metaBillingDirect,
     kind: WhatsAppSendKind.TEMPLATE,
-    send: (provider) =>
-      provider.sendTemplate({
+    send: async (provider) => {
+      await args.beforeProviderSend?.();
+      return provider.sendTemplate({
         phoneNumberId: args.phoneNumberId,
         accessToken: args.accessToken,
         to: args.to,
@@ -463,7 +467,8 @@ export async function sendWhatsAppTemplate(
         ...(args.extraComponents?.length ? { extraComponents: assertExtraComponentsSupported(provider.key, args.extraComponents) } : {}),
         ...(nativeGif ? { marketingMessages: args.marketingMessages } : {}),
         ...(provider.key === "meta" && bizOpaqueCallbackData ? { bizOpaqueCallbackData } : {}),
-      }),
+      });
+    },
   });
   return result.providerMessageId;
 }

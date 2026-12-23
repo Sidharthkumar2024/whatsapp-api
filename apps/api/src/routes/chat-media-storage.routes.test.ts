@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Server } from "node:http";
 import express, { type NextFunction, type Response } from "express";
+import sharp from "sharp";
 import { ApiError, UserRole } from "@nexaflow/shared";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
@@ -9,10 +10,10 @@ import { decryptToken, encryptToken } from "../lib/tokenCrypto";
 import adminRouter from "./admin-storage-config.routes";
 import mediaRouter from "./media.routes";
 
-const mocks = vi.hoisted(() => ({ findUnique: vi.fn(), upsert: vi.fn(), putObject: vi.fn(), storeMedia: vi.fn(), audit: vi.fn(), findAudit: vi.fn(), gifReady: vi.fn() }));
+const mocks = vi.hoisted(() => ({ findUnique: vi.fn(), upsert: vi.fn(), putObject: vi.fn(), storeMedia: vi.fn(), readMedia: vi.fn(), audit: vi.fn(), findAudit: vi.fn(), gifReady: vi.fn() }));
 vi.mock("@nexaflow/db", () => ({ prisma: { objectStorageConfig: { findUnique: mocks.findUnique, upsert: mocks.upsert }, auditLog: { findMany: mocks.findAudit } } }));
 vi.mock("../lib/publicObjectStorage", () => ({ putPublicObject: mocks.putObject }));
-vi.mock("../lib/mediaStorage", async (original) => ({ ...await original<typeof import("../lib/mediaStorage")>(), storeMedia: mocks.storeMedia }));
+vi.mock("../lib/mediaStorage", async (original) => ({ ...await original<typeof import("../lib/mediaStorage")>(), storeMedia: mocks.storeMedia, readMedia: mocks.readMedia }));
 vi.mock("../middleware/auth", () => ({
   requireAuth: (req: RequestWithAuth, _res: Response, next: NextFunction) => {
     const role = req.get("x-test-role");
@@ -116,13 +117,49 @@ function library(kind: string | null, role: UserRole | null = UserRole.BUSINESS_
 }
 
 describe("WhatsApp upload provider API", () => {
+  it("keeps LinkedIn photo/video uploads private and previews only the same tenant with Social permission", async () => {
+    const fileName = "21fa5123-abcd-4123-abcd-123456789012.jpg";
+    const png = await sharp({ create: { width: 2, height: 2, channels: 3, background: "green" } }).png().toBuffer();
+    mocks.storeMedia.mockResolvedValue({ id: "private", fileName, url: `nexaflow-social://tenant-a/${fileName}`, sizeBytes: 200 });
+    const photo = await localFetch(`${base}/media/social-upload?target=linkedin`, { method: "POST", headers: { "content-type": "image/png", "x-test-role": UserRole.BUSINESS_ADMIN }, body: png });
+    expect(photo.status).toBe(201);
+    expect(mocks.storeMedia).toHaveBeenLastCalledWith(expect.objectContaining({ tenantId: "tenant-a", privateSocial: true, ext: "jpg" }));
+    const video = Buffer.alloc(80_000); video.write("ftyp", 4);
+    const uploaded = await localFetch(`${base}/media/social-video-upload?target=linkedin`, { method: "POST", headers: { "content-type": "video/mp4", "x-test-role": UserRole.BUSINESS_ADMIN }, body: video });
+    expect(uploaded.status).toBe(201);
+    expect(mocks.storeMedia).toHaveBeenLastCalledWith(expect.objectContaining({ tenantId: "tenant-a", privateSocial: true, ext: "mp4" }));
+    mocks.readMedia.mockResolvedValue(Buffer.from([255, 216, 255, 1]));
+    const path = `${base}/media/social-private/tenant-a/${fileName}`;
+    expect((await localFetch(path)).status).toBe(401);
+    expect((await localFetch(path, { headers: { "x-test-role": UserRole.AGENT } })).status).toBe(403);
+    expect((await localFetch(path, { headers: { "x-test-role": UserRole.BUSINESS_ADMIN, "x-test-tenant": "tenant-b" } })).status).toBe(404);
+    expect(mocks.readMedia).not.toHaveBeenCalled();
+    const preview = await localFetch(path, { headers: { "x-test-role": UserRole.BUSINESS_ADMIN } });
+    expect(preview.status).toBe(200); expect(preview.headers.get("cache-control")).toBe("private, no-store");
+    expect(mocks.readMedia).toHaveBeenCalledWith({ tenantId: "tenant-a", fileName, privateSocial: true, maxBytes: 5 * 1024 * 1024 });
+  });
+  it("requires Social Publishing permission and a valid MP4 for video uploads", async () => {
+    const video = Buffer.alloc(32);
+    video.write("ftyp", 4);
+    mocks.storeMedia.mockResolvedValue({ id: "social-id", fileName: "social-id.mp4", url: "/api/v1/media/file/tenant-a/social-id.mp4", sizeBytes: video.length });
+    expect((await upload("video", "video/mp4", "mp4", UserRole.AGENT, "social-video-upload", video)).status).toBe(403);
+    expect((await upload("video", "video/mp4", "mp4", UserRole.BUSINESS_ADMIN, "social-video-upload", Buffer.from("not an MP4"))).status).toBe(400);
+    const response = await upload("video", "video/mp4", "mp4", UserRole.BUSINESS_ADMIN, "social-video-upload", video);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ data: { kind: "video", mimeType: "video/mp4", sizeBytes: video.length } });
+    expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "tenant-a", resource: "SocialMedia", resourceId: "social-id" }));
+  });
+
   it("limits campaign GIF uploads to authorized senders and MP4 files of 3.5 MB", async () => {
     const mp4 = Buffer.alloc(3_500_000);
     mp4.write("ftyp", 4);
     const oversized = Buffer.concat([mp4, Buffer.from([0])]);
     const role = UserRole.BUSINESS_ADMIN;
     const path = "campaign-upload";
-    expect((await upload("gif", "video/mp4", "mp4", UserRole.AGENT, path, mp4)).status).toBe(403);
+    // Exercise permission with a valid MP4 signature without a large body
+    // still streaming after the intentional pre-parser denial. The authorized
+    // requests below retain the exact 3.5 MB and over-limit boundary checks.
+    expect((await upload("gif", "video/mp4", "mp4", UserRole.AGENT, path, mp4.subarray(0, 32))).status).toBe(403);
     expect((await upload("gif", "video/mp4", "mp4", role, path, oversized)).status).toBe(400);
     expect((await upload("gif", "image/gif", "gif", role, path, Buffer.from("GIF89a"))).status).toBe(400);
     expect(mocks.gifReady).not.toHaveBeenCalled();
@@ -295,5 +332,23 @@ describe("WhatsApp upload provider API", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ secure_url: "https://untrusted.example.test/image.png" })));
     expect((await upload("image", "image/png", "png")).status).toBe(502);
     expect(mocks.storeMedia).not.toHaveBeenCalled();
+  });
+
+  it("stores social uploads for the authorized tenant and normalizes PNG to a JPEG", async () => {
+    const png = await sharp({ create: { width: 16, height: 16, channels: 4, background: "#00ff007f" } }).png().toBuffer();
+    mocks.storeMedia.mockResolvedValue({ id: "post-image", fileName: "post-image.jpg",
+      url: "/api/v1/media/file/tenant-a/post-image.jpg", sizeBytes: 269 });
+    const path = "social-upload";
+    expect((await upload("image", "image/png", "png", UserRole.AGENT, path, png)).status).toBe(403);
+    expect((await upload("image", "image/png", "png", UserRole.BUSINESS_ADMIN, path)).status).toBe(400);
+    expect((await upload("image", "image/jpeg", "jpg", UserRole.BUSINESS_ADMIN, path, png)).status).toBe(400);
+    expect(mocks.storeMedia).not.toHaveBeenCalled();
+    const response = await upload("image", "image/png", "png", UserRole.BUSINESS_ADMIN, path, png);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ data: { url: "/api/v1/media/file/tenant-a/post-image.jpg", mimeType: "image/jpeg" } });
+    const [{ buffer, ...storage }] = mocks.storeMedia.mock.calls[0];
+    expect(storage).toMatchObject({ tenantId: "tenant-a", ext: "jpg", mimeType: "image/jpeg" });
+    expect(await sharp(buffer).metadata()).toMatchObject({ format: "jpeg", width: 16, height: 16, hasAlpha: false });
+    expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "tenant-a", resource: "SocialMedia", resourceId: "post-image" }));
   });
 });

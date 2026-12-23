@@ -35,6 +35,9 @@ const REFERENCE_RESOURCES = [
   { href: "/developer", label: "Manage API keys and download OpenAPI", icon: KeyRound, ownerOnly: true },
   { href: "/docs#api", label: "Integration quickstart", icon: BookOpen },
   { href: "/docs#incoming-webhook", label: "Incoming webhook guide", icon: Webhook },
+  { href: "/docs#channel-workflows", label: "Channel workflow guides", icon: BookOpen },
+  { href: "/docs#meta-connections", label: "Meta connection setup", icon: BookOpen },
+  { href: "/docs#youtube-authorization", label: "YouTube authorization", icon: BookOpen },
 ];
 const SECTION_LINK = "nx-workspace-button min-h-11 min-w-0 px-3 py-2 text-center";
 
@@ -403,6 +406,8 @@ export default function ApiDocsPage() {
           Programmatic access to contacts, leads, conversations, template
           messaging and chatbot flows. Try the read-only API key check before sending a message.
         </p>
+        <p className="mt-3 max-w-3xl text-sm leading-6 text-[var(--nx-muted)]">This reference covers workspace-key endpoints under <code>/api/public/v1</code>. SMS and email campaigns, Instagram reply bindings and YouTube publishing or bots use signed-in dashboard workflows. Internal <code>/api/v1</code> routes are not public API-key operations; follow Channel workflow guides for setup.</p>
+        <p className="mt-3 max-w-3xl text-sm leading-6 text-[var(--nx-muted)]">Home → Connect now starts customer Meta authorization; a workspace key cannot replace it. Phone registration and the customer&apos;s own Meta payment method remain separate checks. Facebook/Instagram publishing does not connect DM/Messenger bots. YouTube publishing, comments and live chat each require their documented channel consent; External Testing access is not provider verification.</p>
         <nav aria-label="API reference resources" className="mt-4 grid gap-2 md:grid-cols-2 xl:grid-cols-3">
           {REFERENCE_RESOURCES.filter((resource) => !resource.ownerOnly || user.role === "BUSINESS_ADMIN").map(({ href, label, icon: Icon }) => (
             <Link key={href} href={href} className="flex min-h-12 min-w-0 items-center gap-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-sm font-semibold text-[var(--nx-text)] transition-colors hover:border-[var(--nx-border-strong)] hover:bg-[var(--nx-surface-raised)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)]">

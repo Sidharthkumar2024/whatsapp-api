@@ -18,11 +18,12 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { api, browserSessionIsCurrent, captureBrowserSession } from "../lib/api";
-import { COMPANY_BRAND, PRODUCT_NAME } from "../lib/brand";
+import { PRODUCT_NAME } from "../lib/brand";
 import { platformAppHref } from "../lib/platformOrigins";
 import { SignInNotice } from "./SignInNotice";
 import { HeaderNotifications, UserMenu } from "./HeaderAccountActions";
 import { PortalAppearance, usePortalAppearance } from "./PortalAppearance";
+import "../styles/console.css";
 import { safeHttpUrl, usePartnerPortal, type PartnerPortalBrand } from "../hooks/usePartnerPortal";
 
 const NAV: Array<{ href: string; label: string; icon: LucideIcon }> = [
@@ -51,7 +52,7 @@ function AgentBrand({ brand }: { brand: PartnerPortalBrand | null }) {
       ) : <Image src="/brand/nexadly-mark.png" alt="" width={36} height={36} className="flex-none" />}
       <span className="flex min-w-0 flex-col leading-tight">
         <span className="truncate text-[15px] font-extrabold tracking-[-0.03em] text-[var(--nx-text)]">{brand?.name ?? PRODUCT_NAME}</span>
-        <span className="nx-mono truncate text-[8px] font-semibold text-[var(--nx-muted)]">{brand ? "Agent portal" : `by ${COMPANY_BRAND}`}</span>
+        <span className="nx-mono truncate text-[8px] font-semibold text-[var(--nx-muted)]">Agent portal</span>
       </span>
     </div>
   );
@@ -118,9 +119,10 @@ export function AgentShell({
   }, [identity, retryPresence]);
 
   return (
-    <div className={`flex bg-[var(--nx-canvas)] ${inboxLayout ? "h-dvh overflow-hidden" : "min-h-full"}${appearance.dark ? " dark" : ""}`} data-portal-appearance={appearance.dark ? "dark" : "light"}>
+    <div className={`nx-console nx-agent-shell flex bg-[var(--nx-canvas)] ${inboxLayout ? "h-dvh overflow-hidden" : "min-h-full"}${appearance.dark ? " dark" : ""}`} data-portal-appearance={appearance.dark ? "dark" : "light"} data-portal-role={user.role}>
+      <a className="nx-portal-skip-link" href="#portal-main">Skip to content</a>
       <SignInNotice />
-      <aside className="hidden w-64 shrink-0 border-r border-[var(--nx-border)] bg-[var(--nx-surface)] md:flex md:flex-col">
+      <aside data-portal-sidebar className="hidden w-64 shrink-0 border-r border-[var(--nx-border)] bg-[var(--nx-surface)] md:flex md:flex-col">
         <div className="flex h-16 items-center border-b border-[var(--nx-border)] px-4">
           <AgentBrand brand={brand} />
         </div>
@@ -177,13 +179,13 @@ export function AgentShell({
         </div>
       </aside>
       <div className={`min-w-0 flex-1${inboxLayout ? " flex min-h-0 flex-col" : ""}`}>
-        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] px-4 backdrop-blur md:h-16 md:px-6">
+        <header data-portal-header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] px-4 backdrop-blur md:h-16 md:px-6">
           <div className="min-w-0 md:hidden"><AgentBrand brand={brand} /></div>
           <div className="hidden md:block">
             <p className="nx-mono text-[8.5px] font-semibold text-[var(--nx-muted)]">
               Agent portal
             </p>
-            <p className="mt-0.5 text-sm font-bold text-[var(--nx-text)]">Your live work queue</p>
+            <p className="nx-portal-page-title mt-0.5 text-sm font-bold text-[var(--nx-text)]">Your live work queue</p>
           </div>
           <div className="flex shrink-0 items-center gap-2 md:gap-3">
             <span className="hidden items-center gap-2 rounded-full border border-[var(--nx-control-selected-border)] bg-[var(--nx-live-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--ag-green-strong)] md:inline-flex">
@@ -196,7 +198,7 @@ export function AgentShell({
             <UserMenu user={user} signOut={signOut} workspace />
           </div>
         </header>
-        <main className={inboxLayout ? "flex min-h-0 flex-1 flex-col" : "overflow-auto bg-[var(--nx-canvas)] p-4 pb-24 md:p-6 md:pb-6"}>
+        <main id="portal-main" tabIndex={-1} className={`nx-portal-content ${inboxLayout ? "flex min-h-0 flex-1 flex-col" : "overflow-auto bg-[var(--nx-canvas)] p-4 pb-24 md:p-6 md:pb-6"}`}>
           {children}
         </main>
         <nav

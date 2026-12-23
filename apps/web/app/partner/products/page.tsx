@@ -199,7 +199,7 @@ export default function PartnerProductsPage() {
               Product access
             </h1>
             <p className="mt-1 max-w-3xl text-sm text-[var(--nx-muted)]">
-              Control which NexaFlow modules each customer can use. SuperAdmin
+              Control which Nexadly modules each customer can use. SuperAdmin
               controls the master catalog; partners can only grant products
               enabled for their partner account.
             </p>

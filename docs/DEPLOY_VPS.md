@@ -2,6 +2,16 @@
 
 Docker Compose runs the web app, API, worker, PostgreSQL, Redis and Caddy on one host. Caddy publishes ports 80 and 443. The API, database and Redis stay on the Docker network. The web image is built with the deployment's API URL so the browser reaches the correct host.
 
+The 5 December preparation checks are complete for the recorded local scope.
+The user subsequently authorized deployment and corporate website migration to
+the new VPS. Follow [the migration record](VPS_MIGRATION_2026-12-05.md) for the
+confirmed source/destination and data/cutover gates. Old root
+`DEPLOYMENT_READINESS_FINAL.md` is a historical June record, not permission to
+bootstrap its host/branch. Legacy PM2 deploy/redeploy commands are retired and
+stop before any remote action. Diagnostic `scripts/vps-*` commands require an
+explicit target/base URL; the Compose release
+procedure below is the supported path. Preparation does not enable providers.
+
 ## Prepare the host and release
 
 Use a supported Ubuntu or Debian systemd VPS with SSH access and a reviewed Git commit. Confirm the host fingerprint before the first connection. Allow the configured SSH port and inbound TCP 80 and 443 in the provider firewall. UDP 443 is optional for HTTP/3. The host installer uses Docker's signed apt repository. [Ubuntu installation](https://docs.docker.com/engine/install/ubuntu/) · [Debian installation](https://docs.docker.com/engine/install/debian/)
@@ -19,9 +29,14 @@ For a checkout already on the server, pass `--checkout /path/to/clean-checkout` 
 
 ## Automatic GitHub deployments
 
-The `Deploy Nexa Flow to VPS` workflow verifies pushes to `main` and deploys the exact commit to `129.121.171.118`. It also supports a manual run from Actions; only `main` can deploy. Verification includes the API tests, fresh production migrations, schema drift, API types and the production Web build. A shared concurrency group lets an active deployment finish before the next one starts. The legacy `Deploy to Vercel and Docker` workflow keeps Vercel deployment manual, so a push cannot invoke that Vercel job.
+The `Deploy Nexa Flow to VPS` workflow verifies pushes to `main` and deploys the exact commit to the explicitly configured production `VPS_HOST`.
+A missing target fails before deployment credentials or SSH are used. It also supports a manual run from Actions; only `main` can deploy. Verification includes the API tests, fresh production migrations, schema drift, API types and the production Web build. A shared concurrency group lets an active deployment finish before the next one starts. The legacy `Deploy to Vercel and Docker` workflow keeps Vercel deployment manual, so a push cannot invoke that Vercel job.
 
-Configure these secrets in the repository's `production` environment. `VPS_SSH_PRIVATE_KEY` holds the dedicated deployment private key whose public key is authorized for root on the VPS. `VPS_SSH_KNOWN_HOSTS` holds the trusted complete SSH host-key entry, verified through the hosting console. For a custom SSH port, the entry uses `[129.121.171.118]:PORT`. The optional environment variables `VPS_HOST` and `VPS_SSH_PORT` override the default host and port 22.
+Configure these secrets in the repository's `production` environment. `VPS_SSH_PRIVATE_KEY` holds the dedicated deployment private key whose public key is authorized for root on the VPS. `VPS_SSH_KNOWN_HOSTS` holds the trusted complete SSH host-key entry, verified through the hosting console. For a custom SSH port, the entry uses `[129.121.171.118]:PORT`. The environment variable `VPS_HOST` is required; `VPS_SSH_PORT` defaults to 22.
+After the migration, configure the confirmed new target `129.121.186.160` and
+its independently verified host pin. The checked-in pin for the old server is
+used only when the operator explicitly selects that old host and port 22; it
+is not trust evidence for the new VPS.
 
 The SSH runner uploads a Git archive and verifies its commit and checksum with `prepare-host.sh`, then calls the existing release runner. The VPS must already have `/etc/nexaflow/production.env` and its existing database, media and queue state. Deployment uses that private configuration. Keep the encryption key with the database when moving hosts.
 
@@ -37,6 +52,7 @@ Use `no-www` for a generic web/API pair. `legacy-www` also needs the `www` alias
 | `login` | Sign-in and password reset |
 | `signup` | Signup and email verification |
 | `inbox` | WhatsApp Inbox, including the Agent variant |
+| `partner` | Partner workspace entry point |
 | `api` | Express, realtime, provider callbacks and the browser session |
 | `@` | Nexadly corporate static website |
 | `www` | Redirect to the Nexadly corporate website |
@@ -66,6 +82,63 @@ sudo bash deploy/vps/deploy-release.sh verify /etc/nexaflow/production.env
 ```
 
 Sign in as the new owner. Configure SMTP under Super Admin and verify signup and password recovery with a test mailbox. Confirm the worker consumes a harmless test job. When Google login is enabled, register `https://<api-host>/api/v1/auth/google/callback` in Google Cloud and use the configured login origin. Verify signed Meta webhook delivery with a test number when Meta setup resumes.
+
+### Configure Meta Tech Provider onboarding
+
+Follow [Tech Provider readiness](TECH_PROVIDER_READINESS.md) for the exact
+Embedded Signup launch URL, signed callback, v4 configuration and webhook
+subscriptions. The customer pays Meta directly for the verified primary
+number. Apply the additive account-event migration before enabling the new
+webhook handler; lifecycle warnings retain credentials and billing ownership.
+Local configuration readiness is separate from Meta approval and live delivery.
+
+### Optional YouTube replies and Telegram
+
+Apply the reviewed production migrations listed in [Migrations](../MIGRATIONS.md)
+before serving the new channel routes or workers. YouTube public replies remain
+off unless `YOUTUBE_COMMENT_REPLIES_ENABLED=true`, the existing Social Scheduling
+product is available to that workspace, the exact channel grants comment access
+through OAuth, and an operator separately consents and enables saved rules.
+Upload scheduling does not grant or enable comment replies. The local preview
+currently lacks that product catalog entry and correctly refuses access; the
+verification work did not seed a grant to bypass the product policy.
+
+Live-stream chat replies are a separate opt-in:
+`YOUTUBE_LIVE_CHAT_ENABLED=true`. Apply `20261205010000_youtube_live_chat`
+before serving that worker. Both YouTube clients use
+`YOUTUBE_OAUTH_CLIENT_ID`/`YOUTUBE_OAUTH_CLIENT_SECRET` and the callback
+`https://<api-host>/api/v1/social/youtube/oauth/callback`; save this exact callback
+in the provider console. Each owned channel needs the corresponding explicit
+comment or live-chat consent; reconnecting does not enable rules. Approved
+keyword replies require an owned active live room. They do not start streams.
+
+Compose forwards these policy switches, the YouTube/LinkedIn OAuth clients,
+`CAMPAIGN_RECURRENCE_ENABLED` and `META_NATIVE_GIF_ENABLED` to API and worker
+together. Optional effect switches default false. Forwarding settings is not
+proof of a grant or delivery. Validate configuration without starting services:
+`node --test scripts/tests/deployment-config.test.mjs` uses synthetic values
+and an explicit empty env file, renders Compose configuration only, and never
+contacts a host/provider. Never paste `docker compose config` output containing
+real production secrets into tickets or logs.
+
+API and worker mount the same `media_data` volume at `/tmp/nexaflow-media`.
+Scheduled YouTube/LinkedIn posts must read the private media the API accepted;
+flow workers can also persist generated media. Separate empty container-local
+directories cannot serve that workflow. Preserve this named volume across
+releases and rollbacks; an HTTP API readiness response alone does not prove
+that the worker can access uploaded files or consume jobs.
+
+Telegram has no implicit legacy enablement. Its platform channel switch and
+workspace plan/channel entitlement must both be explicitly enabled. Configure a
+public HTTPS `API_URL` before installing a verified bot's webhook. Setup, an
+observed private-chat destination and a saved AI/flow binding are separate
+actions. Initial transport supports private plain text and application-managed
+scheduling; groups, media and delivery/read receipts are not advertised. Review
+[backend acceptance](TELEGRAM_ACCEPTANCE_2026-12-04.md) and
+[UI acceptance](TELEGRAM_UI_ACCEPTANCE_2026-12-04.md). Local fixtures and migration
+rehearsals do not verify a real bot, webhook or provider send. Disabling a
+channel leaves authorized local cancellation/disconnection available without
+pretending remote webhook cleanup was confirmed.
 
 ### Enable Google signup
 
@@ -113,7 +186,7 @@ Keep `PARTNER_ANDROID_BUILD_ENABLED=false` until the private runner readiness ch
 
 ### Publish the customer plans
 
-After deploying the reviewed API and web release, publish the launch catalog on the VPS during a maintenance window with signup and plan assignments paused. The operation creates missing Solo, Growth and Pro plans and audits changes. It can apply the new terms to recognized prior launch plans only when they have no linked subscriptions. Exact launch terms are safe to rerun. Customized, ambiguous, or subscribed rows that would need a change require review of their existing terms before publishing.
+Fresh installations can publish missing Free, Solo, Growth and Pro rows through the guarded launch publisher below. It only changes recognized, unreferenced launch rows. Existing subscriptions, customer checkouts and partner retail references prevent in-place term changes; do not remove those guards.
 
 ```bash
 sudo docker compose --project-name nexaflow --env-file /etc/nexaflow/production.env \
@@ -121,11 +194,32 @@ sudo docker compose --project-name nexaflow --env-file /etc/nexaflow/production.
   node --import tsx apps/api/src/scripts/initialize-production.ts --publish-customer-plans
 ```
 
-Confirm the public pricing API and pricing page show Free Forever with one connected WhatsApp number, Solo at ₹3,999 per year with one, Growth at ₹5,999 per year with five, and Pro at ₹7,499 per year with ten. Signup creates a Free workspace and can carry the paid selection through email verification. Eligible WhatsApp messaging charges go directly to Meta.
+For an existing annual catalog, use the separate versioned publisher. It retains the original plan IDs, paid subscriptions, invoices, pending payment links and partner retail prices. It creates three new plan revisions with the same limits and entitlements and new annual amounts: Solo ₹4,999 with one connected number, Growth ₹6,999 with five, and Pro ₹8,499 with ten. Free remains unchanged. The configured checkout tax rate and Meta/provider billing rules are unchanged.
 
-Hosted plan checkout opens for eligible direct workspaces when production Razorpay credentials, the signed `payment_link.paid` webhook, and the approved `CUSTOMER_PLAN_CHECKOUT_TAX_BPS` rate are configured. Verified purchases and same-plan renewals activate the plan and issue an invoice. Customers can request help from Support when checkout is unavailable or an active paid plan needs to change.
+First deploy and verify the **selector-capable API**. `GET /api/v1/pricing/plans` must return `X-NexaFlow-Catalog-Selector: customer-annual-2026-12-13`. Keep that tested API image as the financial-safe rollback target. Once revised rows exist, a pre-selector API image would expose old and new offers together and must not be restored. Later application rollbacks must retain selector support and the saved revisions.
 
-The annual launch prices follow MeAPI’s published standard prices for one, five, and ten numbers before GST, checked November 15, 2026. MeAPI published a time-limited Diwali coupon separately. Nexa Flow’s Monthly view shows plans that have a configured monthly catalog price. MeAPI’s published retail pricing only lists annual rates for these three tiers. [MeAPI pricing](https://meapi.in/#pricing) · [MeAPI subscription and Meta billing](https://meapi.in/learn/account/subscription/)
+Run the read-only proposal in the deployed API container:
+
+```bash
+sudo docker compose --project-name nexaflow --env-file /etc/nexaflow/production.env \
+  -f deploy/vps/docker-compose.prod.yml exec -T api \
+  node --import tsx apps/api/src/scripts/reprice-customer-plans.ts --dry-run
+```
+
+Review every source plan and proposed clone, including the previous prices, IDs, connected-number limits, features and references. The proposal refuses ambiguous, customized, partial or conflicting catalogs. Its SHA-256 binds the exact commercial terms and update timestamps; reference counts are read-only observations. Apply only that reviewed proposal hash:
+
+```bash
+sudo docker compose --project-name nexaflow --env-file /etc/nexaflow/production.env \
+  -f deploy/vps/docker-compose.prod.yml exec -T api \
+  node --import tsx apps/api/src/scripts/reprice-customer-plans.ts \
+  --apply --expected-proposal-sha256 <reviewed-64-character-hash>
+```
+
+Apply requires the production/external-schema environment and a verified active platform owner for its audit. It rechecks the live API capability, locks the catalog and validates the proposal in a serializable transaction. A changed proposal stops publication. All three revisions and their audit entries commit together; an exact rerun is a no-op. No schema migration is involved in repricing.
+
+After publication, compare Public Pricing, Business Billing and a new direct checkout: they must select only the revised annual offers. A retired plan ID must be rejected for a new purchase. An existing paid subscription must still display its saved original amount, and an already-created pending checkout must retain its original payment snapshot. An active historical Plan ID cannot self-serve an early same-tier renewal onto the revised ID; use Support until the paid period expires. This release does not widen renewal settlement rules. Partner-owned custom retail catalogs stay separate. Do not cancel those pending checkouts or delete referenced historical plans to change the advertised price.
+
+Hosted checkout remains subject to configured production Razorpay credentials, a verified signed `payment_link.paid` webhook and the approved `CUSTOMER_PLAN_CHECKOUT_TAX_BPS` rate. A fresh public signup creates a Free workspace; a paid Pricing selection remains upgrade intent until the authorized Billing flow activates it. The Monthly view only shows configured monthly offers. Eligible WhatsApp usage is billed separately by Meta.
 
 Keep `WHATSAPP_TEMPLATE_PLATFORM_FEE_ENABLED=false` on the VPS until the Meta callback and INR settlement are accepted. The option records an 8-paise platform fee assessment once per eligible delivered template on a verified primary number. Billing displays assessed and settled totals separately. Recording a delivery does not debit the wallet. Leave the same setting on both the API and worker so campaign sends and webhook processing agree.
 

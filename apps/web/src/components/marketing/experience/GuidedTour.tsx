@@ -1,0 +1,15 @@
+"use client";
+import { ProductFilmButton } from "./ProductFilmButton";
+import { useState } from "react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
+import { FeatureDemo } from "./FeatureDemo";
+import styles from "./experience.module.css";
+const chapters=[
+ {slug:"inbox",title:"Start with a conversation",copy:"Open a message, review the customer's context and assign a teammate. The inbox keeps the handoff in one place.",action:"Open inbox"},
+ {slug:"contacts",title:"Keep the audience organised",copy:"Review imported details and consent, then use labels and fields to prepare a relevant audience.",action:"Review contacts"},
+ {slug:"templates",title:"Build a useful message",copy:"Choose a starter, personalise its variables and preview the content before submitting it to Meta.",action:"Preview a template"},
+ {slug:"workflows",title:"Connect the next step",copy:"Use a trigger, message and reply branch to create a no-code customer journey with a human handoff.",action:"Explore the canvas"},
+ {slug:"campaigns",title:"Review before you reach out",copy:"Select opted-in contacts, use an approved template and inspect the schedule before dispatch.",action:"Review a campaign"},
+ {slug:"analytics",title:"See what happened",copy:"Follow recorded sent, delivered and read outcomes. Provider receipts determine what the report can show.",action:"Read the report"}
+];
+export function GuidedTour(){const[current,setCurrent]=useState(0);const chapter=chapters[current];return <section className={`${styles.section} ${styles.tint}`} id="guided-tour" aria-labelledby="guided-tour-title"><div className={styles.inner}><div className={styles.sectionHead}><p className={styles.eyebrow}>TRY THE GUIDED TOUR</p><h2 id="guided-tour-title">Follow a customer journey.</h2><p>Six chapters. Choose any step and explore the sample controls. Nothing here sends a message or changes a real account.</p></div><div className={styles.tourNav} aria-label="Tour chapters">{chapters.map((c,i)=><button type="button" key={c.slug} aria-pressed={current===i} onClick={()=>setCurrent(i)} style={{minHeight:44,padding:"10px 16px",borderRadius:24,border:"1px solid #cfe3d3",background:current===i?"#116e40":"#fff",color:current===i?"#fff":"#315a3c",fontSize:12,cursor:"pointer"}}>{i+1}. {c.action}</button>)}</div><div className={styles.split}><div className={styles.storyCopy} aria-live="polite"><span>CHAPTER {current+1} OF {chapters.length}</span><h3>{chapter.title}</h3><p>{chapter.copy}</p><ProductFilmButton title={chapter.title} slug={chapter.slug} label="Watch this step"/> <a href={`/features/${chapter.slug}`}>Read the full feature guide <ArrowRight size={16}/></a><div className={styles.heroActions} style={{marginTop:25}}><button className={styles.filmButton} disabled={current===0} type="button" onClick={()=>setCurrent(current-1)}><ArrowLeft size={16}/>Previous</button><button className={styles.filmButton} type="button" onClick={()=>setCurrent((current+1)%chapters.length)}>{current===chapters.length-1?"Restart tour":"Next chapter"}<ArrowRight size={16}/></button></div></div><FeatureDemo key={chapter.slug} slug={chapter.slug}/></div></div></section>}

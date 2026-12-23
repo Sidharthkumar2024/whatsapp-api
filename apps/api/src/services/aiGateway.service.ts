@@ -8,6 +8,7 @@ import {
 } from "./aiProviderHub.service";
 import { type SecretContext, resolveSecretValue } from "./secretVault.service";
 import { logKeyEvent, scrubDetail } from "./aiProviderKeyLog.service";
+import { requestPublicUrl } from "./flow/flowHttp";
 
 // =====================================================================
 // AI Gateway (Complete Planning PDF §2.10 / Phase 4). Turns an
@@ -31,6 +32,8 @@ const DEFAULT_BASE_URL: Record<AiProviderKey, string | null> = {
   OPENROUTER: "https://openrouter.ai/api/v1",
   AZURE_OPENAI: null, // must supply the resource endpoint, e.g. https://<name>.openai.azure.com
 };
+
+const PROVIDER_RESPONSE_LIMIT_BYTES = 1024 * 1024;
 
 const DEFAULT_MODEL: Record<AiProviderKey, string | null> = {
   OPENAI: "gpt-4o-mini",
@@ -91,9 +94,12 @@ export async function listProviderModels(
     do {
       const url = new URL(`${base}${anthropic ? "/v1" : ""}/models`);
       if (cursor) url.searchParams.set(gemini ? "pageToken" : "after_id", cursor);
-      const response = await fetch(url, { headers, signal, redirect: "error" });
-      if (!response.ok) throw new Error("Provider rejected model discovery.");
-      const data = await response.json() as {
+      const response = await requestPublicUrl(url.toString(), {
+        method: "GET", headers: Object.fromEntries(headers), signal,
+        httpsOnly: true, maxResponseBytes: PROVIDER_RESPONSE_LIMIT_BYTES,
+      });
+      if (response.status < 200 || response.status >= 300 || response.body === null) throw new Error("Provider rejected model discovery.");
+      const data = JSON.parse(response.body) as {
         data?: { id: string }[];
         models?: { name: string; supportedGenerationMethods?: string[] }[];
         nextPageToken?: string;
@@ -313,22 +319,25 @@ async function runProviderTest(
   }
 
   try {
-    const res = await fetch(req.url, {
+    const res = await requestPublicUrl(req.url, {
       method: "POST",
       headers: req.headers,
       body: JSON.stringify(req.body),
       signal: AbortSignal.timeout(20_000),
+      httpsOnly: true,
+      maxResponseBytes: PROVIDER_RESPONSE_LIMIT_BYTES,
     });
-    if (!res.ok) {
-      const detail = (await res.text()).slice(0, 300);
+    if (res.body === null) throw new Error("Provider response exceeded its limit or could not be read.");
+    if (res.status < 200 || res.status >= 300) {
+      const detail = res.body.slice(0, 300);
       return {
         ok: false,
         provider,
         model: req.model,
-        message: `Provider responded ${res.status}: ${detail || res.statusText}`,
+        message: `Provider responded ${res.status}${detail ? `: ${detail}` : ""}`,
       };
     }
-    const json = await res.json();
+    const json = JSON.parse(res.body);
     const text = parseProviderResponse(provider, json);
     return {
       ok: true,
@@ -475,16 +484,15 @@ export async function chatViaHub(
           temperature: input.temperature,
           maxTokens: input.maxTokens ?? 1024,
         });
-        const res = await fetch(req.url, {
-          method: "POST",
-          headers: req.headers,
-          body: JSON.stringify(req.body),
-          signal: AbortSignal.timeout(30_000),
+        // Every scope and module shares the pinned public-destination
+        // transport; provider credentials never follow a redirect.
+        const response = await requestPublicUrl(req.url, {
+          method: "POST", headers: req.headers, body: JSON.stringify(req.body),
+          signal: AbortSignal.timeout(30_000), httpsOnly: true,
+          maxResponseBytes: PROVIDER_RESPONSE_LIMIT_BYTES,
         });
-        if (!res.ok) {
-          throw new Error(`status ${res.status}`);
-        }
-        const json = await res.json();
+        if (response.status < 200 || response.status >= 300 || response.body === null) throw new Error("Provider request failed or exceeded its response limit");
+        const json: unknown = JSON.parse(response.body);
         const result = {
           provider: entry.provider,
           model: req.model,

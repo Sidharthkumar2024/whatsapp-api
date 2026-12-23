@@ -1,13 +1,14 @@
 import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, SubscriptionStatus, TenantType } from "@nexaflow/shared";
+import { assertPlanChannelEnabled, intersectWhatsAppPlanLimit, parsePlanEntitlements } from "./planEntitlements.service";
 
 async function readNumberLimit(db: Prisma.TransactionClient, tenantId: string) {
   const subscription = await db.subscription.findFirst({
     where: { tenantId, status: SubscriptionStatus.ACTIVE },
     orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-    select: { plan: { select: { connectedNumberLimit: true } } },
+    select: { plan: { select: { connectedNumberLimit: true, entitlements: true } } },
   });
-  if (subscription) return subscription.plan.connectedNumberLimit;
+  if (subscription) return intersectWhatsAppPlanLimit(subscription.plan.connectedNumberLimit, parsePlanEntitlements(subscription.plan.entitlements));
   // Expiry changes the billing state. Keep enforcing the last paid cap until Billing activates a replacement.
   const expired = await db.subscription.findFirst({
     where: {
@@ -15,9 +16,9 @@ async function readNumberLimit(db: Prisma.TransactionClient, tenantId: string) {
       tenant: { type: TenantType.DIRECT, parentTenantId: null }, plan: { priceInPaisa: { gt: 0 } },
     },
     orderBy: [{ currentPeriodEnd: "desc" }, { id: "desc" }],
-    select: { plan: { select: { connectedNumberLimit: true } } },
+    select: { plan: { select: { connectedNumberLimit: true, entitlements: true } } },
   });
-  return expired?.plan.connectedNumberLimit ?? null;
+  return intersectWhatsAppPlanLimit(expired?.plan.connectedNumberLimit, parsePlanEntitlements(expired?.plan.entitlements));
 }
 
 async function readNumberUsage(db: Prisma.TransactionClient, tenantId: string) {
@@ -51,6 +52,7 @@ export async function assertWhatsAppNumberCapacity(
   phoneNumberId: string,
   replacesPrimary = false,
 ) {
+  await assertPlanChannelEnabled(tenantId, "WHATSAPP", tx);
   const limit = await readNumberLimit(tx, tenantId);
   if (limit === null) return;
   const { numbers, primary } = await readNumberUsage(tx, tenantId);

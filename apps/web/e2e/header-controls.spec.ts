@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Locator } from "@playwright/test";
 
 type Role = "BUSINESS_ADMIN" | "TEAM_LEAD" | "AGENT";
 const primary = {
@@ -110,6 +110,26 @@ function header(page: Page) {
   return page.locator("header").filter({ has: page.getByRole("button", { name: "Open profile menu" }) });
 }
 
+// Canvas normalizes browser RGB/color(srgb) serialization without changing the
+// approved CSS palette. Check the actual color channels and readable text.
+async function renderedColors(locator: Locator) {
+  return locator.evaluate(element => {
+    const style = getComputedStyle(element);
+    const context = document.createElement("canvas").getContext("2d")!;
+    const rgba = (value: string) => {
+      context.clearRect(0, 0, 1, 1); context.fillStyle = value; context.fillRect(0, 0, 1, 1);
+      return Array.from(context.getImageData(0, 0, 1, 1).data);
+    };
+    const background = rgba(style.backgroundColor), color = rgba(style.color);
+    const luminance = (rgb: number[]) => { const [r, g, b] = rgb.slice(0, 3).map(value => { const c = value / 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+    const under = rgba(getComputedStyle(element.closest("[data-portal-appearance]") ?? document.querySelector("[data-portal-appearance]")!).getPropertyValue("--nx-canvas"));
+    const alpha = background[3] / 255;
+    const painted = background.slice(0, 3).map((value, index) => value * alpha + under[index] * (1 - alpha));
+    const [low, high] = [luminance(color), luminance(painted)].sort((a, b) => a - b);
+    return { surface: style.getPropertyValue("--nx-surface").trim(), background, contrast: (high + .05) / (low + .05) };
+  });
+}
+
 test("the owner header opens account shortcuts and page help", async ({ page, baseURL }) => {
   await mockHeader(page, baseURL, "BUSINESS_ADMIN");
   await page.goto("/dashboard/settings");
@@ -117,7 +137,7 @@ test("the owner header opens account shortcuts and page help", async ({ page, ba
   const profile = bar.getByRole("button", { name: "Open profile menu" });
   const profileMenu = page.getByRole("dialog", { name: "Profile menu" });
   const help = bar.getByRole("button", { name: "Help for this page" });
-  const ask = bar.getByRole("link", { name: "Ask Nexa Flow", exact: true });
+  const ask = bar.getByRole("link", { name: "Ask Nexadly", exact: true });
 
   await expect(bar.getByRole("link", { name: "Open Inbox", exact: true })).toHaveAttribute("href", "/inbox");
   await expect(ask).toHaveAttribute("href", "/dashboard/support#support-guides-heading");
@@ -143,13 +163,13 @@ test("the owner header opens account shortcuts and page help", async ({ page, ba
   await expect(helpPanel.getByRole("heading", { name: "Account settings", exact: true })).toBeVisible();
   await expect(helpPanel.getByRole("link", { name: "Open Learn Hub" })).toHaveAttribute("href", "/learn");
   await expect(helpPanel.getByRole("link", { name: "Read the Account settings guide" })).toHaveAttribute("href", "/learn/guide/account");
-  await expect(helpPanel.getByRole("link", { name: "Support guides and Ask Nexa Flow", exact: true })).toHaveAttribute("href", "/dashboard/support#support-guides-heading");
+  await expect(helpPanel.getByRole("link", { name: "Support guides and Ask Nexadly", exact: true })).toHaveAttribute("href", "/dashboard/support#support-guides-heading");
   await page.keyboard.press("Escape");
   await expect(help).toHaveAttribute("aria-expanded", "false");
   await expect(help).toBeFocused();
   await ask.click();
   await expect(page).toHaveURL(/\/dashboard\/support#support-guides-heading$/);
-  await expect(page.getByRole("heading", { name: "Ask Nexa Flow", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ask Nexadly", exact: true })).toBeVisible();
 });
 
 test("the header bell opens the notification feed and reflects a successful read-all", async ({ page, baseURL }) => {
@@ -186,7 +206,9 @@ test("page search finds translated navigation labels using the keyboard shortcut
   await search.fill("बिलिंग");
   await expect(dialog.getByRole("link", { name: "बिलिंग", exact: true })).toHaveAttribute("href", "/dashboard/billing");
   await search.fill("segments");
-  await expect(dialog.getByRole("link", { name: "Segments", exact: true })).toHaveCount(0);
+  await expect(dialog.locator('a[href="/segments"]')).toHaveCount(0);
+  await search.fill("contacts");
+  await expect(dialog.locator('a[href="/dashboard/contacts"]')).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 });
@@ -283,7 +305,7 @@ test("Team Lead retains personal and team shortcuts without owner controls", asy
   const bar = header(page);
   await expect(bar.getByRole("link", { name: "Open Inbox", exact: true })).toHaveAttribute("href", "/inbox");
   await expect(bar.getByRole("button", { name: "Help for this page" })).toBeVisible();
-  await expect(bar.getByRole("link", { name: "Ask Nexa Flow" })).toHaveCount(0);
+  await expect(bar.getByRole("link", { name: "Ask Nexadly" })).toHaveCount(0);
   await expect(bar.getByRole("button", { name: "WhatsApp numbers" })).toHaveCount(0);
   await bar.getByRole("button", { name: "Open profile menu" }).click();
   const profileMenu = page.getByRole("dialog", { name: "Profile menu" });
@@ -329,15 +351,23 @@ test("owner appearance follows System and keeps explicit choices through reload 
   const menu = page.getByRole("dialog", { name: "Appearance", exact: true });
 
   await expect(shell).toHaveAttribute("data-portal-appearance", "dark");
-  await expect(bar).toHaveCSS("background-color", "rgb(27, 41, 35)");
+  await expect.poll(() => renderedColors(bar).then(value => value.surface)).toBe("#141416");
+  expect((await renderedColors(bar)).background).toEqual([20, 20, 22, 255]);
+  expect((await renderedColors(bar)).contrast).toBeGreaterThanOrEqual(4.5);
   await button.click();
-  await expect(menu).toHaveCSS("background-color", "rgb(27, 41, 35)");
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  expect((await renderedColors(menu)).surface).toBe("#141416");
+  expect((await renderedColors(menu)).background).toEqual([20, 20, 22, 255]);
+  expect((await renderedColors(menu)).contrast).toBeGreaterThanOrEqual(4.5);
   await expect(menu.getByRole("button", { name: "System", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("Escape");
   await expect(button).toBeFocused();
 
   await page.emulateMedia({ colorScheme: "light" });
   await expect(shell).toHaveAttribute("data-portal-appearance", "light");
+  await expect.poll(() => renderedColors(bar).then(value => value.surface)).toBe("#ffffff");
+  expect((await renderedColors(bar)).background).toEqual([255, 255, 255, 255]);
+  expect((await renderedColors(bar)).contrast).toBeGreaterThanOrEqual(4.5);
   await button.click();
   await menu.getByRole("button", { name: "Dark", exact: true }).click();
   await expect(shell).toHaveAttribute("data-portal-appearance", "dark");
@@ -346,7 +376,10 @@ test("owner appearance follows System and keeps explicit choices through reload 
 
   await bar.getByRole("link", { name: "Open Inbox", exact: true }).click();
   await expect(page).toHaveURL(/\/inbox$/);
-  await page.getByTitle("Switch to light mode").click();
+  await button.click();
+  await menu.getByRole("button", { name: "Light", exact: true }).click();
+  await expect(shell).toHaveAttribute("data-portal-appearance", "light");
+  await page.reload();
   await expect(shell).toHaveAttribute("data-portal-appearance", "light");
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(shell).toHaveAttribute("data-portal-appearance", "light");
@@ -354,6 +387,9 @@ test("owner appearance follows System and keeps explicit choices through reload 
   await expect(menu.getByRole("button", { name: "Light", exact: true })).toHaveAttribute("aria-pressed", "true");
   await menu.getByRole("button", { name: "System", exact: true }).click();
   await expect(shell).toHaveAttribute("data-portal-appearance", "dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(shell).toHaveAttribute("data-portal-appearance", "light");
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("nx-theme"))).toBe("system");
 });
 
 test("Agent mobile appearance reads the existing Inbox preference and updates the shell", async ({ page, baseURL }) => {
@@ -373,4 +409,64 @@ test("Agent mobile appearance reads the existing Inbox preference and updates th
   await menu.getByRole("button", { name: "Light", exact: true }).click();
   await expect(shell).toHaveAttribute("data-portal-appearance", "light");
   await expect(button).toBeFocused();
+});
+
+test("personal menu starts closed and saves only explicit preferences",async({page,baseURL})=>{
+  await mockHeader(page,baseURL,"BUSINESS_ADMIN");
+  await page.goto("/dashboard");
+  const sidebar=page.locator("aside[data-portal-sidebar]:visible");
+  await page.getByRole("button",{name:"Choose my menu"}).click();
+  const dialog=page.getByRole("dialog",{name:"Customise menu"});
+  await dialog.getByRole("button",{name:"Sales",exact:true}).click();
+  await expect(dialog.locator("section").first()).toContainText("Audience & CRM");
+  await dialog.getByText("Reset to default").click();
+  await dialog.getByLabel("Show frequently used pages first").check();
+  await dialog.getByRole("checkbox",{name:"Needs attention",exact:true}).uncheck();
+  await dialog.getByRole("button",{name:"Move Conversations section up"}).click();
+  await dialog.getByRole("button",{name:"Save menu"}).click();
+  await page.reload();
+  await expect(sidebar.getByRole("button",{name:"Frequently used"})).toHaveAttribute("aria-expanded","false");
+  await expect(sidebar.locator('button[aria-expanded="true"]')).toHaveCount(0);
+  await expect(sidebar.locator('button[aria-expanded]').nth(1)).toHaveText(/Conversations/i);
+  await sidebar.getByRole("button",{name:"Overview"}).click();
+  await expect(sidebar.getByRole("link",{name:"Needs attention"})).toHaveCount(0);
+  await sidebar.getByRole("button",{name:"Customise menu"}).click();
+  await dialog.getByText("Reset to default").click();
+  await dialog.getByText("Save menu").click();
+  await expect(sidebar.getByRole("link",{name:"Needs attention"})).toBeVisible();
+});
+
+test("mobile drawer can customise, cancel and reopen with its groups closed", async ({page,baseURL})=>{
+  await page.setViewportSize({width:375,height:760});
+  await mockHeader(page,baseURL,"BUSINESS_ADMIN");
+  await page.goto("/dashboard/settings");
+  await page.getByRole("button",{name:"Open menu", exact:true}).click();
+  const drawer=page.getByRole("dialog",{name:"Portal navigation"});
+  await drawer.getByRole("button",{name:"Customise menu"}).click();
+  const editor=page.getByRole("dialog",{name:"Customise menu"});
+  await editor.getByRole("checkbox",{name:"Home",exact:true}).uncheck();
+  await editor.getByText("Cancel").click();
+  await expect(drawer.getByRole("button",{name:"Overview"})).toHaveAttribute("aria-expanded","false");
+  await drawer.getByRole("button",{name:"Overview"}).click();
+  await expect(drawer.getByRole("link",{name:"Home",exact:true})).toBeVisible();
+});
+
+test("Overview stays mounted across Needs attention and back", async ({ page, baseURL }) => {
+  await mockHeader(page, baseURL, "BUSINESS_ADMIN");
+  await page.goto("/dashboard/settings");
+  const sidebar = page.locator("aside[data-portal-sidebar]:visible");
+  const overview = sidebar.getByRole("button", { name: "Overview", exact: true });
+  await expect(overview).toHaveAttribute("aria-expanded", "false");
+  await overview.click();
+  await sidebar.evaluate(el => el.setAttribute("data-same-sidebar", "yes"));
+  const attention = sidebar.locator('[data-nav-href="/needs-attention"]');
+  await attention.click();
+  await expect(page).toHaveURL(/\/needs-attention$/);
+  await expect(attention).toHaveAttribute("aria-current", "page");
+  await expect(sidebar).toHaveAttribute("data-same-sidebar", "yes");
+  await expect(overview).toHaveAttribute("aria-expanded", "true");
+  await page.goBack();
+  await expect(page).toHaveURL(/\/dashboard\/settings$/);
+  await expect(sidebar).toHaveAttribute("data-same-sidebar", "yes");
+  await expect(overview).toHaveAttribute("aria-expanded", "true");
 });

@@ -81,7 +81,7 @@ router.patch("/:id", async (req: RequestWithAuth, res: Response, next: NextFunct
 router.delete("/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     await deleteQrCode(req.tenantId!, req.params.id);
-    res.json({ success: true });
+    res.json({ success: true, data: { deleted: true } });
   } catch (err) {
     next(err);
   }

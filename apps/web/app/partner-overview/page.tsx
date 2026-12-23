@@ -1,6 +1,6 @@
 "use client";
 
-// NexaFlow — SuperAdmin Partners overview ("Partners Wallet Management").
+// Nexadly — SuperAdmin Partners overview ("Partners Wallet Management").
 // Partner balances and org counts, with manual credits for finance operators.
 
 import { useEffect, useMemo, useState } from "react";
@@ -155,10 +155,12 @@ export default function PartnerOverviewPage() {
       <div className="rounded-md border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-100 p-3">
           <input
+            type="search"
+            aria-label="Search partners"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search partners..."
-            className="w-full max-w-sm rounded-md border border-slate-300 px-3 py-2 text-sm"
+            className="nx-workspace-field w-full max-w-sm rounded-md border border-slate-300 px-3 py-2 text-sm"
           />
         </div>
         {filtered.length === 0 ? (

@@ -153,7 +153,7 @@ const CUSTOMER_WALLET_TYPES: Array<{
     key: "WHATSAPP_USAGE",
     label: "WhatsApp Usage Wallet",
     shortLabel: "WhatsApp",
-    description: "NexaFlow-billed WhatsApp services. Manage direct Meta charges in WhatsApp Manager.",
+    description: "Nexadly-billed WhatsApp services. Manage direct Meta charges in WhatsApp Manager.",
     accent: "from-emerald-500 to-teal-500",
   },
   {
@@ -1093,7 +1093,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
         </h1>
         <p className="mt-1 text-sm text-slate-500">
           {canSelfRecharge
-            ? "Review Nexa Flow wallet activity and invoices. Meta bills messaging on your directly connected number separately."
+            ? "Review Nexadly wallet activity and invoices. Meta bills messaging on your directly connected number separately."
             : "Manage partner and customer credits with a complete transaction ledger."}
         </p>
       </header>
@@ -1284,7 +1284,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                         </h2>
                         <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-500">
                           Pick an amount and payment method. The hosted gateway
-                          handles sensitive payment details; NexaFlow credits
+                          handles sensitive payment details; Nexadly credits
                           the wallet only after a verified webhook.
                         </p>
                       </div>
@@ -1485,7 +1485,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                         )}
                         <div className="flex items-center justify-between gap-3">
                           <dt className="text-slate-500">
-                            NexaFlow platform fee
+                            Nexadly platform fee
                           </dt>
                           <dd className="font-semibold text-emerald-700">
                             {rechargeSymbol}0
@@ -1942,7 +1942,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                     </label>
 
                     <p className="mt-3 text-[11px] leading-relaxed text-slate-500">
-                      The token is opaque to NexaFlow — your payment provider
+                      The token is opaque to Nexadly — your payment provider
                       generates and validates it. Live charge integrations
                       (T-021b) are stubs today; the scheduler will log a charge
                       attempt and record the result without actually billing

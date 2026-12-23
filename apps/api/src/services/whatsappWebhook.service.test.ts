@@ -234,4 +234,25 @@ describe("first accepted inbound WhatsApp message", () => {
     expect(mocks.conversationFindFirst).not.toHaveBeenCalled();
     expect(mocks.messageCreate).toHaveBeenCalledTimes(1);
   });
+
+  it("commits explicit opt-in with the message using only its verified tenant and contact", async () => {
+    mocks.contactUpdateMany.mockResolvedValue({ count: 1 });
+    mocks.messageCreate.mockResolvedValue({ id: "new-message", createdAt: new Date("2026-12-10T00:00:00Z") });
+    await expect(createInboundMessageOnce({ ...input, optInSource: "replied_start" })).resolves.toMatchObject({
+      inboundOptIn: { source: "replied_start", changed: true, resubscribed: true },
+    });
+    expect(mocks.contactUpdateMany).toHaveBeenCalledWith({
+      where: { id: whatsappScope.contactId, tenantId: whatsappScope.tenantId, optedOut: true },
+      data: { optedOut: false, optedOutAt: null, optedInAt: new Date("2026-12-10T00:00:00Z"), optInSource: "replied_start" },
+    });
+    mocks.messageCreate.mockRejectedValueOnce({ code: "P2002" });
+    await expect(createInboundMessageOnce({ ...input, optInSource: "replied_start" })).resolves.toBeNull();
+    expect(mocks.contactUpdateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("propagates a failed consent write from the same message transaction", async () => {
+    mocks.contactUpdateMany.mockRejectedValue(new Error("consent unavailable"));
+    await expect(createInboundMessageOnce({ ...input, optInSource: "inbound_message" })).rejects.toThrow("consent unavailable");
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+  });
 });

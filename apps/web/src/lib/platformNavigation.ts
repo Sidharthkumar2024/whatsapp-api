@@ -33,3 +33,25 @@ export function showPlatformLink(
 export function canEditPlatformOperations(role: AuthUserPublic["platformRole"]): boolean {
   return !role || role === "OWNER" || role === "OPERATIONS";
 }
+
+export function canRevealPlatformSecrets(role: AuthUserPublic["platformRole"]): boolean {
+  return !role || role === "OWNER";
+}
+
+export function canManagePlatformFinance(role: AuthUserPublic["platformRole"]): boolean {
+  return !role || role === "OWNER" || role === "FINANCE";
+}
+
+export function canUsePlatformSupport(role: AuthUserPublic["platformRole"]): boolean {
+  return !role || role === "OWNER" || role === "OPERATIONS" || role === "SUPPORT";
+}
+
+export function canManagePlatformFeatureOverrides(role: AuthUserPublic["platformRole"]): boolean {
+  return !role || role === "OWNER";
+}
+
+/** Key local editors by the verified actor and its current authorization view. */
+export function platformActorUiKey(user: AuthUserPublic, permissions?: readonly string[]) {
+  return JSON.stringify([user.id, user.tenantId, user.role, user.platformRole ?? null, user.partnerRole ?? null,
+    permissions ? [...permissions].sort() : null]);
+}

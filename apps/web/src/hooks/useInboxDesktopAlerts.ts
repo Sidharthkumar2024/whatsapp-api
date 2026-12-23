@@ -74,7 +74,7 @@ export function useInboxDesktopAlerts(user: BrowserPushUser, scope: string, unre
           !inboxDesktopAlertsEnabled(owner) || Notification.permission !== "granted" ||
           !claimAlert(owner, scope, previousUnread, currentUnread)) return;
       currentNotice.current?.close();
-      const notice = new Notification("Nexa Flow", {
+      const notice = new Notification("Nexadly", {
         body: "You have a new unread WhatsApp chat.",
         tag: "nexaflow-inbox",
       });

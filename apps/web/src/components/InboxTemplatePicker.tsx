@@ -49,7 +49,7 @@ export function InboxTemplatePicker({
     if (!open) return;
     const controller = new AbortController();
     void api.get<ApprovedTemplate[]>(
-      `/api/v1/conversations/${conversationId}/approved-templates`,
+      `/api/v1/conversations/${conversationId}/approved-templates?explainUnavailable=1`,
       { signal: controller.signal },
     ).then(
       (items) => {

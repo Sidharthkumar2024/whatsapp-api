@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { PartnerShell } from "../../../src/components/PartnerShell";
 import { api, ApiClientError } from "../../../src/lib/api";
+import { useCustomerToolPresentation } from "../../../src/hooks/useCustomerToolPresentation";
 
 const USAGE_PERIOD_LABELS = {
   "7d": "Last 7 days",
@@ -79,6 +80,7 @@ interface PartnerAssistantSummary {
 }
 
 export default function PartnerDashboardPage() {
+  const presentation = useCustomerToolPresentation().policy;
   const { user, loading, signOut } = useAuth({
     required: true,
     roles: ["WHITE_LABEL_ADMIN"],
@@ -176,12 +178,12 @@ export default function PartnerDashboardPage() {
           >
             + Onboard Client
           </Link>
-          <Link
+          {presentation.reviewRequests && <Link
             href="/partner/review-requests"
             className="nx-workspace-button min-h-12 flex-1 px-4 sm:flex-none"
           >
             Review usage
-          </Link>
+          </Link>}
         </div>
       </div>
 

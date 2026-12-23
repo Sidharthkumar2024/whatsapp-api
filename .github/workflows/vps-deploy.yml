@@ -57,6 +57,8 @@ jobs:
         run: npm ci --legacy-peer-deps --no-audit --no-fund
       - name: Verify worker option isolation
         run: node --test scripts/tests/tinypool-security.test.mjs
+      - name: Verify API and worker deployment configuration
+        run: node --test scripts/tests/deployment-config.test.mjs
       - name: Build shared packages
         run: npm run build --workspace=@nexaflow/shared --workspace=@nexaflow/db --workspace=@nexaflow/ui
       - name: Validate schema
@@ -91,10 +93,18 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Require explicit VPS target
+        env:
+          VPS_HOST: ${{ vars.VPS_HOST }}
+        run: |
+          if [[ -z "$VPS_HOST" ]]; then
+            echo "::error::Configure the production VPS_HOST before deployment."
+            exit 1
+          fi
       - name: Upload and deploy exact commit
         env:
           RELEASE_COMMIT: ${{ github.sha }}
-          VPS_HOST: ${{ vars.VPS_HOST || '129.121.171.118' }}
+          VPS_HOST: ${{ vars.VPS_HOST }}
           VPS_SSH_PORT: ${{ vars.VPS_SSH_PORT || '22' }}
           VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
           VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}

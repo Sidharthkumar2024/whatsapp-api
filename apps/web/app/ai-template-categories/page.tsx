@@ -3,9 +3,11 @@
 // SuperAdmin — AI Template Categories (AI Center). Managed category groups for
 // reusable AI prompt templates. Backed by /api/v1/admin/ai-template-categories.
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useMemo, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
+import { canEditPlatformOperations, platformActorUiKey } from "../../src/lib/platformNavigation";
+import { useScopedUiSession } from "../../src/hooks/useScopedUiSession";
 import { api, ApiClientError } from "../../src/lib/api";
 
 interface Category {
@@ -23,7 +25,19 @@ type StatusFilter = "all" | "enabled" | "disabled";
 const blankForm = { name: "", icon: "", description: "", enabled: true };
 
 export default function AiTemplateCategoriesPage() {
-  const { user, features, loading, signOut } = useAuth({ required: true });
+  const auth = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
+  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm">Loading…</p>;
+  return <AiTemplateCategoriesPageWorkspace key={platformActorUiKey(auth.user, auth.access?.permissions)} auth={auth} />;
+}
+
+function AiTemplateCategoriesPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
+  const { user, features, loading, signOut } = auth;
+  const { isCurrent, invalidated } = useScopedUiSession();
+  const canWrite = Boolean(user && canEditPlatformOperations(user.platformRole));
+  const [readReady, setReadReady] = useState(false);
+  const canMutate = canWrite && readReady;
+  const readVersion = useRef(0);
+
   const [rows, setRows] = useState<Category[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -35,18 +49,22 @@ export default function AiTemplateCategoriesPage() {
   const [form, setForm] = useState(blankForm);
   const [busy, setBusy] = useState(false);
 
-  async function refresh() {
+  const refresh = useCallback(async () => {
+    if (!isCurrent()) return;
+    const version = ++readVersion.current; setReadReady(false);
     try {
       setErr(null);
-      setRows(await api.get<Category[]>("/api/v1/admin/ai-template-categories"));
+      const rows = await api.get<Category[]>("/api/v1/admin/ai-template-categories");
+      if (!isCurrent() || version !== readVersion.current) return;
+      setRows(rows); setReadReady(true);
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to load categories (Super Admin only).");
+      if (isCurrent() && version === readVersion.current) setErr(e instanceof ApiClientError ? e.message : "Unable to load categories (Super Admin only).");
     }
-  }
+  }, [isCurrent]);
 
   useEffect(() => {
     if (user) void refresh();
-  }, [user]);
+  }, [user, refresh]);
 
   const stats = useMemo(() => {
     const enabled = rows.filter((r) => r.enabled).length;
@@ -64,11 +82,13 @@ export default function AiTemplateCategoriesPage() {
   }, [rows, query, status]);
 
   function openCreate() {
+    if (!canMutate || !isCurrent()) return;
     setEditId(null);
     setForm(blankForm);
     setShowForm(true);
   }
   function openEdit(c: Category) {
+    if (!canMutate || !isCurrent()) return;
     setEditId(c.id);
     setForm({ name: c.name, icon: c.icon ?? "", description: c.description ?? "", enabled: c.enabled });
     setShowForm(true);
@@ -76,6 +96,7 @@ export default function AiTemplateCategoriesPage() {
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!canMutate || busy || !isCurrent()) return;
     setBusy(true);
     setErr(null);
     try {
@@ -87,26 +108,29 @@ export default function AiTemplateCategoriesPage() {
       };
       if (editId) await api.patch(`/api/v1/admin/ai-template-categories/${editId}`, body);
       else await api.post("/api/v1/admin/ai-template-categories", body);
+      if (!isCurrent()) return;
       setNotice(editId ? "Category updated." : "Category created.");
       setShowForm(false);
       await refresh();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to save category.");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Unable to save category.");
     } finally {
-      setBusy(false);
+      if (isCurrent()) setBusy(false);
     }
   }
 
   async function remove(c: Category) {
-    if (!window.confirm(`Delete category "${c.name}"?`)) return;
+    if (!canMutate || !isCurrent()) return;
+    if (!window.confirm(`Delete category "${c.name}"?`) || !isCurrent()) return;
     try {
       await api.delete(`/api/v1/admin/ai-template-categories/${c.id}`);
       await refresh();
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to delete category.");
+      if (isCurrent()) setErr(e instanceof ApiClientError ? e.message : "Unable to delete category.");
     }
   }
 
+  if (invalidated) return <p role="status" className="p-8 text-sm">The browser account changed. Reopen this page to continue.</p>;
   if (loading || !user) {
     return <div className="p-8 text-sm text-slate-500">Loading...</div>;
   }
@@ -121,11 +145,13 @@ export default function AiTemplateCategoriesPage() {
           </h1>
           <p className="mt-1 max-w-2xl text-sm text-slate-500">Organize reusable AI prompts into clear category groups for faster authoring and governance.</p>
         </div>
-        <button onClick={openCreate} className="flex-none rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700">
+        <button onClick={openCreate} disabled={!canMutate} className="flex-none rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700">
           Create category
         </button>
       </div>
 
+      {!canWrite && <p role="status" className="nx-surface mb-4 p-3 text-sm">Your role has read-only access. Changes require Owner or Operations.</p>}
+      {!readReady && err && <button type="button" className="nx-workspace-button mb-4 min-h-11 px-4" onClick={() => void refresh()}>Retry page data</button>}
       {err && <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>}
       {notice && <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</div>}
 
@@ -178,8 +204,8 @@ export default function AiTemplateCategoriesPage() {
               </div>
               <p className="mt-2 line-clamp-2 text-sm text-slate-500">{c.description || "No description provided for this template category yet."}</p>
               <div className="mt-3 flex justify-end gap-2">
-                <button onClick={() => openEdit(c)} className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">Edit</button>
-                <button onClick={() => void remove(c)} className="rounded-md bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700">Delete</button>
+                <button onClick={() => openEdit(c)} disabled={!canMutate} className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">Edit</button>
+                <button onClick={() => void remove(c)} disabled={!canMutate} className="rounded-md bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700">Delete</button>
               </div>
             </div>
           ))}
@@ -188,7 +214,7 @@ export default function AiTemplateCategoriesPage() {
 
       {showForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <form onSubmit={submit} className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-5 shadow-xl">
+          <form onSubmit={submit} className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-5 shadow-xl"><fieldset disabled={!canMutate || busy} className="min-w-0">
             <h2 className="text-base font-semibold text-slate-950">{editId ? "Edit category" : "Create category"}</h2>
             <label className="mt-4 block text-sm font-medium text-slate-700">
               Name
@@ -209,7 +235,7 @@ export default function AiTemplateCategoriesPage() {
               <button type="button" onClick={() => setShowForm(false)} disabled={busy} className="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">Cancel</button>
               <button type="submit" disabled={busy} className="rounded-md bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">{busy ? "Saving..." : "Save"}</button>
             </div>
-          </form>
+          </fieldset></form>
         </div>
       )}
     </DashboardShell>

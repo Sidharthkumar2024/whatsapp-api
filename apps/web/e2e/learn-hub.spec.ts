@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 test("Learn search finds a tutorial and opens its workspace controls", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 830 });
   await page.goto("/learn");
-  await expect(page.getByRole("heading", { name: "Nexa Flow Learn" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Nexadly Learn" })).toBeVisible();
   await page.getByRole("link", { name: "Quick start", exact: true }).click();
   await expect(page).toHaveURL(/\/learn#getting-started$/);
   const topicHeading = page.locator("#getting-started-heading");
@@ -59,7 +59,7 @@ test("Calling guide exposes current availability, original UI examples and usefu
   const availability = page.getByRole("region", { name: "Feature availability" });
   await expect(availability).toContainText("off by default");
   await expect(availability).toContainText("Live Meta call delivery and audio have not been verified");
-  await expect(availability).toContainText("native Android 0.2.1 foreground preview");
+  await expect(availability).toContainText("native Android foreground preview");
   await expect(availability).toContainText("physical-device Android acceptance is still required");
   await expect(availability).toContainText("background, locked-phone and killed-app calling are not supported");
   await expect(page.getByRole("heading", { name: "Choose your own panel and browser ringtone", exact: true })).toBeVisible();
@@ -67,11 +67,11 @@ test("Calling guide exposes current availability, original UI examples and usefu
   await expect(page.getByRole("link", { name: "Open WhatsApp Numbers", exact: true })).toHaveAttribute("href", "/whatsapp-numbers");
   await page.getByRole("navigation", { name: "On this page" }).getByRole("link", { name: "Step 2", exact: true }).click();
   await expect(page).toHaveURL(/#step-2$/);
-  const settings = page.getByRole("img", { name: /^Nexa Flow Calling settings/ });
+  const settings = page.getByRole("img", { name: /^Nexadly Calling settings/ });
   await expect(settings).toBeVisible();
   await expect.poll(() => settings.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
   await page.getByRole("navigation", { name: "On this page" }).getByRole("link", { name: "Step 3", exact: true }).click();
-  const policy = page.getByRole("img", { name: /^Nexa Flow Calling policy form/ });
+  const policy = page.getByRole("img", { name: /^Nexadly Calling policy form/ });
   await expect(policy).toBeVisible();
   await expect.poll(() => policy.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBe(896);
   await expect(page.locator("#step-3")).toContainText("up to 20 local closed dates");

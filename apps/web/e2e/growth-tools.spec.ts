@@ -1,6 +1,35 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 
+test("Growth tools navigation keeps the sidebar position without reloading the document", async ({ page, baseURL }) => {
+  const origin = new URL(baseURL!).origin;
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.addInitScript(() => localStorage.setItem("nx_access", "growth-navigation-fixture"));
+  await page.route("**/api/v1/**", async (route) => {
+    const request = route.request();
+    const headers = { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, OPTIONS" };
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/v1/auth/me") return route.fulfill({ headers, json: { success: true, data: { user: { id: "navigation-owner", tenantId: "navigation-workspace", role: "BUSINESS_ADMIN", name: "Owner", email: "owner@example.test" } } } });
+    if (["/api/v1/chat-widgets", "/api/v1/qr-codes", "/api/v1/whatsapp/numbers"].includes(path)) return route.fulfill({ headers, json: { success: true, data: [] } });
+    return route.fulfill({ headers, status: 404, json: { success: false } });
+  });
+  await page.goto("/qr-codes");
+  const sidebar = page.getByRole("navigation", { name: "Portal navigation", exact: true }).first();
+  const growth = sidebar.getByRole("link", { name: "Growth tools", exact: true });
+  await growth.scrollIntoViewIfNeeded();
+  await page.evaluate(() => { document.documentElement.dataset.navigationDocument = "same-document"; });
+  const initialTop = await sidebar.evaluate((element) => element.scrollTop);
+  expect(initialTop).toBeGreaterThan(100);
+  await growth.click();
+  await expect(page.getByRole("heading", { name: "Growth tools", exact: true })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-navigation-document", "same-document");
+  await expect.poll(() => sidebar.evaluate((element) => element.scrollTop)).toBeCloseTo(initialTop, 0);
+  await page.getByRole("navigation", { name: "Growth tools", exact: true }).getByRole("link", { name: "Click-to-chat link & QR" }).click();
+  await expect(page).toHaveURL(/\/qr-codes$/);
+  await expect.poll(() => sidebar.evaluate((element) => element.scrollTop)).toBeCloseTo(initialTop, 0);
+});
+
 test("Growth tools share navigation and export a click-to-chat QR at the selected size", async ({ page, baseURL }) => {
   const origin = new URL(baseURL!).origin;
   const writes: unknown[] = [];

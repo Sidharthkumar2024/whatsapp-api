@@ -1,0 +1,4 @@
+import Link from "next/link";
+export function DirectMetaNotice() {
+  return <aside aria-label="Direct Meta billing" className="bg-[#103e30] px-6 py-10 text-white"><div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-6"><div className="max-w-2xl"><h2 className="text-2xl font-bold">Your number. Your Meta bill.</h2><p className="mt-3 leading-7 text-white/85">Connect an eligible WhatsApp number and add your own payment method in WhatsApp Manager. Meta bills messaging directly. Your Nexadly subscription covers the software and is billed separately.</p><p className="mt-2 text-sm text-white/70">Messaging rates depend on the recipient country, message category and Meta’s current rules. Review any separately enabled platform fees in Billing.</p></div><Link href="/pricing" className="rounded-xl bg-white px-6 py-3 font-semibold text-[#103e30]">See plans and billing</Link></div></aside>;
+}

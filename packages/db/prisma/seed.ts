@@ -52,7 +52,7 @@ const PLANS: Array<{
     name: "SOLO",
     displayName: "Solo",
     description: "Run campaigns, chatbots, and API integrations on one WhatsApp number.",
-    priceInPaisa: 399_900,
+    priceInPaisa: 499_900,
     billingCycle: "annual",
     messageQuota: 1_000_000,
     contactLimit: 1_000,
@@ -70,7 +70,7 @@ const PLANS: Array<{
     displayName: "Growth",
     description:
       "Run WhatsApp conversations, customer follow-ups, and scheduled broadcasts from one account.",
-    priceInPaisa: 599_900,
+    priceInPaisa: 699_900,
     billingCycle: "annual",
     messageQuota: 1_000_000,
     contactLimit: 5_000,
@@ -88,7 +88,7 @@ const PLANS: Array<{
     displayName: "Pro",
     description:
       "Organize your team's WhatsApp conversations, campaigns, and workflows in one place.",
-    priceInPaisa: 749_900,
+    priceInPaisa: 849_900,
     billingCycle: "annual",
     messageQuota: 1_000_000,
     contactLimit: 20_000,

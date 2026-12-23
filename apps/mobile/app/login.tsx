@@ -14,7 +14,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { ErrorBanner, PrimaryButton } from "../src/components/ui";
+import { ErrorBanner, PrimaryButton, SurfaceSheen } from "../src/components/ui";
 import { MOBILE_DISPLAY_NAME, PARTNER_APP_BRAND } from "../src/lib/appBrand";
 import { API_BASE } from "../src/lib/api";
 import { resolveAuthWebLinks } from "../src/lib/authWebLinks";
@@ -79,6 +79,7 @@ export default function LoginScreen() {
               source={require("../assets/icon.png")}
               style={styles.logo}
             />
+            <Text style={[styles.brandName, { color: colors.text }]}>{MOBILE_DISPLAY_NAME}</Text>
           </View>
 
           <View
@@ -87,6 +88,7 @@ export default function LoginScreen() {
               { backgroundColor: colors.surface, borderColor: colors.border },
             ]}
           >
+            <SurfaceSheen />
             <View style={styles.cardHeading}>
               <Text accessibilityRole="header" style={[styles.cardTitle, { color: colors.text }]}>Welcome back</Text>
               <Text style={[styles.cardSubtitle, { color: colors.textMuted }]}>
@@ -99,7 +101,7 @@ export default function LoginScreen() {
 
             <View style={styles.field}>
               <Text style={[styles.label, { color: colors.text }]}>Work email</Text>
-              <View style={[styles.inputShell, { borderColor: colors.border }]}>
+              <View style={[styles.inputShell, { borderColor: colors.controlBorder }]}>
                 <Ionicons color={colors.textMuted} name="mail-outline" size={19} />
                 <TextInput
                   accessibilityLabel="Work email"
@@ -122,7 +124,7 @@ export default function LoginScreen() {
 
             <View style={styles.field}>
               <Text style={[styles.label, { color: colors.text }]}>Password</Text>
-              <View style={[styles.inputShell, { borderColor: colors.border }]}>
+              <View style={[styles.inputShell, { borderColor: colors.controlBorder }]}>
                 <Ionicons color={colors.textMuted} name="lock-closed-outline" size={19} />
                 <TextInput
                   accessibilityLabel="Password"
@@ -137,7 +139,9 @@ export default function LoginScreen() {
                 />
                 <Pressable
                   accessibilityLabel={showPassword ? "Hide password" : "Show password"}
+                  accessibilityRole="button"
                   hitSlop={8}
+                  style={styles.passwordToggle}
                   onPress={() => setShowPassword((current) => !current)}
                 >
                   <Ionicons
@@ -190,7 +194,7 @@ export default function LoginScreen() {
 
           <View style={styles.footer}>
             <Text style={[styles.helper, { color: colors.textMuted }]}>Need an account?</Text>
-            <Pressable accessibilityRole="link" hitSlop={8} onPress={() => void openAccountPage("signup")}>
+            <Pressable accessibilityRole="link" hitSlop={8} style={styles.accountAction} onPress={() => void openAccountPage("signup")}>
               <Text style={[styles.accountLink, { color: colors.primary }]}>Create account</Text>
             </Pressable>
           </View>
@@ -203,29 +207,34 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   safe: { flex: 1 },
-  content: { flexGrow: 1, justifyContent: "center", padding: space.xl, paddingVertical: 36 },
-  brand: { alignItems: "center", alignSelf: "center", marginBottom: 26, maxWidth: 520, width: "100%" },
-  logo: { width: 78, height: 78, borderRadius: 24 },
+  content: { flexGrow: 1, justifyContent: "center", padding: space.lg, paddingVertical: 24 },
+  brand: { flexDirection: "row", alignItems: "center", alignSelf: "center", gap: 12, marginBottom: 24, maxWidth: 440, width: "100%" },
+  logo: { width: 48, height: 48, borderRadius: 14, borderWidth: 1, borderColor: "rgba(255, 255, 255, 0.22)" },
+  brandName: { flex: 1, fontSize: 18, lineHeight: 24, fontWeight: "800", letterSpacing: -0.3 },
   card: {
     alignSelf: "center",
-    borderRadius: radius.xl,
+    borderRadius: radius.lg,
     borderWidth: 1,
     gap: space.lg,
-    maxWidth: 520,
+    maxWidth: 440,
     padding: space.xl,
     width: "100%",
     ...shadow,
+    shadowOpacity: 0.05,
+    elevation: 2,
   },
   cardHeading: { gap: 4 },
-  cardTitle: { fontSize: 28, fontWeight: "900", letterSpacing: -0.55 },
-  cardSubtitle: { fontSize: 13, lineHeight: 19 },
+  cardTitle: { fontSize: 26, lineHeight: 32, fontWeight: "800", letterSpacing: -0.4 },
+  cardSubtitle: { fontSize: 14, lineHeight: 21 },
   field: { gap: 7 },
-  label: { fontSize: 12, fontWeight: "800" },
+  label: { fontSize: 13, fontWeight: "700" },
   inputShell: { minHeight: 50, borderWidth: 1, borderRadius: radius.md, paddingHorizontal: 13, flexDirection: "row", alignItems: "center", gap: 10 },
   input: { flex: 1, fontSize: 16, paddingVertical: 11 },
   codeInput: { letterSpacing: 4, fontWeight: "800" },
-  helper: { fontSize: 11, lineHeight: 16 },
-  accountLink: { fontSize: 13, fontWeight: "700" },
-  forgotPassword: { alignSelf: "flex-end", paddingVertical: 4 },
-  footer: { alignSelf: "center", alignItems: "center", flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 7, marginTop: 18 },
+  helper: { fontSize: 13, lineHeight: 19 },
+  accountLink: { fontSize: 14, fontWeight: "700" },
+  passwordToggle: { minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center", marginRight: -12 },
+  accountAction: { minHeight: 48, justifyContent: "center" },
+  forgotPassword: { alignSelf: "flex-end", minHeight: 48, justifyContent: "center" },
+  footer: { alignSelf: "center", alignItems: "center", flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 7, marginTop: 12 },
 });

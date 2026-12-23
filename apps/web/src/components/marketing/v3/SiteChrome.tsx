@@ -2,9 +2,13 @@
 // header sits clear over each page's dark top band and turns white on scroll;
 // the footer is dark with three link columns.
 
-import Image from "next/image";
+import { PublicBrandLockup } from "../PublicBrandLockup";
 import Link from "next/link";
-import { MessageCircle } from "lucide-react";
+import { INDUSTRIES } from "../industries";
+import { PUBLIC_PRODUCTS } from "../../../content/products";
+import { COMPARISONS } from "../../../content/comparisons";
+import { PublicAppLinks } from "../PublicAppLinks";
+import { PublicLiveChat } from "../PublicLiveChat";
 import { COMPANY_BRAND, LEGAL_OPERATOR, PRODUCT_NAME } from "../../../lib/brand";
 import { customerPortalHref, partnerPortalHref } from "../../../lib/portalLinks";
 
@@ -12,13 +16,11 @@ import { customerPortalHref, partnerPortalHref } from "../../../lib/portalLinks"
 export { PUBLIC_NAVIGATION as SITE_LINKS } from "./publicNavigation";
 
 const SIGN_IN = customerPortalHref("/login");
-/** Digits only, e.g. 919876543210. Unset = no floating chat button. */
-const SALES_WHATSAPP = (process.env.NEXT_PUBLIC_SALES_WHATSAPP ?? "").replace(/\D/g, "");
 
 function FooterColumn({ title, links }: { title: string; links: ReadonlyArray<readonly [string, string]> }) {
   return (
     <div>
-      <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-white/45">{title}</h3>
+      <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-white/60">{title}</h3>
       <ul className="mt-4 space-y-2.5">
         {links.map(([label, href]) => (
           <li key={label}><a href={href} className="text-sm text-white/70 transition-colors hover:text-white">{label}</a></li>
@@ -31,47 +33,27 @@ function FooterColumn({ title, links }: { title: string; links: ReadonlyArray<re
 export function SiteFooter() {
   return (
   <footer className="border-t border-white/[0.06] bg-[#0a0a0b] px-4 pb-8 pt-16 text-white sm:px-6 lg:px-8">
-    <div className="mx-auto grid max-w-7xl gap-12 md:grid-cols-[1.3fr_2fr]">
-      <div>
-        <Link href="/" className="inline-flex items-center gap-2">
-          <Image src="/brand/nexadly-mark.png" width={30} height={30} alt="" />
-          <span className="text-base font-extrabold tracking-tight">{PRODUCT_NAME}</span>
-        </Link>
-        <p className="mt-4 max-w-sm text-sm leading-6 text-white/55">
-          WhatsApp-first inbox, AI agents, chatbots, campaigns and bookings for growing businesses — by {COMPANY_BRAND}.
-        </p>
+    <div className="mx-auto max-w-7xl">
+      <div className="mb-9 flex flex-wrap items-center justify-between gap-5 rounded-2xl bg-white p-5 text-sm font-semibold text-[#172920]">
+        <span className="text-xs uppercase tracking-widest text-[#456455]">Technology platforms</span>
+        {[["integrations/meta","Meta"],["integrations/jio","Jio"],["ai-providers/openai","OpenAI"],["integrations/googlecloud","Google Cloud"],["integrations/shopify","Shopify Partner"]].map(([src,label])=><span className="inline-flex items-center gap-2" key={src}><img src={`/${src}.svg`} alt="" width="26" height="26" className="h-7 w-7 object-contain"/>{label}</span>)}
       </div>
-      <div className="grid gap-10 sm:grid-cols-3">
-        <FooterColumn title="Platform" links={[
-          ["Shared inbox", "/features/inbox"], ["Campaigns", "/features/campaigns"], ["AI agents", "/features/ai-agents"],
-          ["Workflows", "/features/workflows"], ["Channels", "/features/channels"],
-          ["Commerce", "/features/commerce"], ["Appointments", "/features/appointments"], ["Pricing", "/pricing"],
-        ]} />
-        <FooterColumn title="Resources" links={[
-          ["Industries", "/industries"], ["WhatsApp cost calculator", "/whatsapp-cost-calculator"], ["Compare options", "/compare"],
-          ["Developer docs", "/docs"], ["Android & iPhone", "/mobile"],
-        ]} />
-        <FooterColumn title="Company & account" links={[
-          ["Contact us", "/contact-us"], ["Privacy policy", "/privacy-policy"], ["Partner program", "/partners"],
-          ["Create customer account", customerPortalHref("/signup")], ["Customer sign in", SIGN_IN],
-          ["Partner portal", partnerPortalHref("/partner/dashboard")],
-        ]} />
+      <div className="flex flex-col justify-between gap-8 border-b border-white/10 pb-10 lg:flex-row lg:items-end"><div><Link href="/" className="inline-flex items-center gap-3"><PublicBrandLockup dark/></Link><p className="mt-4 max-w-xl text-sm leading-7 text-white/65">WhatsApp marketing, customer conversations and AI-assisted workflows, by {COMPANY_BRAND}.</p><p className="mt-4 text-sm text-white/75">Support: <a href="tel:+919355990081" className="underline underline-offset-4">+91 93559 90081</a> · <a href="https://wa.me/919355990081" className="underline underline-offset-4">WhatsApp</a></p></div><PublicAppLinks/></div>
+      <div className="grid gap-9 pt-10 sm:grid-cols-2 lg:grid-cols-5">
+        <FooterColumn title="Products" links={PUBLIC_PRODUCTS.map(p=>[p.title,`/platform-products/${p.slug}`] as const)}/>
+        <FooterColumn title="Features" links={[["Shared inbox","/features/inbox"],["Campaigns","/features/campaigns"],["AI agents","/features/ai-agents"],["Chatbot builder","/features/workflows"],["WhatsApp forms","/features/forms"],["Templates","/features/templates"],["Commerce","/features/commerce"],["Calling Beta","/features/calling"],["All platform features","/features"]]}/>
+        <FooterColumn title="Learn & explore" links={[["Blog & guides","/blog"],["Template library","/template-library"],["Product tour","/product-tour"],["Developer docs","/docs"],["Cost calculator","/whatsapp-cost-calculator"],["Android app","/mobile"],["Help centre","/learn"]]}/>
+        <FooterColumn title="Compare platforms" links={[...COMPARISONS.map(c=>[`Nexadly vs ${c.name}`,`/compare/${c.slug}`] as const),["Compare setup options","/compare"],["Plans & pricing","/pricing"]]}/>
+        <FooterColumn title="Company & account" links={[["Nexadly website","https://nexadly.com/"],["Contact us","/contact-us"],["Partner program","/partners"],["Customer sign in",SIGN_IN],["Create account",customerPortalHref("/signup")],["Partner portal",partnerPortalHref("/partner/dashboard")]]}/>
       </div>
+      <div className="mt-10 border-t border-white/10 pt-7"><h3 className="text-[11px] font-bold uppercase tracking-widest text-white/55">Solutions by industry</h3><div className="mt-4 flex flex-wrap gap-x-6 gap-y-3">{INDUSTRIES.map(i=><Link key={i.slug} href={`/industries/${i.slug}`} className="text-sm text-white/70 hover:text-white">{i.name}</Link>)}</div></div>
+      <div className="mt-8 flex flex-wrap gap-x-6 gap-y-3 border-t border-white/10 pt-7 text-xs text-white/65"><Link href="/privacy-policy">Privacy policy</Link><a href="https://whatsapp.nexadly.com/terms-and-conditions">Terms & conditions</a><a href="https://whatsapp.nexadly.com/refund-cancellation">Refund & cancellation</a><a href="https://whatsapp.nexadly.com/data-deletion">Data deletion</a><span>WhatsApp Cloud API connection · role-based workspace access</span></div>
     </div>
-    <p className="mx-auto mt-14 max-w-7xl border-t border-white/[0.06] pt-6 text-xs text-white/40">
+    <p className="mx-auto mt-14 max-w-7xl border-t border-white/[0.06] pt-6 text-xs text-white/60">
       © {new Date().getFullYear()} {LEGAL_OPERATOR}. WhatsApp, Instagram and Messenger are trademarks of Meta Platforms, Inc.
     </p>
   </footer>
   );
 }
 
-export function SalesChatButton() {
-  if (!/^[1-9]\d{7,14}$/.test(SALES_WHATSAPP)) return null;
-  return (
-        <a href={`https://wa.me/${SALES_WHATSAPP}`} target="_blank" rel="noopener noreferrer"
-          className="fixed bottom-5 end-5 z-40 grid h-14 w-14 place-items-center rounded-full bg-[#22c55e] text-white shadow-[0_14px_34px_rgba(34,197,94,.45)] transition hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#22c55e]">
-          <MessageCircle aria-hidden="true" className="h-6 w-6" />
-          <span className="sr-only">Chat with us on WhatsApp</span>
-        </a>
-  );
-}
+export function SalesChatButton() { return <PublicLiveChat />; }

@@ -1,4 +1,24 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
+
+async function expectReadable(control: Locator) {
+  const contrast = await control.evaluate(element => {
+    let background = "rgb(255, 255, 255)";
+    for (let parent: Element | null = element; parent; parent = parent.parentElement) {
+      const value = getComputedStyle(parent).backgroundColor;
+      if (value !== "transparent" && value !== "rgba(0, 0, 0, 0)") { background = value; break; }
+    }
+    const luminance = (value: string) => {
+      const [r, g, b] = value.match(/[\d.]+/g)!.slice(0, 3).map(value => {
+        const channel = Number(value) / 255;
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      return .2126 * r + .7152 * g + .0722 * b;
+    };
+    const text = luminance(getComputedStyle(element).color); const surface = luminance(background);
+    return (Math.max(text, surface) + .05) / (Math.min(text, surface) + .05);
+  });
+  expect(contrast).toBeGreaterThanOrEqual(4.5);
+}
 
 test("Partner dashboard uses real fixture totals and readable theme controls", async ({ page, baseURL }) => {
   const origin = new URL(baseURL!).origin;
@@ -33,10 +53,13 @@ test("Partner dashboard uses real fixture totals and readable theme controls", a
   await page.goto("/partner/dashboard");
   const heading = page.getByRole("heading", { name: "Welcome back, Partner fixture" });
   await expect(heading).toBeVisible();
-  await expect(heading).toHaveCSS("color", "rgb(23, 23, 31)");
+  await expect(page.locator(".nx-partner-shell")).toHaveAttribute("data-portal-appearance", "light");
+  await expect(heading).toHaveCSS("color", "rgb(10, 10, 11)");
+  await expectReadable(heading);
   const assistant = page.getByRole("heading", { name: "Portfolio summary unavailable" });
   await expect(assistant).toBeVisible();
-  await expect(assistant).toHaveCSS("color", "rgb(23, 23, 31)");
+  await expect(assistant).toHaveCSS("color", "rgb(10, 10, 11)");
+  await expectReadable(assistant);
   await expect(page.getByRole("button", { name: "Refresh assistant" })).toHaveCSS("min-height", "48px");
   await expect(page.getByRole("link", { name: "+ Onboard Client" })).toHaveCSS("min-height", "48px");
   await expect(page.getByRole("heading", { name: "Customer Health Radar" })).toBeVisible();
@@ -54,14 +77,13 @@ test("Partner dashboard uses real fixture totals and readable theme controls", a
   await page.getByRole("button", { name: "Appearance", exact: true }).click();
   await page.getByRole("button", { name: "Dark", exact: true }).click();
   await expect(page.locator(".nx-partner-shell")).toHaveAttribute("data-portal-appearance", "dark");
-  await expect(page.locator(".nx-partner-shell")).toHaveCSS("background-color", "rgb(17, 26, 23)");
-  await expect(page.locator(".nx-surface").first()).toHaveCSS("border-top-color", "rgb(52, 73, 62)");
+  await expect(page.locator(".nx-partner-shell")).toHaveCSS("background-color", "rgb(10, 10, 11)");
+  await expect(page.locator(".nx-surface").first()).toHaveCSS("border-top-color", "rgb(38, 38, 43)");
   await expect(page.getByRole("link", { name: "View customers", exact: true })).toHaveCSS("color", "rgb(188, 181, 255)");
-  const lightness = await assistant.evaluate((element) => {
-    const channels = getComputedStyle(element).color.match(/\d+/g)!.slice(0, 3).map(Number);
-    return channels.reduce((total, channel) => total + channel, 0);
-  });
-  expect(lightness).toBeGreaterThan(600);
+  await expect(assistant).toHaveCSS("color", "rgb(244, 244, 245)");
+  await expectReadable(assistant);
+  await expectReadable(page.getByRole("link", { name: "View customers", exact: true }));
+  await expectReadable(page.getByRole("combobox", { name: "Usage period" }));
   await page.screenshot({ path: test.info().outputPath("nexa-partner-dashboard-dark.png"), fullPage: true, animations: "disabled" });
   await page.locator(".nx-surface").filter({ has: page.getByRole("heading", { name: "Customer Health Radar" }) }).screenshot({ path: test.info().outputPath("nexa-partner-health-dark.png"), animations: "disabled" });
   await page.locator("main").evaluate((element) => { element.scrollTop = 0; });

@@ -33,6 +33,7 @@ import {
 } from "../middleware/rbac";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { invalidateAuthContext } from "../lib/redis";
+import { disconnectAccountSessionVersion } from "../lib/realtime";
 import { authService } from "../services/auth.service";
 import { sendEmail } from "../services/email.service";
 import {
@@ -1360,9 +1361,10 @@ router.post(
       ]);
       const loginUrl = customerLoginUrl(customer.id);
       const updatedAdmin = await prisma.user.update({
-        where: { id: admin.id },
+        where: { id: admin.id, tenantId: customer.id, role: UserRole.BUSINESS_ADMIN },
         data: {
           password: passwordHash,
+          authSessionVersion: { increment: 1 },
           status: UserStatus.ACTIVE,
           emailVerified: new Date(),
         },
@@ -1374,8 +1376,13 @@ router.post(
           status: true,
           emailVerified: true,
           lastLoginAt: true,
+          authSessionVersion: true,
         },
       });
+      const { authSessionVersion, ...publicAdmin } = updatedAdmin;
+      disconnectAccountSessionVersion(updatedAdmin.id, authSessionVersion - 1);
+      await invalidateAuthContext(updatedAdmin.id);
+      await clearTrustedDevices(updatedAdmin.id);
 
       void sendCustomerAdminResetEmail({
         toEmail: updatedAdmin.email,
@@ -1413,7 +1420,7 @@ router.post(
       res.json({
         success: true,
         data: {
-          admin: updatedAdmin,
+          admin: publicAdmin,
           loginUrl,
           temporaryPassword,
         },
@@ -2961,10 +2968,13 @@ router.put(
 
       // Hash and update password
       const hashedPassword = await authService.hashPassword(body.newPassword);
-      await prisma.user.update({
-        where: { id: userId! },
-        data: { password: hashedPassword },
+      const updated = await prisma.user.update({
+        where: { id: userId!, tenantId: tenantId!, password: user.password, authSessionVersion: user.authSessionVersion },
+        data: { password: hashedPassword, authSessionVersion: { increment: 1 } },
+        select: { authSessionVersion: true },
       });
+      disconnectAccountSessionVersion(userId!, updated.authSessionVersion - 1);
+      await invalidateAuthContext(userId!);
       await clearTrustedDevices(userId!);
 
       res.json({ success: true });
