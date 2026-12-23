@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { holdReplacementAccount } from "./fixtures/heldReplacementAccount";
+import { openInboxFilters } from "./helpers";
 
 const numberId = "ckv89xei00001siv2n7bfqwgg";
 function chat(id: string, name: string, text = "Hello") {
@@ -112,6 +113,7 @@ test("a delayed earlier search cannot replace a newer result", async ({ page, ba
 
 test("activity controls compose with number/unread and explicitly disclose Bot active semantics", async ({ page, baseURL }) => {
   const f = await fixture(page, baseURL!, { calls: true });
+  await openInboxFilters(page);
   for (const name of ["Calls", "Missed calls", "From ads", "Unread"]) await page.getByRole("button", { name, exact: true }).click();
   await page.getByRole("combobox", { name: "Bot status", exact: true }).selectOption("active");
   await expect.poll(() => f.queries.some(q => q.get("botStatus") === "active" && ["callsOnly", "missedCallsOnly", "fromAdsOnly", "unreadOnly"].every(key => q.get(key) === "true"))).toBe(true);
@@ -126,12 +128,14 @@ test("flag-off calling hides call filters and never asks for microphone access",
   await fixture(page, baseURL!);
   await expect(page.getByRole("button", { name: "Calls", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Missed calls", exact: true })).toHaveCount(0);
+  await openInboxFilters(page);
   await expect(page.getByRole("button", { name: "From ads", exact: true })).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { microphoneRequests: number }).microphoneRequests)).toBe(0);
 });
 
 test("a broad Bot lookup shows narrowing guidance and can be cleared without changing number", async ({ page, baseURL }) => {
   const f = await fixture(page, baseURL!, { overflow: true });
+  await openInboxFilters(page);
   await page.getByRole("combobox", { name: "Bot status", exact: true }).selectOption("active");
   await expect(page.getByRole("alert").filter({ hasText: "Bot active has too many eligible chats" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Recent customer 0/ })).toHaveCount(0);
@@ -143,6 +147,7 @@ test("a broad Bot lookup shows narrowing guidance and can be cleared without cha
 test("bot status options use server-side scope and clear without moving the selected number", async ({ page, baseURL }) => {
   const f = await fixture(page, baseURL!);
   const select = page.getByRole("combobox", { name: "Bot status", exact: true });
+  await openInboxFilters(page);
   await page.getByRole("button", { name: "Unread", exact: true }).click();
   for (const status of ["running", "waiting", "paused", "timed_pause", "paused_until_resumed"]) {
     await select.selectOption(status);
@@ -165,6 +170,7 @@ for (const dark of [false, true]) test(`activity controls stay labelled, focusab
   const group = page.getByRole("group", { name: "Activity filters" });
   for (const button of await group.getByRole("button").all()) { expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44); await button.focus(); await expect(button).toBeFocused(); }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await openInboxFilters(page);
   await page.getByRole("button", { name: "From ads", exact: true }).click();
   await expect(page.getByRole("button", { name: "From ads", exact: true })).toHaveAttribute("aria-pressed", "true");
   const select = page.getByRole("combobox", { name: "Bot status", exact: true });

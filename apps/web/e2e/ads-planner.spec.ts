@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { showCustomerTools } from "./helpers";
 
 const plan = (platform = "META") => ({ id: platform === "GOOGLE" ? "cmtestadplangoogle00000001" : "cmtestadplan00000000000001", platform, name: "Summer launch", objective: platform === "META" ? "WHATSAPP_MESSAGES" : "WEBSITE_TRAFFIC", businessName: "Preview business", audience: "Opted-in returning shoppers", destinationUrl: "https://shop.example.test", currency: "INR", dailyBudgetMinor: 12550, durationDays: 7, countries: ["IN"], creative: { headline: "A fresh collection", primaryText: "Explore the new collection.", description: "Find your new favourite.", callToAction: "SHOP_NOW", imageUrl: null }, keywords: platform === "GOOGLE" ? ["summer collection"] : [], status: "DRAFT", revision: 1, readinessIssues: [] as string[], plannedSpendMinor: 87850, publication: { available: false, reason: "Live publication is unavailable." } });
 type Ad = ReturnType<typeof plan>;
@@ -52,6 +53,7 @@ test("ad accounts distinguish unknown status from a confirmed disconnection in b
     });
     return true;
   } });
+  await showCustomerTools(page, baseURL!);
   await page.goto("/google-ads");
   const warning = page.getByRole("alert").filter({ hasText: "Connection status is temporarily unavailable." });
   await expect(warning).toBeVisible();

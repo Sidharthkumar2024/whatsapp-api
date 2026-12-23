@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { expandSidebar } from "./helpers";
 
 type Role = "BUSINESS_ADMIN" | "TEAM_LEAD" | "SUPER_ADMIN";
 type PlatformRole = "OWNER" | "AUDITOR" | "OPERATIONS" | "FINANCE" | "SUPPORT";
@@ -81,6 +82,7 @@ for (const role of ["BUSINESS_ADMIN", "TEAM_LEAD"] as const) test(`${role} keeps
   await fixture(page, baseURL!, role);
   await page.goto("/dashboard/contacts");
   const nav = page.getByRole("navigation", { name: "Portal navigation", exact: true });
+  await expandSidebar(page);
   await expect(nav.getByRole("link", { name: "Contacts", exact: true })).toBeVisible();
   const setup = nav.getByRole("link", { name: "WhatsApp setup", exact: true });
   if (role === "BUSINESS_ADMIN") await expect(setup).toHaveAttribute("href", "/whatsapp-settings");
@@ -105,6 +107,7 @@ test("personal pinned pages persist in this browser and work in the mobile drawe
   const state = await fixture(page, baseURL!, "BUSINESS_ADMIN");
   await page.setViewportSize({ width: 1280, height: 900 }); await page.goto("/dashboard/contacts");
   const nav = page.getByRole("navigation", { name: "Portal navigation", exact: true });
+  await expandSidebar(page);
   await nav.getByRole("button", { name: "Pin Contacts page", exact: true }).click();
   const pinned = nav.locator('[aria-label="Pinned pages"]');
   await expect(pinned.getByRole("link", { name: "Contacts", exact: true })).toHaveAttribute("href", "/dashboard/contacts");

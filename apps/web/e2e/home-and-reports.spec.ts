@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import { expandSidebar } from "./helpers";
 
 async function fixture(page: Page, baseURL: string, account: {
   role?: "BUSINESS_ADMIN" | "TEAM_LEAD" | "SUPER_ADMIN";
@@ -157,9 +158,9 @@ test("Home preserves Inbox access while retrying and minimizing setup", async ({
   const home = page.getByRole("main");
   await expect(home.getByRole("link", { name: "Open inbox" })).toHaveAttribute("href", "/inbox");
   const connection = home.getByRole("region", { name: "Connect WhatsApp Business" });
-  const connect = connection.getByRole("button", { name: "Connect now" });
-  await expect(connect).toBeDisabled();
-  await expect(connection.getByRole("link", { name: "Other setup options" })).toHaveAttribute("href", "/whatsapp-settings");
+  const connect = connection.getByRole("link", { name: "Connect now" });
+  await expect(connect).toHaveAttribute("href", "/whatsapp-settings#number-setup-options");
+  await expect(connection.getByRole("link", { name: "Other setup options" })).toHaveAttribute("href", "/whatsapp-settings#advanced-whatsapp-heading");
   await expect(home.getByRole("region", { name: "WhatsApp Business connected" })).toHaveCount(0);
   await expect(home.getByText("Setup progress could not be loaded.")).toBeVisible();
   data.restoreSetup();
@@ -377,7 +378,7 @@ test.describe("Home in a local time zone", () => {
     await page.goto("/dashboard");
     const home = page.getByRole("main");
     await expect(home.getByRole("heading", { name: "Good evening, Test" })).toBeVisible();
-    await expect(home.getByRole("region", { name: "Connect WhatsApp Business" }).getByRole("button", { name: "Connect now" })).toBeVisible();
+    await expect(home.getByRole("region", { name: "Connect WhatsApp Business" }).getByRole("link", { name: "Connect now" })).toBeVisible();
     await expect(home.getByRole("region", { name: "WhatsApp Business connected" })).toHaveCount(0);
     await expect(home.getByRole("region", { name: "Number needs attention" })).toHaveCount(0);
   });
@@ -412,7 +413,7 @@ test("Dark header popups keep green open and selected states with visible icons"
     page.getByRole("button", { name: "Help for this page", exact: true }),
     page.getByRole("button", { name: "WhatsApp numbers", exact: true }),
     appearance,
-    page.getByRole("link", { name: "Ask Nexa Flow", exact: true }),
+    page.getByRole("link", { name: "Ask Nexadly", exact: true }),
   ]) {
     await control.hover();
     await expect(control).toHaveCSS("background-color", "rgb(27, 27, 31)");
@@ -531,6 +532,7 @@ test("Customer navigation discovers existing modules and search respects disable
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/dashboard");
   const navigation = page.getByRole("navigation", { name: "Portal navigation", exact: true });
+  await expandSidebar(page);
   await expect(navigation.getByRole("link", { name: "Connected channels", exact: true })).toHaveAttribute("href", "/channels");
   await expect(navigation.getByRole("link", { name: "Meta Ads", exact: true })).toHaveAttribute("href", "/meta-ads");
   await expect(navigation.getByRole("link", { name: "Knowledge bases", exact: true })).toHaveAttribute("href", "/knowledge-base");
@@ -541,7 +543,8 @@ test("Customer navigation discovers existing modules and search respects disable
   await search.getByRole("searchbox").fill("Knowledge bases");
   await expect(search.getByRole("link", { name: /Knowledge bases/ })).toHaveAttribute("href", "/knowledge-base");
   await search.getByRole("searchbox").fill("Social publishing");
-  await expect(search.getByRole("link")).toHaveCount(0);
+  // Only the information page may appear, never the disabled product itself.
+  await expect(search.locator('a[href="/social"], a[href^="/social?"]')).toHaveCount(0);
 });
 
 test("Channels reads the connected Facebook page from the social accounts endpoint", async ({ page, baseURL }) => {

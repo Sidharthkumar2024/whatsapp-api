@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
+import { expandSidebar } from "./helpers";
 
 test("Growth tools navigation keeps the sidebar position without reloading the document", async ({ page, baseURL }) => {
   const origin = new URL(baseURL!).origin;
@@ -17,6 +18,7 @@ test("Growth tools navigation keeps the sidebar position without reloading the d
   await page.goto("/qr-codes");
   const sidebar = page.getByRole("navigation", { name: "Portal navigation", exact: true }).first();
   const growth = sidebar.getByRole("link", { name: "Growth tools", exact: true });
+  await expandSidebar(page);
   await growth.scrollIntoViewIfNeeded();
   await page.evaluate(() => { document.documentElement.dataset.navigationDocument = "same-document"; });
   const initialTop = await sidebar.evaluate((element) => element.scrollTop);

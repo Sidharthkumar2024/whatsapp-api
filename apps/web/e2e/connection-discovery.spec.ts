@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { showCustomerTools } from "./helpers";
 
 async function fixture(page: Page, baseURL: string, options: { readiness?: boolean | "unknown"; popup?: "blocked" | "success" | "error" | "waiting" | "closed"; invalidUrl?: boolean } = {}) {
   const origin = new URL(baseURL).origin;
@@ -46,7 +47,7 @@ for (const readiness of [false, "unknown"] as const) test(`Social shows unavaila
 });
 
 test("Instagram account entry separates publishing and scheduling from DM credentials", async ({ page, baseURL }) => {
-  const state = await fixture(page, baseURL!); await page.goto("/instagram?view=account");
+  const state = await fixture(page, baseURL!); await showCustomerTools(page, baseURL!); await page.goto("/instagram?view=account");
   await expect(page.getByRole("heading", { name: "Account settings", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Connect Instagram for publishing", exact: true })).toHaveAttribute("href", "/social#social-accounts-heading");
   await expect(page.getByRole("link", { name: "Schedule Instagram posts", exact: true })).toHaveAttribute("href", "/social#social-posts-heading");

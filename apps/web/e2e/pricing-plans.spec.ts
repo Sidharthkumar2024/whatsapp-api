@@ -420,14 +420,14 @@ test("public pricing uses live annual tiers and compares the configured WhatsApp
   await page.goto("/pricing");
   await expect(page.getByRole("heading", { name: "Free Forever", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Create free account", exact: true })).toHaveAttribute("href", /\/signup$/);
-  await expect(page.getByRole("link", { name: "Buy now", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^Buy (Solo|Growth|Pro)$/ })).toHaveCount(0);
   publish();
 
-  const paidLinks = page.getByRole("link", { name: "Buy now", exact: true });
+  const paidLinks = page.getByRole("link", { name: /^Buy (Solo|Growth|Pro)$/ });
   await expect(paidLinks).toHaveCount(3);
-  await expect(paidLinks.nth(0)).toHaveAttribute("href", /\/signup\?billing=1&plan=SOLO$/);
-  await expect(paidLinks.nth(1)).toHaveAttribute("href", /\/signup\?billing=1&plan=GROWTH$/);
-  await expect(paidLinks.nth(2)).toHaveAttribute("href", /\/signup\?billing=1&plan=PRO$/);
+  await expect(paidLinks.nth(0)).toHaveAttribute("href", /\/signup\?billing=1&plan=plan-solo$/);
+  await expect(paidLinks.nth(1)).toHaveAttribute("href", /\/signup\?billing=1&plan=plan-growth$/);
+  await expect(paidLinks.nth(2)).toHaveAttribute("href", /\/signup\?billing=1&plan=plan-pro$/);
   const capacityRow = page.getByRole("row").filter({ hasText: "Connected WhatsApp numbers" });
   await expect(capacityRow.getByRole("cell")).toHaveText(["1", "1", "5", "10"]);
   await expect(page.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "Price", exact: true }) }).getByRole("cell"))
@@ -471,7 +471,7 @@ test("Billing keeps the requested tier selected and locks the other tier during 
   expect(requests).toEqual([{ planId: pro.id }]);
 });
 
-test("Billing opens a configured monthly catalog plan and never exposes a quarterly cycle filter", async ({ page, baseURL }) => {
+test("Billing opens a configured monthly catalog plan and keeps quarterly plans behind their own filter", async ({ page, baseURL }) => {
   const monthly = { ...solo, id: "fixture-monthly", name: "MONTHLY_FIXTURE", displayName: "Monthly fixture", priceInPaisa: 45_600, billingCycle: "monthly" };
   const quarterly = { ...monthly, id: "fixture-quarterly", name: "QUARTERLY_FIXTURE", displayName: "Quarterly fixture", billingCycle: "quarterly" };
   const { requests } = await mockPlans(page, baseURL!, { billingPlans: [...plans, monthly, quarterly] });
@@ -479,7 +479,8 @@ test("Billing opens a configured monthly catalog plan and never exposes a quarte
   await expect(page.getByRole("button", { name: "Monthly", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("region", { name: "Available plans" })).toContainText("₹456 / month");
   await expect(page.getByRole("heading", { name: "Solo", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Quarterly", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Quarterly", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("heading", { name: "Quarterly fixture", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Request this plan" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Plan change requested for Monthly fixture." })).toBeVisible();
   await expect(page.getByRole("button", { name: "Monthly", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -645,7 +646,7 @@ test("Reseller customers can review platform plans and send a plan request throu
   });
   await page.setViewportSize({ width: 390, height: 840 });
   await page.goto(`/dashboard/billing?checkout=${checkoutId}`);
-  await expect(page.getByRole("heading", { name: "Nexa Flow reseller plans", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Nexadly reseller plans", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Partner payment options", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Buy Now", exact: true })).toHaveCount(0);
   const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Growth", exact: true }) });

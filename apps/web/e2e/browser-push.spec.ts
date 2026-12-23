@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openInboxFilters } from "./helpers";
 
 // Native notifications require the full Chromium browser in headless mode.
 test.use({ channel: "chromium" });
@@ -134,6 +135,7 @@ test("Inbox opens desktop notification controls without a permission prompt", as
   });
   const toggle = page.getByRole("button", { name: "Desktop notifications", exact: true });
   await expect(browserSettings(page)).toHaveCount(0);
+  await openInboxFilters(page);
   await toggle.click();
   await expect(browserSettings(page).getByRole("status")).toHaveText("Keep Inbox open in a background tab to receive desktop alerts.");
   expect(await page.evaluate(() => Notification.permission)).toBe("default");
@@ -151,7 +153,7 @@ test("Inbox opens desktop notification controls without a permission prompt", as
   fixture.setUnread(3);
   await refresh.click();
   await expect.poll(async () => (await readControl()).notices).toEqual([
-    { title: "Nexa Flow", body: "You have a new unread WhatsApp chat." },
+    { title: "Nexadly", body: "You have a new unread WhatsApp chat." },
   ]);
   fixture.setConfigEnabled(true);
   fixture.setUnread(4);

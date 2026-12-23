@@ -162,7 +162,7 @@ test("an explicitly edited paid amount takes precedence over the displayed settl
 for (const target of [
   { route: "/recharge-requests", api: paths.recharge }, { route: "/currency-rates", api: paths.currency }, { route: "/ai-prompts", api: paths.prompts }, { route: "/ai-template-categories", api: paths.categories }, { route: "/cms", api: paths.cms },
 ]) test(`${target.route} failed initial read blocks mutations and allows deliberate retry`, async ({ page, baseURL }) => {
-  const state = await fixture(page, baseURL!); state.fail.add(`GET ${target.api}`); await page.goto(target.route); await expect(message(page, "Temporary fixture failure. Your draft is kept.")).toBeVisible();
+  const state = await fixture(page, baseURL!); state.fail.add(`GET ${target.api}`); await page.goto(target.route); await expect(message(page, "Temporary fixture failure. Your draft is kept.").first()).toBeVisible();
   for (const control of await page.getByRole("button", { name: /^(Add rate|Create rate|Create category|Create template|Create draft)$/ }).all()) await expect(control).toBeDisabled(); expect(state.writes).toEqual([]);
   if (target.route === "/cms") await capture(page, "owner-cms-read-failure.png");
   state.fail.clear(); await page.getByRole("button", { name: "Retry page data", exact: true }).click(); await expect(page.getByRole("button", { name: "Retry page data", exact: true })).toHaveCount(0); expect(state.writes).toEqual([]);

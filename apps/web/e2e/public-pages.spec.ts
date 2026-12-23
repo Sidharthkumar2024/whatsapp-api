@@ -28,12 +28,12 @@ test.describe("public pages render without auth", () => {
   test("landing page presents the shared inbox and free signup", async ({ page }) => {
     await page.goto("/");
     await expect(
-      page.getByRole("heading", { level: 1, name: /Every chat, every sale,.*one connected inbox/ }),
+      page.getByRole("heading", { level: 1, name: /Sell and support\s*on WhatsApp/ }),
     ).toBeVisible();
     await expect(page.locator("#features").getByRole("heading", { level: 2 })).toBeVisible();
-    await expect(page.locator("header").getByRole("link", { name: "Nexa Flow", exact: true })).toHaveAttribute("href", "/");
+    await expect(page.locator("header").getByRole("link", { name: "Nexadly home", exact: true })).toHaveAttribute("href", "/");
     await expect(page.getByRole("main").getByRole("link", { name: "Start free", exact: true }).first()).toHaveAttribute("href", /\/signup$/);
-    await expect(page.getByRole("link", { name: "Android & iPhone", exact: true })).toHaveAttribute("href", "/mobile");
+    await expect(page.locator("footer").getByRole("link", { name: "Android app", exact: true })).toHaveAttribute("href", "/mobile");
   });
 
   test("desktop landing menus open and close by pointer and keyboard", async ({ page }) => {
@@ -50,7 +50,7 @@ test.describe("public pages render without auth", () => {
     await page.keyboard.press("Enter");
     await expect(inbox).toBeVisible();
     await page.keyboard.press("Tab");
-    await expect(inbox).toBeFocused();
+    await expect(navigation.locator("details[open] a").first()).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(product).toBeFocused();
     await expect(inbox).toBeHidden();
@@ -143,9 +143,9 @@ test.describe("public pages render without auth", () => {
 
   test("current landing features and every FAQ respond to pointer and keyboard", async ({ page }) => {
     await page.goto("/");
-    await page.getByRole("link", { name: "See how it works", exact: true }).click();
-    await expect(page).toHaveURL(/\/#features$/);
-    await expect(page.locator("#features").getByRole("heading", { level: 2 })).toBeInViewport();
+    await page.getByRole("link", { name: "Explore features", exact: true }).click();
+    await expect(page).toHaveURL(/\/#all-features$/);
+    await expect(page.locator("#all-features").getByRole("heading", { level: 2 })).toBeInViewport();
     const faq = page.locator("#faq");
     const questions = faq.getByRole("button");
     await expect(questions).toHaveCount(6);
@@ -169,7 +169,7 @@ test.describe("public pages render without auth", () => {
 
     await expect(page.getByRole("status").filter({ hasText: "Paid plans are temporarily unavailable" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Create free account" })).toHaveAttribute("href", /\/signup$/);
-    await expect(page.getByRole("link", { name: "Ask about enterprise pricing" })).toHaveAttribute("href", "/contact-us");
+    await expect(page.getByRole("link", { name: "Talk to our support team" }).first()).toHaveAttribute("href", "/contact-us");
     await expect(page.getByRole("table").getByRole("columnheader")).toHaveCount(2);
   });
 

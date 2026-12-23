@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { holdReplacementAccount } from "./fixtures/heldReplacementAccount";
+import { showCustomerTools } from "./helpers";
 
 async function fixture(page: Page, baseURL: string, options: { role?: string; permissions?: string[]; capability?: boolean; handle?: (route: Route, path: string) => Promise<boolean | void> } = {}) {
   const origin = new URL(baseURL).origin;
@@ -87,6 +88,7 @@ test("a late previous-workspace capability cannot enable actions before replacem
 
 test("manual Google reporting and ad planning remain available without an AI connection", async ({ page, baseURL }) => {
   const state = await fixture(page, baseURL!);
+  await showCustomerTools(page, baseURL!);
   await page.goto("/google-ads");
   await expect(page.getByText("Connection, reporting and manual ad planning do not require an AI provider.", { exact: false })).toBeVisible();
   await page.getByRole("link", { name: "Plan an ad", exact: true }).click();

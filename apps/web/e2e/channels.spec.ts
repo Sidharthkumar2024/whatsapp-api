@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
+import { expandSidebar, showCustomerTools } from "./helpers";
 
 const paths = {
   wa: "/api/v1/whatsapp/config", signup: "/api/v1/whatsapp/embedded-signup/config",
@@ -62,6 +63,7 @@ async function readable(locator: Locator) {
 test("channels show branded saved settings, real setup actions and visible commerce without automatic writes", async ({ page, baseURL }) => {
   test.setTimeout(60_000); // The first visit may compile either route on the shared dev server.
   const { calls, writes } = await fixture(page, baseURL!);
+  await showCustomerTools(page, baseURL!);
   await page.goto("/channels");
   await expect(page.getByRole("heading", { name: "Connected channels", exact: true })).toBeVisible();
   for (const name of ["WhatsApp", "Instagram DMs", "Facebook Messenger"]) await expect(card(page, name).getByText("Settings saved", { exact: true })).toBeVisible();
@@ -71,16 +73,17 @@ test("channels show branded saved settings, real setup actions and visible comme
   await expect(card(page, "WhatsApp").getByText(/Meta sign-in is configured/)).toBeVisible();
   await expect(card(page, "Instagram DMs").getByText(/publishing sign-in below does not enable DMs/)).toBeVisible();
   for (const provider of ["whatsapp", "instagram", "messenger"]) await expect(page.locator(`[data-provider-icon="${provider}"] svg path`)).toHaveAttribute("d", /M/);
-  for (const [label, href] of [["Manage WhatsApp", "/whatsapp-settings"], ["Manage Instagram", "/instagram"], ["Manage Facebook Pages", "/social"], ["Set up website chat", "/webchat"], ["Open Shopify hub", "/integrations/shopify"], ["Open store integrations", "/integrations"], ["Open orders & catalogs", "/commerce"]]) await expect(page.getByRole("link", { name: label, exact: true })).toHaveAttribute("href", href);
+  for (const [label, href] of [["Manage WhatsApp", "/whatsapp-settings"], ["Manage Instagram", "/instagram?view=account"], ["Manage Facebook Pages", "/social"], ["Set up website chat", "/webchat"], ["Open Shopify hub", "/integrations/shopify"], ["Open store integrations", "/integrations"], ["Open orders & catalogs", "/commerce"]]) await expect(page.getByRole("link", { name: label, exact: true })).toHaveAttribute("href", href);
   await expect(card(page, "Ecommerce & store integrations").getByRole("heading", { name: "WooCommerce", exact: true })).toBeVisible();
   const navigation = page.getByRole("navigation", { name: "Portal navigation", exact: true });
+  await expandSidebar(page);
   await expect(navigation.getByRole("link", { name: "Website live chat", exact: true })).toHaveCount(1);
   await expect(navigation.getByRole("link", { name: "Commerce", exact: true })).toHaveAttribute("href", "/commerce");
   for (const path of Object.values(paths)) expect(calls).toContain(path);
   expect(calls.some(path => /oauth\/start|subscribe|register/.test(path))).toBe(false);
   expect(writes).toEqual([]);
   await page.getByRole("link", { name: "Manage Instagram", exact: true }).click();
-  await expect(page).toHaveURL(/\/instagram$/, { timeout: 30_000 });
+  await expect(page).toHaveURL(/\/instagram\?view=account$/, { timeout: 30_000 });
 });
 
 test("incomplete saved tokens and expired credentials need attention rather than a connected claim", async ({ page, baseURL }) => {
@@ -114,6 +117,7 @@ test("empty accounts provide actual setup links and do not imply web chat is ins
     await route.fulfill({ json: { success: true, data: empty[path] } });
     return true;
   } });
+  await showCustomerTools(page, baseURL!);
   await page.goto("/channels");
   await expect(page.getByRole("link", { name: "Set up WhatsApp", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Set up Instagram", exact: true })).toBeVisible();

@@ -75,7 +75,7 @@ test("the assignment shortcut retains a selected customer outside the first dire
   const form = assign(page); await expect(form.getByRole("combobox", { name: "Tenant", exact: true })).toHaveValue("c0000000000000000000000007");
   await page.getByRole("link", { name: "Assign plan", exact: true }).click();
   await form.getByRole("button", { name: "Create Subscription", exact: true }).click();
-  expect(f.state.writes).toEqual([{ tenantId: "c0000000000000000000000007", planId: "growth", status: "ACTIVE" }]); expect(f.state.tenantReads).toBeGreaterThan(0);
+  await expect.poll(() => f.state.writes).toEqual([{ tenantId: "c0000000000000000000000007", planId: "growth", status: "ACTIVE" }]); expect(f.state.tenantReads).toBeGreaterThan(0);
 });
 
 test("a missing explicitly selected customer never falls back to another assignment", async ({ page, baseURL }) => {

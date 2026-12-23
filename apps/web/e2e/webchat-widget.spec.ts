@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { buildWebchatWidgetJs, type WebchatWidgetOptions } from "../../api/src/services/webchatWidget.service";
+import { introduceVisitor } from "./helpers";
 
 async function widgetFixture(page: Page, baseURL: string, options: WebchatWidgetOptions = {}, blockedStorage = false, preview = false, flags: { holdAck?: boolean; failAck?: boolean; choices?: boolean } = {}) {
   const origin = new URL(baseURL).origin;
@@ -25,6 +26,8 @@ async function widgetFixture(page: Page, baseURL: string, options: WebchatWidget
     if (url.pathname === "/widget-audit") return route.fulfill({ contentType: "text/html; charset=utf-8", body: `<!doctype html><html style="color-scheme:dark"><head><meta charset="utf-8"></head><body><script src="${origin}/api/v1/public/webchat/fixture/widget.js" ${preview ? "data-nx-webchat-preview" : ""}></script></body></html>` });
     if (url.pathname.endsWith("/widget.js")) return route.fulfill({ contentType: "application/javascript", body: buildWebchatWidgetJs("fixture", { title: "Website support", ...options }) });
     if (url.pathname.endsWith("/message")) {
+      // The visitor's introduction always succeeds and is not a chat message.
+      if (String(request.postDataJSON().text).startsWith("Live chat enquiry")) return route.fulfill({ status: 201, json: { success: true, data: { messageId: "introduction" } } });
       posts.push(request.postDataJSON());
       const messageId = `visitor-confirmed-${posts.length}`;
       await ack;
@@ -49,6 +52,7 @@ test("native widget survives blocked storage, keeps one session and closes live 
   const launcher = page.getByRole("button", { name: "Website support", exact: true });
   await launcher.click();
   await expect(launcher).toHaveAttribute("aria-expanded", "true");
+  await introduceVisitor(page);
   const input = page.getByRole("textbox", { name: "Message", exact: true });
   await expect(input).toBeFocused();
   await expect(input).toHaveAttribute("maxlength", "4096");
@@ -77,6 +81,7 @@ for (const [color, foreground] of [["#ffffff", "rgb(0, 0, 0)"], ["#000000", "rgb
     const launcher = page.getByRole("button", { name: "Website support", exact: true });
     expect(await launcher.evaluate(element => getComputedStyle(element).left)).toBe("20px");
     await launcher.click();
+    await introduceVisitor(page);
     expect(await page.getByRole("button", { name: "Send", exact: true }).evaluate(element => getComputedStyle(element).color)).toBe(foreground);
     expect(await page.getByRole("textbox", { name: "Message", exact: true }).evaluate(element => ({ color: getComputedStyle(element).color, background: getComputedStyle(element).backgroundColor, scheme: getComputedStyle(element).colorScheme }))).toEqual({ color: "rgb(15, 23, 42)", background: "rgb(255, 255, 255)", scheme: "light" });
     await page.getByRole("button", { name: "Close chat", exact: true }).click();
@@ -86,6 +91,7 @@ for (const [color, foreground] of [["#ffffff", "rgb(0, 0, 0)"], ["#000000", "rgb
 test("native preview stays read-only without storage, polling or live streams", async ({ page, baseURL }) => {
   const fixture = await widgetFixture(page, baseURL!, {}, true, true);
   await page.getByRole("button", { name: "Website support", exact: true }).click();
+  await introduceVisitor(page);
   await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Close chat", exact: true })).toBeFocused();
@@ -99,6 +105,7 @@ for (const failAck of [false, true]) {
     const fixture = await widgetFixture(page, baseURL!, {}, false, false, { holdAck: true, failAck });
     const launcher = page.getByRole("button", { name: "Website support", exact: true });
     await launcher.click();
+    await introduceVisitor(page);
     const input = page.getByRole("textbox", { name: "Message", exact: true });
     await input.fill("A delayed message");
     await page.getByRole("button", { name: "Send", exact: true }).click();
@@ -124,6 +131,7 @@ for (const failAck of [false, true]) test(`native quick choice reconciles persis
   const fixture = await widgetFixture(page, baseURL!, {}, false, false, { holdAck: true, failAck, choices: true });
   const launcher = page.getByRole("button", { name: "Website support", exact: true });
   await launcher.click();
+  await introduceVisitor(page);
   await page.getByRole("button", { name: "Pricing", exact: true }).click();
   await expect.poll(() => fixture.posts.length).toBe(1);
   await page.getByRole("button", { name: "Close chat", exact: true }).click();

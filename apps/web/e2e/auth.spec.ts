@@ -104,8 +104,13 @@ async function mockGoogleSignup(page: Page, baseURL: string, mode: "complete" | 
     if (hostname === "whatsapp.nexadly.com" && pathname === "/dashboard/billing") {
       return route.fulfill({ contentType: "text/html", body: "<h1>Subscription fixture</h1>" });
     }
-    const response = await route.fetch({ url: new URL(pathname + search, baseURL).href, headers: { ...route.request().headers(), host: hostname }, maxRedirects: 0 });
-    await route.fulfill({ response });
+    // A prefetch can still be in flight when the test ends and closes the page.
+    try {
+      const response = await route.fetch({ url: new URL(pathname + search, baseURL).href, headers: { ...route.request().headers(), host: hostname }, maxRedirects: 0 });
+      await route.fulfill({ response });
+    } catch (error) {
+      if (!page.isClosed() && !/has been closed/.test(String(error))) throw error;
+    }
   });
   await page.route(`${origins.api}/**`, async (route) => {
     const request = route.request();
@@ -298,10 +303,10 @@ test("verification success shows a readable login action and keeps the selected 
 
   const continueLink = page.getByRole("link", { name: "Continue to login" });
   await expect(continueLink).toBeInViewport();
-  await expect(continueLink).toHaveCSS("background-color", "rgb(52, 87, 27)");
+  await expect(continueLink).toHaveCSS("background-color", "rgb(21, 128, 61)");
   await expect(continueLink).toHaveCSS("color", "rgb(255, 255, 255)");
   await continueLink.hover();
-  await expect(continueLink).toHaveCSS("background-color", "rgb(39, 67, 19)");
+  await expect(continueLink).toHaveCSS("background-color", "rgb(22, 101, 52)");
   await continueLink.click();
   await expect(page).toHaveURL(new URL("/login?billing=1&plan=GROWTH", baseURL).toString());
 });

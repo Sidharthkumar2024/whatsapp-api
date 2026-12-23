@@ -4,9 +4,9 @@ import { ANDROID_PREVIEW_APK_URL, ANDROID_PREVIEW_VERSION } from "../src/lib/por
 test("mobile page presents native availability and keeps browser guides secondary", async ({ page }) => {
   await page.goto("/mobile");
   await expect(page.getByRole("heading", { level: 1, name: "Your team inbox. Ready to go." })).toBeVisible();
-  const download = page.getByRole("link", { name: "Download Android preview", exact: true });
+  const download = page.getByRole("link", { name: "Play Store — current Android APK download", exact: true });
   await expect(download).toHaveAttribute("href", ANDROID_PREVIEW_APK_URL);
-  await expect(download).toHaveAttribute("href", "https://whatsapp.nexadly.com/downloads/Nexa-Flow-Preview-0.2.9.apk");
+  await expect(download).toHaveAttribute("href", `https://whatsapp.nexadly.com/downloads/Nexa-Flow-Preview-${ANDROID_PREVIEW_VERSION}.apk`);
   await expect(page.getByText(`Android preview ${ANDROID_PREVIEW_VERSION}`, { exact: false })).toBeVisible();
   expect((await download.boundingBox())?.height).toBeGreaterThanOrEqual(48);
 
@@ -38,7 +38,7 @@ test("mobile page presents native availability and keeps browser guides secondar
 test("native download and browser guide buttons fit a narrow phone", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/mobile");
-  const download = page.getByRole("link", { name: "Download Android preview", exact: true });
+  const download = page.getByRole("link", { name: "Play Store — current Android APK download", exact: true });
   await expect(download).toBeVisible();
   const button = await download.boundingBox();
   expect(button?.height).toBeGreaterThanOrEqual(48);

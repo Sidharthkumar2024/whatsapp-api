@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { buildWebchatWidgetJs } from "../../api/src/services/webchatWidget.service";
+import { introduceVisitor } from "./helpers";
 
 test("native Website quick replies send stable choice identity and retry the same inbound safely", async ({ page, baseURL }) => {
   const origin = new URL(baseURL!).origin;
@@ -14,6 +15,7 @@ test("native Website quick replies send stable choice identity and retry the sam
       { id: "nxb_fixture_0", title: "<b>Help</b>" }, { id: "nxb_fixture_1", title: "Pricing" }, { id: "invalid", title: "An unsupported choice with a very long title" },
     ] } }] } });
     if (url.pathname.endsWith("/message") && request.method() === "POST") {
+      if (request.postDataJSON().text.startsWith("Live chat enquiry")) return route.fulfill({ status: 201, json: { success: true, data: { messageId: "introduction" } } });
       posts.push(request.postDataJSON());
       return route.fulfill({ status: posts.length === 1 ? 503 : 201, json: { success: posts.length > 1, data: { messageId: "native-inbound" } } });
     }
@@ -21,6 +23,7 @@ test("native Website quick replies send stable choice identity and retry the sam
   });
   await page.goto("/native-widget-test", { waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: "Native support", exact: true }).click();
+  await introduceVisitor(page);
   const choice = page.getByRole("button", { name: "<b>Help</b>", exact: true });
   await expect(choice).toBeVisible();
   await expect(page.locator("button b")).toHaveCount(0);
@@ -83,7 +86,8 @@ test("widget preview updates inside its frame without removing portal buttons or
   await expect(launcher.locator('svg[aria-hidden="true"]')).toBeVisible();
   await expect(launcher).toHaveText("");
   await frame.getByRole("button", { name: "Support & welcome", exact: true }).click();
-  await expect(frame.getByText('Hello <friend> & welcome', { exact: true })).toBeVisible();
+  await expect(frame.getByText('Hello <friend> & welcome', { exact: true }).filter({ visible: true })).toBeVisible();
+  await introduceVisitor(frame);
   await expect(frame.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
   await expect(shellSearch).toBeVisible();
   await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.reject(new Error("Clipboard blocked")) } }));

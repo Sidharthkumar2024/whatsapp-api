@@ -97,7 +97,7 @@ test("a replaced browser account cannot save an old Meta authorization",async({p
 test("saving has no Cancel control and duplicate Meta completion cannot save twice",async({page,baseURL})=>{
   const f=await fixture(page,baseURL!,"hold-save");await page.goto("/whatsapp-settings");await connectButton(page).click();await finish(page);
   await expect(page.getByRole("button",{name:"Connecting…",exact:true})).toBeDisabled();await expect(page.getByRole("button",{name:"Cancel Meta setup"})).toHaveCount(0);
-  await finish(page);await expect.poll(()=>f.writes.length).toBe(1);f.releaseSave();await expect(page.getByRole("status").filter({hasText:"connected"})).toBeVisible();expect(f.writes).toHaveLength(1);
+  await finish(page);const saves=()=>f.writes.filter(write=>write.path.endsWith("/embedded-signup"));await expect.poll(()=>saves().length).toBe(1);f.releaseSave();await expect(page.getByRole("status").filter({hasText:"connected"})).toBeVisible();expect(saves()).toHaveLength(1);
 });
 test("a two-stage Meta bootstrap cannot enable or retain a stale login stub",async({page,baseURL})=>{
   const f=await fixture(page,baseURL!,"bootstrap");await page.goto("/whatsapp-settings");await expect(connectButton(page)).toBeDisabled();expect(await page.evaluate(()=>Object.prototype.hasOwnProperty.call(window.FB,"__buffer"))).toBe(true);expect(f.writes).toEqual([]);

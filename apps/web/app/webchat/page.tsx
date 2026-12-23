@@ -195,7 +195,7 @@ export default function WebchatAdminPage() {
         <h2 className="text-sm font-semibold text-[var(--nx-text)]">Widget preview</h2>
         <p className="text-xs text-[var(--nx-muted)]">Open the chat bubble to see your greeting. This preview does not send messages.</p>
         {previewState === "error" ? <p role="alert" className="text-sm text-[var(--nx-danger-text)]">Widget preview could not load. Check the API connection, then choose Refresh preview.</p> : <p role="status" className="text-xs text-[var(--nx-muted)]">{previewState === "ready" ? "Preview ready." : "Loading widget preview…"}</p>}
-        <iframe ref={frameRef} key={previewKey} title="Website chat preview" sandbox="allow-scripts" srcDoc={previewDocument} className="h-[30rem] w-full rounded-md border border-[var(--nx-border)] bg-slate-100" />
+        <iframe ref={frameRef} key={previewKey} title="Website chat preview" sandbox="allow-scripts allow-forms" srcDoc={previewDocument} className="h-[30rem] w-full rounded-md border border-[var(--nx-border)] bg-slate-100" />
       </section>}
     </DashboardShell>
   );

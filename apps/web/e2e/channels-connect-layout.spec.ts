@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { showCustomerTools } from "./helpers";
 
 async function fixture(page: Page, baseURL: string, options: {
   empty?: boolean; unavailable?: boolean; restricted?: boolean; telegram?: boolean;
@@ -43,6 +44,7 @@ const connections = (page: Page) => page.getByRole("region", { name: "Saved chan
 
 test("saved channel connections use public configuration fields and canonical review actions", async ({ page, baseURL }) => {
   const f = await fixture(page, baseURL!);
+  await showCustomerTools(page, baseURL!);
   await page.goto("/channels");
   const table = connections(page);
   await expect(table.getByRole("columnheader")).toHaveText(["Channel", "Connection details", "Status", "Actions"]);

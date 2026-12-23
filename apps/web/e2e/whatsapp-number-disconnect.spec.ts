@@ -82,7 +82,7 @@ test("extra-number actions show its Meta health and require typed disconnect con
   await expect(confirm.getByRole("alert")).toHaveText("Retry disconnecting this number.");
   await disconnect.click();
   await expect(confirm).toBeHidden();
-  await expect(page.getByRole("status")).toHaveText("Number disconnected from Nexa Flow.");
+  await expect(page.getByRole("status")).toHaveText("Number disconnected from Nexadly.");
   expect(writes).toEqual(Array.from({ length: 2 }, () => ({ path: `${base}/${extra.id}`, body: { status: "DISABLED" } })));
 
   await page.goto(`/whatsapp-numbers/${primary.id}?tab=move&section=disconnect`);

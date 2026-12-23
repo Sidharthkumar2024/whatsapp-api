@@ -39,7 +39,8 @@ async function success(route: Route, data: unknown) {
 
 async function readableText(locator: Locator) {
   await expect(locator).toBeVisible();
-  const contrast = await locator.evaluate(element => {
+  // Colours animate after a theme change; wait for the settled contrast.
+  await expect.poll(() => locator.evaluate(element => {
     let parent: Element | null = element;
     let background = "rgb(255, 255, 255)";
     while (parent) {
@@ -54,8 +55,7 @@ async function readableText(locator: Locator) {
     const text = luminance(getComputedStyle(element).color);
     const surface = luminance(background);
     return (Math.max(text, surface) + 0.05) / (Math.min(text, surface) + 0.05);
-  });
-  expect(contrast).toBeGreaterThanOrEqual(4.5);
+  })).toBeGreaterThanOrEqual(4.5);
 }
 
 test("webhook setup is explicit, preserves partial outcomes and can be repeated safely", async ({ page, baseURL }) => {
@@ -207,6 +207,7 @@ test("failed webhook verification can retry while unavailable setup stays disabl
   });
   await page.goto("/integrations/shopify");
   await expect(page.getByRole("status").filter({ hasText: "Checking Shopify webhook subscriptions" })).toBeVisible();
+  await expect.poll(() => Boolean(finishRead)).toBe(true);
   finishRead!();
   await expect(page.getByRole("alert").filter({ hasText: "Shopify access could not be checked" })).toBeVisible();
   await page.getByRole("button", { name: "Retry webhook readiness" }).click();

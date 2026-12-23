@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page, type Request, type Route } from "@playwright/test";
+import { expandSidebar } from "./helpers";
 
 type Role = "BUSINESS_ADMIN" | "TEAM_LEAD" | "AGENT" | "SUPER_ADMIN";
 type Fixture = (request: Request, url: URL, reply: (data: unknown, status?: number) => Promise<void>) => Promise<void> | undefined;
@@ -45,6 +46,7 @@ test("Customer Settings reflects the current role and blocks owner-only integrat
   });
   await page.goto("/dashboard/settings");
   const settingsNav = page.getByRole("navigation", { name: "Portal navigation" });
+  await expandSidebar(page);
   await expect(settingsNav.getByRole("link", { name: "Account profile", exact: true })).toBeVisible();
   await expect(settingsNav.getByRole("link", { name: "Security", exact: true })).toBeVisible();
   for (const href of ["/dashboard/billing", "/dashboard/wallet", "/whatsapp-settings", "/dashboard/integrations", "/settings/support-access", "/call-assistants"]) {
@@ -96,6 +98,7 @@ test("The business owner keeps the account, integration, and support access cont
   });
   await page.goto("/dashboard/settings");
   const nav = page.getByRole("navigation", { name: "Portal navigation" });
+  await expandSidebar(page);
   await expect(nav.getByRole("link", { name: "WhatsApp numbers", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Billing", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Integrations", exact: true })).toBeVisible();
@@ -236,6 +239,7 @@ test("Quick replies search, order and edit preserve the separate create draft", 
   });
 
   await page.goto("/reports/overview");
+  await expandSidebar(page);
   await page.getByRole("link", { name: "Quick replies", exact: true }).click();
   await expect(page).toHaveURL(/\/canned-replies$/);
   await expect(page.getByRole("heading", { name: "Quick replies", exact: true })).toBeVisible();
@@ -830,6 +834,7 @@ test("Team Lead sees Reports and Agents & roles while owner-only pages are unava
   await page.goto("/reports/overview");
   const nav = page.getByRole("navigation", { name: "Portal navigation" });
   await expect(nav.getByRole("button", { name: "Account", exact: true })).toBeVisible();
+  await expandSidebar(page);
   await expect(nav.getByRole("link", { name: "Analytics & Reports", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Agents & roles", exact: true })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Product marketplace", exact: true })).toHaveCount(0);

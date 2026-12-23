@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openInboxFilters } from "./helpers";
 
 async function inboxFixture(page: Page, baseURL: string, options: { expired?: boolean; channel?: string; failCreate?: boolean; createError?: { status: number; code: string; message: string } } = {}) {
   const origin = new URL(baseURL).origin;
@@ -60,6 +61,7 @@ test("Inbox payment requires explicit review/send and uses provider refresh for 
   const fixture = await inboxFixture(page, baseURL!);
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.goto("/inbox");
+  await openInboxFilters(page);
   await page.getByRole("button", { name: "Toggle theme", exact: true }).click();
   let dialog = await openPayment(page);
   await dialog.getByLabel("Amount (INR)", { exact: true }).fill("499.501");

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { expandSidebar } from "./helpers";
 
 async function fixture(page: Page, baseURL: string, role = "BUSINESS_ADMIN", features: Record<string, boolean> = {}) {
   const origin = new URL(baseURL).origin;
@@ -25,6 +26,7 @@ test("required marketing destinations and distinct Instagram chatbot entry are v
   const { writes } = await fixture(page, baseURL!);
   await page.goto("/chatbot");
   const nav = page.getByRole("navigation", { name: "Portal navigation", exact: true });
+  await expandSidebar(page);
   for (const [name, href] of [["SMS marketing", "/sms"], ["Email marketing", "/email-marketing"], ["YouTube", "/youtube"], ["Instagram chatbot", "/instagram/chatbots"], ["Comment to DM", "/instagram"]]) {
     const link = nav.getByRole("link", { name, exact: true });
     await expect(link).toHaveCount(1); await expect(link).toHaveAttribute("href", href);
@@ -39,6 +41,7 @@ test("Instagram availability hides DM chatbot independently of Facebook comment 
   await fixture(page, baseURL!, "BUSINESS_ADMIN", { channelInstagram: false, channelMessenger: true });
   await page.goto("/chatbot");
   const nav = page.getByRole("navigation", { name: "Portal navigation", exact: true });
+  await expandSidebar(page);
   await expect(nav.getByRole("link", { name: "Instagram chatbot", exact: true })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "Comment to DM", exact: true })).toHaveAttribute("href", "/instagram");
   await expect(page.getByRole("navigation", { name: "Chatbot workspaces", exact: true }).getByRole("link", { name: "Instagram chatbot", exact: true })).toHaveCount(0);
@@ -50,6 +53,7 @@ test("Team Leads keep AI access without links or reads for restricted visual and
   const list = page.getByRole("region", { name: "Saved chatbots", exact: true });
   await expect(list).toHaveCount(0);
   const sidebar = page.getByRole("navigation", { name: "Portal navigation", exact: true });
+  await expandSidebar(page);
   await expect(sidebar.getByRole("link", { name: /^AI agents$/i })).toBeVisible();
   await expect(sidebar.getByRole("link", { name: "Instagram chatbot", exact: true })).toBeVisible();
   for (const name of ["Chatbots & flows", "SMS marketing", "Email marketing", "Social publishing", "YouTube", "Comment to DM"]) await expect(sidebar.getByRole("link", { name, exact: true })).toHaveCount(0);

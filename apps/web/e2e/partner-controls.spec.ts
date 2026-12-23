@@ -74,7 +74,7 @@ test("a reseller reserves an address explicitly and keeps the canonical sign-in 
   expect(writes).toHaveLength(0);
   await address.getByRole("button", { name: "Reserve address", exact: true }).click();
   await expect(address.getByRole("status")).toContainText("DNS, HTTPS and portal routing are pending");
-  await expect(address.getByRole("link", { name: "Open Nexa Flow sign-in", exact: true })).toHaveAttribute("href", "https://login.nexadly.com/login");
+  await expect(address.getByRole("link", { name: "Open Nexadly sign-in", exact: true })).toHaveAttribute("href", "https://login.nexadly.com/login");
   await expect(address.getByRole("link", { name: "Open reseller sign-in", exact: true })).toHaveCount(0);
   expect(writes).toHaveLength(1);
 });

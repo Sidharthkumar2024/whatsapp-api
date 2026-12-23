@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
+import { showCustomerTools } from "./helpers";
 const screenshots = process.env.NEXAFLOW_ACCEPTANCE_SCREENSHOTS;
 
 async function fixture(page: Page, baseURL: string, options: { enabled?: boolean; granted?: boolean; deniedCatalog?: boolean; readOnly?: boolean } = {}) {
@@ -56,7 +57,7 @@ test("read-only server capability keeps history and refresh but blocks every com
   await expect(page.getByText("price please", { exact: true })).toBeVisible(); expect(f.writes).toEqual([]);
 });
 test("missing Social Publishing catalog access shows a useful unavailable state without fake accounts", async ({ page, baseURL }) => {
-  const f = await fixture(page, baseURL!, { deniedCatalog: true }); await page.goto("/social/comment-replies");
+  const f = await fixture(page, baseURL!, { deniedCatalog: true }); await showCustomerTools(page, baseURL!); await page.goto("/social/comment-replies");
   const message = "Social reply automation is unavailable for this workspace. Ask your administrator to enable Social Publishing.";
   await expect(page.getByRole("alert").filter({ hasText: message })).toBeVisible();
   await expect(page.getByText("Product not found.", { exact: true })).toHaveCount(0);

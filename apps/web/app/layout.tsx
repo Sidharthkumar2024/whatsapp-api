@@ -63,6 +63,11 @@ export default function RootLayout({
           href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
           rel="stylesheet"
         />
+        {/* React keeps large streamed content hidden until its script runs.
+            Without JavaScript, show that content instead of the loading fallback. */}
+        <noscript>
+          <style dangerouslySetInnerHTML={{ __html: `div[hidden][id^="S:"]{display:block!important}[data-route-loading]{display:none!important}` }} />
+        </noscript>
       </head>
       <body className="h-full antialiased">
         <I18nProvider><AuthRecoveryProvider><WorkspaceBoundary>{children}</WorkspaceBoundary><WhatsAppCalling /></AuthRecoveryProvider></I18nProvider>

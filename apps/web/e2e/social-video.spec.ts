@@ -173,7 +173,7 @@ test("OAuth publishers expose only their supported destination and composer fiel
   await expect(composer).toBeVisible();
   await expect(youtube).toHaveCount(0);
   await expect(linkedin).toHaveCount(0);
-  await expect(connect).toHaveCount(0);
+  await expect(connect).toBeDisabled();
 
   enabled = true;
   await page.goto("/social?youtube=connected");

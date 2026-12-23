@@ -142,7 +142,7 @@ test("Provider routes creates exact tenant intent, toggles saved state, and canc
   });
   await page.goto("/provider-routes"); await page.getByRole("button", { name: /New route/ }).click(); await page.getByLabel("Tenant ID *", { exact: true }).fill("customer-a");
   await page.getByLabel("Phone number ID (optional)", { exact: true }).fill("phone-a"); await page.getByRole("button", { name: "Create route", exact: true }).click();
-  expect(writes[0]).toEqual({ method: "POST", path: "/api/v1/admin/provider-routes", body: { tenantId: "customer-a", providerKey: "META", phoneNumberId: "phone-a", config: null } });
+  await expect.poll(() => writes[0]).toEqual({ method: "POST", path: "/api/v1/admin/provider-routes", body: { tenantId: "customer-a", providerKey: "META", phoneNumberId: "phone-a", config: null } });
   const row = page.getByRole("row").filter({ hasText: "customer-a" }); await row.getByRole("button", { name: "Active", exact: true }).click(); await expect(row.getByRole("button", { name: "Disabled", exact: true })).toBeVisible();
   page.once("dialog", dialog => dialog.dismiss()); await row.getByRole("button", { name: "Delete", exact: true }).click(); expect(writes).toHaveLength(2);
   page.once("dialog", dialog => dialog.accept()); await row.getByRole("button", { name: "Delete", exact: true }).click(); await expect(page.getByRole("row").filter({ hasText: "customer-a" })).toHaveCount(0); expect(writes[2].method).toBe("DELETE");

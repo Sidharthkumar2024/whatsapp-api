@@ -23,7 +23,7 @@ test("public policies expose readable content, canonical URLs and deletion conta
     await expect(page.locator("article")).toContainText("Registered office");
     await expect(page.locator("article")).toContainText("D-13 KHNO.62/10/1, Nangli Vihar, Nangloi, New Delhi, West Delhi - 110041, Delhi, India");
     await expect(page.locator('article a[href="mailto:hello@nexadly.com"]')).toBeVisible();
-    for (const [link] of policies) await expect(page.locator(`footer a[href="${link}"]`)).toHaveCount(1);
+    for (const [link] of policies) await expect(page.locator(`footer a[href$="${link}"]`)).toHaveCount(1);
   }
   const sitemap = await request.get("/sitemap.xml");
   expect(sitemap.status()).toBe(200);
@@ -34,7 +34,7 @@ test("public policies expose readable content, canonical URLs and deletion conta
   await expect(page.locator("article")).toContainText("does not claim that submitting an email instantly or automatically erases all data");
   await page.goto("/refund-cancellation");
   await expect(page.locator("article")).toContainText("does not add a universal refund window");
-  await expect(page.locator("article")).toContainText("Cancelling Nexa Flow does not automatically cancel those provider services");
+  await expect(page.locator("article")).toContainText("Cancelling Nexadly does not automatically cancel those provider services");
   await page.goto("/privacy-policy");
   await expect(page.locator("article")).toContainText("does not use a shared Nexadly credit line");
 });

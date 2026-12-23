@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openInboxFilters } from "./helpers";
 
 const all = { WHATSAPP: true, INSTAGRAM: true, FACEBOOK: true, WEBCHAT: true, TELEGRAM: false as const };
 const revision = "2026-11-27T18:00:00.000Z";
@@ -49,6 +50,7 @@ test("disabled channels disappear from Inbox, header number tools and connection
   const { calls } = await fixture(page, baseURL!, { flags: { channelWhatsApp: false, channelInstagram: false, channelMessenger: true, channelWebchat: false } });
   await page.goto("/inbox");
   const picker = page.getByRole("combobox", { name: "Inbox channel", exact: true });
+  await openInboxFilters(page);
   await expect(picker).toBeVisible();
   await expect(picker.locator("option")).toHaveText(["All channels", "Messenger"]);
   await expect(page.getByRole("button", { name: "WhatsApp numbers", exact: true })).toHaveCount(0);
@@ -66,6 +68,7 @@ test("a disabled direct channel link shows unavailable without fetching another 
   await expect(page.getByRole("heading", { name: "Channel unavailable", exact: true })).toBeVisible();
   expect(calls).not.toContain("/api/v1/conversations");
   await page.getByRole("button", { name: "Open enabled channels", exact: true }).click();
+  await openInboxFilters(page);
   await expect(page.getByRole("combobox", { name: "Inbox channel", exact: true })).toBeVisible();
 });
 
@@ -74,8 +77,10 @@ test("Inbox empty copy follows the selected channel", async ({ page, baseURL }) 
   await page.goto("/inbox");
   const picker = page.getByRole("combobox", { name: "Inbox channel", exact: true });
   await expect(page.getByText("Incoming messages from your channels will appear here.", { exact: false })).toBeVisible();
+  await openInboxFilters(page);
   await picker.selectOption("INSTAGRAM");
   await expect(page.getByText("Incoming Instagram DMs will appear here.", { exact: false })).toBeVisible();
+  await openInboxFilters(page);
   await picker.selectOption("WEBCHAT");
   await expect(page.getByText("Incoming website chat messages will appear here.", { exact: false })).toBeVisible();
 });

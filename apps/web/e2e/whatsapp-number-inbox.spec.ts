@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { holdReplacementAccount } from "./fixtures/heldReplacementAccount";
+import { expandSidebar, openInboxFilters } from "./helpers";
 
 async function controlAppearance(control: Locator) {
   return control.evaluate(element => {
@@ -622,6 +623,7 @@ test("Mark all as read confirms and updates only the selected number", async ({ 
   await page.getByRole("button", { name: "Unread", exact: true }).click();
   const mark = page.getByRole("button", { name: "Mark all as read" });
   page.once("dialog", (dialog) => dialog.dismiss());
+  await openInboxFilters(page);
   await mark.click();
   expect(bulkReads).toEqual([]);
   page.once("dialog", (dialog) => dialog.accept());
@@ -647,7 +649,7 @@ test("Home prioritizes the owner’s setup action, then Inbox after setup", asyn
   await page.goto("/dashboard");
   const home = page.getByRole("main");
   const connection = home.getByRole("region", { name: "Connect WhatsApp Business" });
-  await expect(connection.getByRole("link", { name: "Connect now" })).toHaveAttribute("href", "/whatsapp-settings");
+  await expect(connection.getByRole("link", { name: "Connect now" })).toHaveAttribute("href", "/whatsapp-settings#number-setup-options");
   await expect(home.getByRole("link", { name: "Open inbox" })).toHaveAttribute("href", "/inbox");
   await expect(home.getByText("0 of 1 steps complete")).toBeVisible();
   await expect(home.getByRole("region", { name: "Daily tools" }).getByRole("link", { name: /Templates/ })).toHaveAttribute("href", "/templates");
@@ -655,6 +657,7 @@ test("Home prioritizes the owner’s setup action, then Inbox after setup", asyn
   await expect(home.getByRole("navigation", { name: "Account resources" })).toHaveCount(0);
   await page.getByRole("button", { name: "Open menu" }).click();
   const navigation = page.getByRole("navigation", { name: "Portal navigation" });
+  await expandSidebar(page);
   await expect(navigation.getByRole("link", { name: "Billing", exact: true })).toHaveAttribute("href", "/dashboard/billing");
   await expect(navigation.getByRole("link", { name: "Product marketplace", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Close menu", exact: true }).click();
@@ -686,6 +689,7 @@ test("Owner can switch Inbox numbers and open contact details on mobile", async 
   const { queries } = await mockInbox(page, baseURL!);
   await page.goto("/inbox");
   const picker = page.getByRole("complementary", { name: "Chat list" }).getByRole("combobox", { name: "WhatsApp number" });
+  await openInboxFilters(page);
   await expect(picker).toHaveValue("");
   for (const select of [page.getByRole("combobox", { name: "Inbox channel", exact: true }), picker]) {
     await expect(select).toHaveCSS("background-repeat", "no-repeat");
@@ -695,6 +699,7 @@ test("Owner can switch Inbox numbers and open contact details on mobile", async 
   }
   await picker.selectOption(number.id);
   await expect(page).toHaveURL(new URL(`/inbox?number=${number.id}&channel=WHATSAPP`, baseURL).toString());
+  await openInboxFilters(page);
   await expect(picker).toHaveValue(number.id);
   await expect.poll(() => queries.at(-1)?.get("wabaNumberId")).toBe(number.id);
   expect(queries.at(-1)?.get("includePrimaryFallback")).toBe("true");
@@ -710,6 +715,7 @@ test("Owner can switch Inbox numbers and open contact details on mobile", async 
   await expect(panel).toBeHidden();
   await expect(details).toBeFocused();
   await page.getByRole("button", { name: "Back to chats" }).click();
+  await openInboxFilters(page);
   await picker.selectOption("");
   await expect(page).toHaveURL(new URL("/inbox?number=", baseURL).toString());
   await expect(page.getByText("Other line contact", { exact: true })).toBeVisible();
@@ -751,6 +757,7 @@ test("Open inbox scopes the list to the number row, and All chats clears the sco
   await openInbox.click();
 
   await expect(page).toHaveURL(new URL(`/inbox?number=${number.id}`, baseURL).toString());
+  await openInboxFilters(page);
   await expect(page.getByText("Chats for this WhatsApp number")).toBeVisible();
   await expect(page.getByText("Support line contact", { exact: true })).toBeVisible();
   await expect(page.getByText("Other line contact", { exact: true })).toBeHidden();
@@ -771,18 +778,22 @@ test("Inbox channel selection clears a saved WhatsApp number and retains separat
   await page.goto(`/inbox?number=${number.id}`);
   const channels = page.getByRole("combobox", { name: "Inbox channel", exact: true });
   await expect(page.getByText("Support line contact", { exact: true })).toBeVisible();
+  await openInboxFilters(page);
   await channels.selectOption("INSTAGRAM");
   await expect(page).toHaveURL(/\/inbox\?channel=INSTAGRAM$/);
   await expect(page.getByText("Instagram customer", { exact: true })).toBeVisible();
+  await openInboxFilters(page);
   await expect(page.getByRole("combobox", { name: "WhatsApp number", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Mark all as read", exact: true })).toBeDisabled();
   expect(queries.at(-1)?.get("channel")).toBe("INSTAGRAM");
   expect(queries.at(-1)?.has("wabaNumberId")).toBe(false);
   for (const [channel, name] of [["FACEBOOK", "Messenger customer"], ["WEBCHAT", "Website visitor"]]) {
+    await openInboxFilters(page);
     await channels.selectOption(channel);
     await expect(page.getByText(name, { exact: true })).toBeVisible();
     expect(queries.at(-1)?.get("channel")).toBe(channel);
   }
+  await openInboxFilters(page);
   await channels.selectOption("ALL");
   await expect(page.getByText("Other line contact", { exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/inbox\?channel=ALL$/);
@@ -800,6 +811,7 @@ test("Changing number or returning to All chats protects an unsent reply", async
 
   const picker = page.getByRole("combobox", { name: "WhatsApp number", exact: true });
   page.once("dialog", dialog => dialog.dismiss());
+  await openInboxFilters(page);
   await picker.selectOption("");
   await expect(picker).toHaveValue(number.id);
   await expect(draft).toHaveValue("Keep the reply draft");
@@ -811,6 +823,7 @@ test("Changing number or returning to All chats protects an unsent reply", async
   page.once("dialog", dialog => dialog.accept());
   await allChats.click();
   await expect(page).toHaveURL(/\/inbox\?channel=ALL$/);
+  await openInboxFilters(page);
   await expect(picker).toHaveValue("");
   await expect(page.getByText("Other line contact", { exact: true })).toBeVisible();
   expect(queries.at(-1)?.has("wabaNumberId")).toBe(false);
@@ -843,6 +856,7 @@ test("Agent social channels retain assignment restrictions and a channel switch 
   await page.getByRole("button", { name: /Assigned contact.*1 unread message/ }).click();
   await page.getByRole("textbox", { name: "Message", exact: true }).fill("Keep this draft");
   page.once("dialog", d => d.dismiss());
+  await openInboxFilters(page);
   await page.getByRole("combobox", { name: "Inbox channel", exact: true }).selectOption("INSTAGRAM");
   await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue("Keep this draft");
   await expect(page.getByRole("combobox", { name: "Inbox channel", exact: true })).toHaveValue("ALL");
@@ -857,6 +871,7 @@ test("an unavailable number shows the scoped error and does not fetch all chats"
   const { queries } = await mockInbox(page, baseURL!);
   await page.goto("/inbox?number=unavailable-number");
   await expect(page.getByRole("alert").filter({ hasText: "WhatsApp number not found." })).toBeVisible({ timeout: 15_000 });
+  await openInboxFilters(page);
   await expect(page.getByText("Chats for this WhatsApp number")).toBeVisible();
   await expect(page.getByRole("complementary", { name: "Chat list" }).getByRole("combobox", { name: "WhatsApp number" })).toHaveValue("unavailable-number");
   await expect(page.getByText("Other line contact", { exact: true })).toBeHidden();
@@ -963,8 +978,10 @@ test("Inbox assignment filters stay distinct and toolbar icons remain readable i
   await expect(assignments).toBeInViewport();
   expect(await assignments.evaluate((item) => item.scrollWidth <= item.clientWidth)).toBe(true);
   const light = await backgrounds();
-  expect(new Set(light).size).toBe(4);
-  await expectReadablePalette(theme, "surface", "muted");
+  // The selected filter stands out; the others share one neutral surface.
+  expect(new Set(light).size).toBe(2);
+  await openInboxFilters(page);
+  await expectReadablePalette(theme, "surface", "text");
   const lightToolbarBackground = (await controlAppearance(theme)).background;
   await theme.hover(); await expectReadablePalette(theme, "hover", "text");
   await page.mouse.move(0, 0); await expectKeyboardFocus(theme);
@@ -986,10 +1003,12 @@ test("Inbox assignment filters stay distinct and toolbar icons remain readable i
   expect((await controlAppearance(theme)).contrast).toBeGreaterThanOrEqual(4.5);
   await page.mouse.move(0, 0); await expectKeyboardFocus(theme);
   const dark = await backgrounds();
-  expect(new Set(dark).size).toBe(4);
+  expect(new Set(dark).size).toBe(2);
   expect(dark.every((background, index) => background !== light[index] && background !== "rgb(255, 255, 255)")).toBe(true);
 
   await page.setViewportSize({ width: 1280, height: 800 });
+  // Focusing the theme button scrolled the open Filters panel.
+  await assignments.scrollIntoViewIfNeeded();
   await expect(assignments).toBeInViewport();
   expect(await assignments.evaluate((item) => item.scrollWidth <= item.clientWidth)).toBe(true);
   const appearance = page.getByRole("button", { name: "Appearance", exact: true });
@@ -998,8 +1017,9 @@ test("Inbox assignment filters stay distinct and toolbar icons remain readable i
   await theme.click();
   await page.mouse.move(0, 0);
   await expect(theme).toHaveAttribute("title", "Switch to dark mode");
-  expect(await backgrounds()).toEqual(light);
-  await expectReadablePalette(theme, "surface", "muted");
+  // Mine is selected now, so compare the palette rather than each position.
+  expect(new Set(await backgrounds())).toEqual(new Set(light));
+  await expectReadablePalette(theme, "surface", "text");
   expect(countQueries.length).toBeGreaterThan(0);
   expect(countQueries.every(query => query.get("inbox") === "1" && query.get("wabaNumberId") === number.id)).toBe(true);
   expect(queries.every(query => query.get("wabaNumberId") === number.id && query.get("includePrimaryFallback") === "true")).toBe(true);
@@ -1571,6 +1591,8 @@ test("Resume hints do not refetch a hidden Inbox; becoming visible reconciles th
   const bubble = page.locator(".group").filter({ has: page.getByText("Read while hidden", { exact: true }) });
   await expect(page.getByTitle("Realtime connected")).toBeVisible();
   await expect(bubble.getByRole("img", { name: "Sent", exact: true })).toBeVisible();
+  // Opening a chat marks it read and refreshes it; let that finish first.
+  await page.waitForLoadState("networkidle");
   const reads = queries.length;
   outbound.status = "READ";
   await page.evaluate(async () => {
@@ -1789,6 +1811,7 @@ test("channel switches preserve a cancelled audio preview and discard it only af
   await expect(page.getByLabel("Audio recording preview")).toBeVisible();
   const channels = page.getByRole("combobox", { name: "Inbox channel", exact: true });
   page.once("dialog", dialog => dialog.dismiss());
+  await openInboxFilters(page);
   await channels.selectOption("INSTAGRAM");
   await expect(channels).toHaveValue("WHATSAPP");
   await expect(page.getByLabel("Audio recording preview")).toBeVisible();
@@ -1798,6 +1821,7 @@ test("channel switches preserve a cancelled audio preview and discard it only af
   await expect(page.getByLabel("Audio recording preview")).toHaveCount(0);
   expect(audioUploads).toEqual([]);
   expect(audioSends).toEqual([]);
+  await openInboxFilters(page);
   await channels.selectOption("WEBCHAT");
   await page.getByRole("button", { name: /Website visitor/ }).click();
   await expect(page.locator('input[type="file"]')).toHaveAttribute("accept", /application\/pdf/);

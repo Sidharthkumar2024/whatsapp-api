@@ -11,6 +11,9 @@ type Catalog = {
   setCycle?: (value: string) => void;
 };
 
+// Plans saved as "yearly" or "annual" belong to the same yearly period.
+const billingPeriod = (plan: PublicPlan) => ["annual", "yearly"].includes(plan.billingCycle.toLowerCase()) ? "annual" : plan.billingCycle.toLowerCase();
+
 const initialCatalog: Catalog = { plans: fallbackPublicPlans(), status: "loading" };
 const CatalogContext = createContext(initialCatalog);
 
@@ -18,7 +21,7 @@ export function PublicPricingCatalog({ children }: { children: ReactNode }) {
   const [catalog, setCatalog] = useState(initialCatalog);
   const [chosenCycle, setCycle] = useState<string | null>(null);
   // Until the visitor chooses, open on a period that actually has paid plans.
-  const cycle = chosenCycle ?? ["monthly", "quarterly", "yearly"].find(period => catalog.plans.some(p => p.priceInPaisa > 0 && p.billingCycle === period)) ?? "monthly";
+  const cycle = chosenCycle ?? ["monthly", "quarterly", "annual"].find(period => catalog.plans.some(p => p.priceInPaisa > 0 && billingPeriod(p) === period)) ?? "monthly";
 
   useEffect(() => {
     const controller = new AbortController();
@@ -43,7 +46,7 @@ export function PublicPricingCatalog({ children }: { children: ReactNode }) {
     return () => controller.abort();
   }, []);
 
-  return <CatalogContext.Provider value={{ ...catalog, cycle, setCycle, plans: catalog.plans.filter(p => p.priceInPaisa === 0 || p.billingCycle === cycle) }}>{children}</CatalogContext.Provider>;
+  return <CatalogContext.Provider value={{ ...catalog, cycle, setCycle, plans: catalog.plans.filter(p => p.priceInPaisa === 0 || billingPeriod(p) === cycle) }}>{children}</CatalogContext.Provider>;
 }
 
 export function usePublicPricingCatalog() {

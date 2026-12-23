@@ -171,7 +171,7 @@ export function buildWebchatWidgetJs(
   var error = document.createElement("p"); error.setAttribute("role", "status"); style(error, {margin:"0",fontSize:"13px",color:"#b91c1c"});
   intro.appendChild(connect); intro.appendChild(error);
   function validDetails(){ var digits = phoneField.value.replace(/[^0-9]/g, ""); return nameField.value.trim().length > 0 && /^[+()0-9 .-]+$/.test(phoneField.value.trim()) && digits.length >= 7 && digits.length <= 15; }
-  function updateConnect(){ connect.disabled = !validDetails(); connect.style.background = connect.disabled ? "#e2e2e2" : CFG.color; connect.style.color = connect.disabled ? "#a3a3a3" : "#fff"; connect.style.cursor = connect.disabled ? "not-allowed" : "pointer"; }
+  function updateConnect(){ connect.disabled = !validDetails(); connect.style.background = connect.disabled ? "#e2e2e2" : CFG.color; connect.style.color = connect.disabled ? "#a3a3a3" : CFG.foreground; connect.style.cursor = connect.disabled ? "not-allowed" : "pointer"; }
   nameField.addEventListener("input", updateConnect); phoneField.addEventListener("input", updateConnect); updateConnect();
 
   var log = document.createElement("div");

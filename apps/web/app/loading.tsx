@@ -3,7 +3,7 @@ import { PageLoadingIndicator } from "@/components/PageLoadingIndicator";
 /** Prefetchable route fallback; does not fetch or expose account data. */
 export default function Loading() {
   return (
-    <div aria-busy="true" aria-label="Loading page" className="min-h-dvh bg-[var(--nx-canvas)] px-4 py-6 text-[var(--nx-text)] sm:px-6">
+    <div data-route-loading aria-busy="true" aria-label="Loading page" className="min-h-dvh bg-[var(--nx-canvas)] px-4 py-6 text-[var(--nx-text)] sm:px-6">
       <div className="mx-auto max-w-7xl space-y-5">
         <PageLoadingIndicator />
         <div aria-hidden="true" className="space-y-5">
