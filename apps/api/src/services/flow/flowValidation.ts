@@ -1,6 +1,6 @@
 import { paymentAmountMinor } from "./paymentLinkNode";
 import { z } from "zod";
-import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { ApiError, ErrorCodes, WA_LIMITS, interactiveStepProblem } from "@nexaflow/shared";
 import { MAX_CHATBOT_JUMPS, MAX_NODES_PER_RUN } from "./engine";
 import { buttonBranch, TYPED_REPLY_BRANCH, waitsForButtonReply } from "./buttonReply";
 import { nodeRegistry, readFlowLocation, windowFallbackNodeTypes } from "./nodes";
@@ -191,22 +191,24 @@ export function validateFlowDefinition(def: z.infer<typeof flowDefinitionSchema>
         throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Enter an amount and what the payment is for on "${node.id}".`);
       }
     }
+    if (readyToRun) {
+      const problem = interactiveStepProblem(node.type, node.config);
+      if (problem) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `${problem} Step: "${node.id}".`);
+    }
     if (waitsForButtonReply(node)) {
-      const buttons = node.config.buttons;
-      const buttonIds = Array.isArray(buttons) ? buttons.map((button) => button?.id) : [];
-      if (node.next || buttonIds.length < 1 || buttonIds.length > 3 ||
-          buttonIds.some((id) => typeof id !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(id)) ||
-          new Set(buttonIds).size !== buttonIds.length) {
-        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Reply buttons on "${node.id}" need one to three unique button IDs and separate reply branches.`);
+      const list = node.type === "LIST";
+      const limit = list ? WA_LIMITS.list.rowsTotal : WA_LIMITS.buttons.buttons;
+      const name = list ? "List choices" : "Reply buttons";
+      const options = list ? node.config.rows : node.config.buttons;
+      const optionIds = Array.isArray(options) ? options.map((option) => option?.id) : [];
+      if (node.next || optionIds.length < 1 || optionIds.length > limit ||
+          optionIds.some((id) => typeof id !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(id)) ||
+          new Set(optionIds).size !== optionIds.length) {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `${name} on "${node.id}" need one to ${list ? "ten" : "three"} unique IDs and separate reply branches.`);
       }
-      const outputs = new Set([TYPED_REPLY_BRANCH, ...buttonIds.map(buttonBranch)]);
+      const outputs = new Set([TYPED_REPLY_BRANCH, ...optionIds.map(buttonBranch)]);
       if (Object.keys(node.branches ?? {}).some((key) => !outputs.has(key))) {
-        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Reply buttons on "${node.id}" contain an unknown branch.`);
-      }
-      if (readyToRun && (typeof node.config.body !== "string" || !node.config.body.trim() ||
-          !Array.isArray(buttons) || buttons.some((button) => typeof button?.title !== "string" ||
-            !button.title.trim() || button.title.trim().length > 20))) {
-        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Add a message and a title of 1–20 characters to every reply button on "${node.id}".`);
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `${name} on "${node.id}" contain an unknown branch.`);
       }
     }
     if (node.branches) {

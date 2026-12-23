@@ -1,7 +1,7 @@
 import type { FlowNode } from "./types";
 
 export const TYPED_REPLY_BRANCH = "typed";
-const promptButtonId = /^nxb_[0-9a-f-]{36}_[1-3]$/;
+const promptButtonId = /^nxb_[0-9a-f-]{36}_(?:[1-9]|10)$/;
 
 export type ButtonReply =
   | { kind: "button"; buttonId: string }
@@ -13,8 +13,13 @@ export interface WaitingButtonPrompt {
   buttons: Record<string, { id: string; title: string }>;
 }
 
+/** Steps whose choices can each open their own path: reply buttons and lists. */
+export function isChoiceStep(type: string | undefined): boolean {
+  return type === "BUTTONS" || type === "LIST";
+}
+
 export function waitsForButtonReply(node: Pick<FlowNode, "type" | "config">): boolean {
-  return node.type === "BUTTONS" && node.config.waitForButtonReply === true;
+  return isChoiceStep(node.type) && node.config.waitForButtonReply === true;
 }
 
 export function buttonBranch(id: string): string {
@@ -28,7 +33,7 @@ export function isPromptButtonId(id: string): boolean {
 export function readWaitingButtonPrompt(trail: string): WaitingButtonPrompt | undefined {
   try {
     const step = JSON.parse(trail).at(-1);
-    if (step?.type !== "BUTTONS" || step.result?.waiting !== true || !step.result?.promptButtons) return;
+    if (!isChoiceStep(step?.type) || step.result?.waiting !== true || !step.result?.promptButtons) return;
     return { nodeId: step.nodeId, at: step.at, buttons: step.result.promptButtons };
   } catch {
     return;

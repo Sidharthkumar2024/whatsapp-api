@@ -317,6 +317,7 @@ test("message type switches to the corresponding editor and preserves saved wiri
   await next.selectOption("start");
   await page.getByLabel("Step name").fill("Order message");
   const type = page.getByRole("group", { name: "Message type" });
+  await page.getByText("Message type: Text").click();
   const choice = (name: string) => type.getByRole("button", { name, exact: true });
   for (const name of ["Text", "Image", "Reply buttons", "Template", "WhatsApp Flow"]) await expect(choice(name)).toBeVisible();
   await choice("Image").click();
@@ -376,7 +377,7 @@ test("message type switches to the corresponding editor and preserves saved wiri
   expect(saves[0].edges).toEqual(expect.arrayContaining([{ from: "start", to: "reply" }, { from: "reply", to: "start" }]));
   await page.reload();
   await step.getByText("Order message").click();
-  await expect(choice("Image")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("Message type: Image")).toBeVisible();
   await expect(media).toHaveValue("https://example.test/order.png");
   await expect(next).toHaveValue("start");
 });
@@ -451,12 +452,14 @@ test("Start node saves keyword matching and nested trigger rules in the same dra
   const match = settings.getByRole("button", { name: "Match keyword" });
   await expect(match).toHaveAttribute("aria-pressed", "true");
   const triggers = settings.getByRole("group", { name: "Triggers", exact: true });
-  await expect(triggers.getByRole("button")).toHaveCount(28);
+  await expect(triggers.locator("button[aria-pressed]")).toHaveCount(28);
+  await triggers.getByRole("button", { name: /^Orders and payments/ }).click();
   await expect(triggers.getByRole("button", { name: "Shiprocket shipment status changed", exact: true })).toBeVisible();
   await expect(settings.getByText("More triggers", { exact: true })).toHaveCount(0);
   const shopifyPaid = triggers.getByRole("button", { name: "Shopify order paid", exact: true });
   await shopifyPaid.click();
   await expect(shopifyPaid).toHaveAttribute("aria-pressed", "true");
+  await triggers.getByRole("button", { name: /^Customer sends a message/ }).click();
   await match.click();
   await settings.getByLabel("Keywords (comma-separated)").fill("support");
   await expect(match).toHaveAttribute("aria-pressed", "true");
@@ -648,7 +651,7 @@ test("reply buttons have independent canvas outputs, saved paths and interactive
   const prompt = canvas.locator(".react-flow__node").filter({ hasText: "Send reply buttons" });
   await page.getByLabel("Body text").fill("Choose a team");
   await page.getByPlaceholder("Button 1").fill("Sales");
-  await page.getByRole("button", { name: "+ Add button", exact: true }).click();
+  await page.getByRole("button", { name: "Add button", exact: true }).click();
   await page.getByPlaceholder("Button 2").fill("Support");
 
   await page.getByRole("button", { name: "End", exact: true }).click();
@@ -981,18 +984,68 @@ test('list menu choices appear on the canvas and follow inspector edits without 
  await page.getByRole('button',{name:'Add next step'}).click();
  await page.getByRole('button',{name:'Send list menu',exact:true}).click();
  const list=canvas.locator('.react-flow__node').filter({hasText:'Send list menu'});
- await expect(list.getByText('List 1',{exact:true})).toBeVisible();
- await expect(list.getByText('List 2',{exact:true})).toBeVisible();
- await page.getByLabel('List 1 title').fill('Track my order');
+ await expect(list.getByText('Choice 1',{exact:true})).toBeVisible();
+ await expect(list.getByText('Choice 2',{exact:true})).toBeVisible();
+ await page.getByLabel('Choice 1 title').fill('Track my order');
  await expect(list.getByText('Track my order',{exact:true})).toBeVisible();
  await expect(list.locator('.font-mono')).toHaveCount(0);
- await page.getByRole('button',{name:'Remove list 2',exact:true}).click();
- await expect(list.getByText('List 2',{exact:true})).toHaveCount(0);
+ await page.getByRole('button',{name:'Remove choice 2',exact:true}).click();
+ await expect(list.getByText('Choice 2',{exact:true})).toHaveCount(0);
  await canvas.getByRole('button',{name:'Save draft'}).click();
  await expect.poll(()=>saves.length).toBe(1);
  expect(saves[0].nodes.find(n=>n.type==='LIST')?.config).toMatchObject({rows:[{title:'Track my order'}]});
  await page.reload();
  await expect(canvas.getByText('Track my order',{exact:true})).toBeVisible();
+});
+
+test("list choices follow WhatsApp limits and each opens its own path", async ({ page, baseURL }) => {
+  const { saves } = await mockBuilder(page, baseURL!);
+  await page.goto("/flows/builder-fixture/edit");
+  const canvas = page.getByRole("region", { name: "Chatbot canvas" });
+  await canvas.getByTestId("rf__node-start").click();
+  await page.getByRole("button", { name: "Add next step" }).click();
+  await page.getByRole("button", { name: "Send list menu", exact: true }).click();
+  await page.getByLabel("Body text").fill("How can we help?");
+  await page.getByLabel("Choice 1 title").fill("Track my order");
+  await page.getByLabel("Choice 2 title").fill("Talk to a person");
+  await expect(page.getByLabel("Choice 1 title")).toHaveAttribute("maxlength", "24");
+  await page.getByRole("combobox", { name: "Track my order next step", exact: true }).selectOption("reply");
+
+  await page.getByRole("button", { name: "Move choice 2 up" }).click();
+  await expect(page.getByLabel("Choice 1 title")).toHaveValue("Talk to a person");
+  await expect(page.getByRole("combobox", { name: "Track my order next step", exact: true })).toHaveValue("reply");
+  for (let count = 2; count < 10; count += 1) await page.getByRole("button", { name: "Add choice", exact: true }).click();
+  await expect(page.getByText("10 of 10 used")).toBeVisible();
+  await expect(page.getByRole("button", { name: "WhatsApp allows up to 10" })).toBeDisabled();
+
+  await page.getByLabel("Body text").fill("x".repeat(4097));
+  await expect(page.getByText("Shorten the message text to 4096 characters (now 4097).").first()).toBeVisible();
+  await page.getByLabel("Body text").fill("How can we help?");
+  await canvas.getByRole("button", { name: "Save draft" }).click();
+  await expect.poll(() => saves.length).toBe(1);
+  const list = saves[0].nodes.find((node) => node.type === "LIST")!;
+  expect(list.branches).toEqual({ "button:row_1": "reply" });
+  expect(list.next).toBeUndefined();
+});
+
+test("the action filter and trigger groups keep each menu short", async ({ page, baseURL }) => {
+  await mockBuilder(page, baseURL!);
+  await page.goto("/flows/builder-fixture/edit");
+  const actions = page.getByRole("complementary", { name: "Bot actions" });
+  await actions.getByRole("button", { name: "Logic", exact: true }).click();
+  await expect(actions.getByRole("button", { name: "Switch", exact: true })).toBeVisible();
+  await expect(actions.getByRole("button", { name: "Send image", exact: true })).toHaveCount(0);
+  await actions.getByLabel("Search bot actions").fill("image");
+  await expect(actions.getByRole("button", { name: "Send image", exact: true })).toBeVisible();
+
+  await page.getByRole("region", { name: "Chatbot canvas" }).getByTestId("rf__node-start").click();
+  const triggers = page.getByRole("group", { name: "Triggers" });
+  await expect(triggers.getByRole("button", { name: "Match keyword" })).toHaveAttribute("aria-pressed", "true");
+  await expect(triggers.getByRole("button", { name: "Shopify order paid" })).toBeHidden();
+  await triggers.getByRole("button", { name: /^Orders and payments/ }).click();
+  await triggers.getByRole("button", { name: "Shopify order paid" }).click();
+  await expect(triggers.getByRole("button", { name: "Shopify order paid" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("Start with a Template step.")).toBeVisible();
 });
 
 test("Undo and Redo follow canvas edits and disable at each end of the history", async ({ page, baseURL }) => {

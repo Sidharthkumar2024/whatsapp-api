@@ -1,3 +1,4 @@
+import { isChoiceStep, waitsForButtonReply } from "./buttonReply";
 import { Worker } from "bullmq";
 import { randomUUID } from "node:crypto";
 import { prisma, type Prisma } from "@nexaflow/db";
@@ -56,7 +57,7 @@ type TrailLike = { nodeId?: string; type?: string; result?: Record<string, unkno
 
 /** Pure: is this trail entry a customer's reply to a waiting step? */
 export function isReplyRecord(step: TrailLike, isReplyWait: (type: string | undefined) => boolean): boolean {
-  if (step?.type === "BUTTONS") return Boolean(step.result?.reply || step.result?.outcome);
+  if (isChoiceStep(step?.type)) return Boolean(step.result?.reply || step.result?.outcome);
   return isReplyWait(step?.type) && Boolean(step.result?.outcome);
 }
 
@@ -203,9 +204,9 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
     return;
   }
   let currentNodeId: string | null = run.currentNodeId ?? findEntryNode(def).id;
-  if (resumeDue && run.resumeAt && previousStep?.type === "BUTTONS" &&
+  if (resumeDue && run.resumeAt && previousStep && isChoiceStep(previousStep.type) &&
       previousStep.nodeId === currentNodeId && previousStep.result?.waiting === true) {
-    trail.push({ nodeId: currentNodeId, type: "BUTTONS", at: new Date().toISOString(), result: { outcome: "no_reply" } });
+    trail.push({ nodeId: currentNodeId, type: previousStep.type, at: new Date().toISOString(), result: { outcome: "no_reply" } });
     await persist({
       status: "COMPLETED", currentNodeId: null, resumeAt: null,
       context: JSON.stringify({ ...vars, waitingForReply: false, waitOutcome: "no_reply" }),
@@ -287,7 +288,7 @@ export async function executeFlowRun(runId: string, resumeDue = false): Promise<
     // Loop limit (ADR-085): the same step running again and again with no
     // customer reply in between is a loop. Reply-wait steps are exempt —
     // they can't loop without the customer.
-    if (limits.maxStepVisits !== null && !isReplyWait(node.type) && node.type !== "BUTTONS" &&
+    if (limits.maxStepVisits !== null && !isReplyWait(node.type) && node.type !== "BUTTONS" && !waitsForButtonReply(node) &&
         visitsSinceLastReply(trail, node.id, isReplyWait) >= limits.maxStepVisits) {
       const error = `Step ran ${limits.maxStepVisits} times without a customer reply (possible loop)`;
       trail.push({ nodeId: node.id, type: node.type, at: new Date().toISOString(), error });

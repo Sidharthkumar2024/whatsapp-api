@@ -102,6 +102,18 @@ describe("resume chatbot reply-button prompts", () => {
     expect(mocks.execute).toHaveBeenCalledWith("run");
   });
 
+  it("routes a list row through its own path, up to the tenth", async () => {
+    const tap = "nxb_0a1bb400-4c46-4f60-8a04-f1a9c35ab123_10";
+    const listNode: FlowNode = { id: "menu", type: "LIST", config: { waitForButtonReply: true }, branches: { "button:row_10": "delivery" } };
+    mocks.waiting.mockResolvedValue([{ ...run, currentNodeId: "menu", trail: JSON.stringify([{
+      nodeId: "menu", type: "LIST", at: "2026-10-15T00:00:00.000Z",
+      result: { waiting: true, promptButtons: { [tap]: { id: "row_10", title: "Delivery" } } },
+    }]) }]);
+    mocks.version.mockResolvedValue({ nodes: JSON.stringify([listNode]) });
+    expect(await resumeWaitingFlowRuns({ ...inbound, reply: { kind: "button", buttonId: tap } })).toBe(true);
+    expect(mocks.claim.mock.calls[0][0].data).toMatchObject({ status: "RUNNING", currentNodeId: "delivery" });
+  });
+
   it("finishes a branch without a destination", async () => {
     mocks.version.mockResolvedValue({ nodes: JSON.stringify([{ ...branchNode, branches: {} }]) });
     expect(await resumeWaitingFlowRuns({ ...inbound, reply: { kind: "button", buttonId: salesTap } })).toBe(true);

@@ -35,7 +35,7 @@ export function ChannelHub() {
         <button type="button" aria-pressed={index === active} onClick={() => choose(index)}><b><Glyph spec={glyph} className="h-7 w-7" /></b>{label === "Click-to-WhatsApp ads" ? "WhatsApp ads" : label}</button>
       </li>;
     })}</ul>
-    <div className={styles.channelPhone}><PhoneFrame name="Rivaaz Studio" status={`Sample chat · ${current.label}`}>
+    <div className={styles.channelPhone}><PhoneFrame name="SIDHITA studio" status={`Sample chat · ${current.label}`}>
       <div key={active} className={styles.lines}>{(CHATS[current.label]?.lines ?? []).map(([side, text], index) => <span key={text} data-side={side} style={{ "--i": index } as CSSProperties}>{text}</span>)}</div>
     </PhoneFrame></div>
   </div>;

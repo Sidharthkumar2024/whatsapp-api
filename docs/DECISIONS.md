@@ -3292,3 +3292,18 @@ Those forms are gone; each channel has one "Connect now" button.
   screen. Video players and "Pause bot" in the inbox are real controls and stay.
 - Trade-off: a reader using only a mouse has no separate stop control, which
   WCAG 2.2.2 asks for on content that moves by itself for over five seconds.
+
+## ADR-125 — Chatbot lists branch like buttons, inside Meta's limits (2026-12-24)
+
+- A list step can wait for the customer's choice and open a separate path for each
+  row, using the reply-button machinery: one-time ids, one claim per tap, a
+  "typed" path and a 24-hour expiry. New lists do this. Saved lists without
+  `waitForButtonReply` continue straight away, as before.
+- `WA_LIMITS` and `interactiveStepProblem()` in `packages/shared` hold Meta's rules
+  for buttons (3, titles 20 and different), lists (10 rows, titles 24, descriptions
+  72, body 4096), link buttons and headers/footers (60). The builder counters, the
+  Check button and publishing all use them. Drafts save with problems; publishing
+  does not. Text with variables is measured only when it is sent.
+- The step menu groups come from `NODE_CATEGORIES`: Ask, Messages, Media, Logic, AI,
+  Sell, Team and Data. Triggers are grouped by source, and ones that can run after
+  the 24-hour window tell the user to start with a template.

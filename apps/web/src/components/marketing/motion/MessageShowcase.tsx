@@ -79,7 +79,7 @@ export function MessageShowcase() {
             <div><h3 key={at}>{shot.title}</h3><Link href={story.href}>{story.link}<ArrowRight size={16} aria-hidden="true" /></Link>
               <div className={styles.shots}>{story.shots.map((item, index) => <button key={item.title} type="button" aria-label={`${story.label}, step ${index + 1}`} aria-current={index === at ? "step" : undefined} onClick={() => open(tab, index)}><i /></button>)}</div></div>
           </div>
-          <PhoneFrame name="Rivaaz Studio" status="Sample chat"><div key={at} className={styles.lines}>{shot.view}</div></PhoneFrame>
+          <PhoneFrame name="SIDHITA studio" status="Sample chat"><div key={at} className={styles.lines}>{shot.view}</div></PhoneFrame>
         </div>;
       })}
     </div>

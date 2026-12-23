@@ -8,9 +8,10 @@ const node = (type: string, config: Record<string, unknown>): FlowNode => ({ id:
 describe("new messaging steps", () => {
   it("are registered with palette categories", () => {
     const types = new Map(listNodeTypes().map((t) => [t.type, t.category]));
-    for (const type of ["AUDIO", "STICKER", "LOCATION", "CONTACT_CARD"]) expect(types.get(type)).toBe("Messages");
+    for (const type of ["AUDIO", "STICKER", "LOCATION", "CONTACT_CARD"]) expect(types.get(type)).toBe("Media");
+    for (const type of ["BUTTONS", "LIST", "ASK_QUESTION"]) expect(types.get(type)).toBe("Ask");
     for (const type of ["GO_TO_STEP", "AB_SPLIT", "RANDOMIZER", "BUSINESS_HOURS_CHECK"]) expect(types.get(type)).toBe("Logic");
-    expect(types.get("MOVE_DEAL_STAGE")).toBe("Sales");
+    expect(types.get("MOVE_DEAL_STAGE")).toBe("Sell");
     expect(types.get("AI_SUMMARIZE")).toBe("AI");
   });
 

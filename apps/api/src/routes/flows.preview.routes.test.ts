@@ -228,6 +228,24 @@ describe("test a chatbot draft", () => {
     expect((await testRun({ definition: malformed })).status).toBe(400);
   });
 
+  it("opens a separate path for each choice of a waiting list", async () => {
+    const definition = { nodes: [
+      { id: "menu", type: "LIST", isEntry: true, config: { body: "Choose a topic", waitForButtonReply: true, rows: [
+        { id: "orders", title: "Orders" }, { id: "returns", title: "Returns" },
+      ] }, branches: { "button:returns": "back", typed: "other" } },
+      { id: "back", type: "MESSAGE", config: { text: "Returns are free" } },
+      { id: "other", type: "MESSAGE", config: { text: "You wrote {{lastReplyText}}" } },
+    ] };
+    const prompt = await testRun({ definition });
+    expect(await prompt.json()).toMatchObject({ data: { status: "PAUSED", awaitingReply: { nodeId: "menu", buttons: [{ id: "orders" }, { id: "returns", title: "Returns" }] } } });
+    const tapped = await testRun({ definition, replies: [{ nodeId: "menu", kind: "button", buttonId: "returns" }] });
+    expect(await tapped.json()).toMatchObject({ data: { status: "COMPLETED", transcript: [
+      { speaker: "bot", text: "Choose a topic" }, { speaker: "customer", text: "Returns" }, { speaker: "bot", text: "Returns are free" },
+    ] } });
+    const typed = await testRun({ definition, replies: [{ nodeId: "menu", kind: "text", text: "help" }] });
+    expect(await typed.json()).toMatchObject({ data: { transcript: expect.arrayContaining([{ speaker: "bot", text: "You wrote help" }]) } });
+  });
+
   it("previews a list selection or typed input through Wait for reply", async () => {
     const orderId = `orders_${"a".repeat(85)}`;
     const definition = { nodes: [

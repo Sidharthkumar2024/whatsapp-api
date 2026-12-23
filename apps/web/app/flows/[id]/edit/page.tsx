@@ -4,11 +4,12 @@ import { checkFlow, type FlowProblem } from "../../../../src/lib/flowTools";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, CalendarClock, Radio, Repeat2, Rocket, X, Zap } from "lucide-react";
+import { ArrowLeft, CalendarClock, Radio, Repeat2, Rocket, X } from "lucide-react";
 import { useAuth } from "../../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../../src/components/DashboardShell";
 import { FlowSchedulePanel } from "../../../../src/components/FlowSchedulePanel";
 import { FlowChannelBindings } from "../../../../src/components/FlowChannelBindings";
+import { FlowTriggerPicker, type TriggerGroup } from "../../../../src/components/FlowTriggerPicker";
 import { FlowVersionsPanel, type VersionContent } from "../../../../src/components/FlowVersionsPanel";
 import { api, ApiClientError } from "../../../../src/lib/api";
 import {
@@ -37,37 +38,51 @@ interface NodeTypeMeta {
   label: string;
 }
 
-const FLOW_TRIGGERS = [
-  { value: "message_received", label: "New message" },
-  { value: "keyword", label: "Match keyword" },
-  { value: "ad_referral", label: "Message from Click-to-WhatsApp ad" },
-  { value: "first_message", label: "Contact’s first message to this number" },
-  { value: "outside_business_hours", label: "Message outside business hours" },
-  { value: "unmatched_message", label: "Unmatched inbound message" },
-  { value: "lead_created", label: "Lead created" },
-  { value: "lead_stage_changed", label: "Lead stage changed" },
-  { value: "tag_added", label: "Tag added to contact" },
-  { value: "form_submitted", label: "WhatsApp form submitted" },
-  { value: "opt_in", label: "WhatsApp opt-in restored" },
-  { value: "order_created", label: "Order created for a contact" },
-  { value: "order_status_changed", label: "Order status changed" },
-  { value: "payment_confirmed", label: "Razorpay payment confirmed" },
-  { value: "shopify_order_created", label: "Shopify order created" },
-  { value: "shopify_order_paid", label: "Shopify order paid" },
-  { value: "shopify_order_fulfilled", label: "Shopify order fulfilled" },
-  { value: "shopify_payment_failed", label: "Shopify payment failed" },
-  { value: "woo_order_created", label: "WooCommerce new order" },
-  { value: "woo_order_completed", label: "WooCommerce order completed" },
-  { value: "shiprocket_shipment_status", label: "Shiprocket shipment status changed" },
-  { value: "incoming_webhook", label: "Incoming webhook" },
-  { value: "scheduled_date", label: "Scheduled date and time" },
-  { value: "appointment_booked", label: "Appointment booked" },
-  { value: "contact_date", label: "Date on a contact (birthday, renewal…)" },
-  { value: "no_reply", label: "Customer has not replied" },
-  { value: "payment_failed", label: "Razorpay payment link failed or expired" },
-  { value: "manual", label: "Manual / API only" },
-] as const;
-const triggerLabels = new Map<string, string>(FLOW_TRIGGERS.map(({ value, label }) => [value, label]));
+const TRIGGER_GROUPS: readonly TriggerGroup[] = [
+  { key: "chat", label: "Customer sends a message", triggers: [
+    { value: "keyword", label: "Match keyword", hint: "Their message has a word you choose, such as “price”." },
+    { value: "message_received", label: "New message", hint: "Any message from a customer." },
+    { value: "first_message", label: "Contact’s first message to this number", hint: "Good for a welcome menu." },
+    { value: "ad_referral", label: "Message from Click-to-WhatsApp ad", hint: "They tapped one of your ads." },
+    { value: "outside_business_hours", label: "Message outside business hours", hint: "Reply while your team is away." },
+    { value: "unmatched_message", label: "Unmatched inbound message", hint: "No other bot understood the message." },
+    { value: "form_submitted", label: "WhatsApp form submitted", hint: "They sent a completed form." },
+    { value: "no_reply", label: "Customer has not replied", hint: "Follow up after a quiet period." },
+  ] },
+  { key: "people", label: "Contacts and leads", triggers: [
+    { value: "lead_created", label: "Lead created", hint: "A new lead enters your pipeline." },
+    { value: "lead_stage_changed", label: "Lead stage changed", hint: "A lead moves to another stage." },
+    { value: "tag_added", label: "Tag added to contact", hint: "Someone or something adds a tag you choose." },
+    { value: "opt_in", label: "WhatsApp opt-in restored", hint: "A contact agrees to messages again." },
+  ] },
+  { key: "shop", label: "Orders and payments", triggers: [
+    { value: "order_created", label: "Order created for a contact", hint: "A new order in your workspace." },
+    { value: "order_status_changed", label: "Order status changed", hint: "For example, packed or delivered." },
+    { value: "payment_confirmed", label: "Razorpay payment confirmed", hint: "A payment link was paid." },
+    { value: "payment_failed", label: "Razorpay payment link failed or expired", hint: "Send the link again or hand over." },
+    { value: "shopify_order_created", label: "Shopify order created", hint: "From your connected Shopify store." },
+    { value: "shopify_order_paid", label: "Shopify order paid", hint: "Payment received in Shopify." },
+    { value: "shopify_order_fulfilled", label: "Shopify order fulfilled", hint: "The order was sent out." },
+    { value: "shopify_payment_failed", label: "Shopify payment failed", hint: "Help the customer try again." },
+    { value: "woo_order_created", label: "WooCommerce new order", hint: "From your connected WooCommerce store." },
+    { value: "woo_order_completed", label: "WooCommerce order completed", hint: "The order is marked complete." },
+    { value: "shiprocket_shipment_status", label: "Shiprocket shipment status changed", hint: "Share delivery progress." },
+  ] },
+  { key: "time", label: "Dates and bookings", triggers: [
+    { value: "appointment_booked", label: "Appointment booked", hint: "Confirm the visit or share directions." },
+    { value: "contact_date", label: "Date on a contact (birthday, renewal…)", hint: "Runs before, on or after a saved date." },
+    { value: "scheduled_date", label: "Scheduled date and time", hint: "You choose when it runs." },
+  ] },
+  { key: "systems", label: "Your own systems", triggers: [
+    { value: "incoming_webhook", label: "Incoming webhook", hint: "Another app calls your webhook address." },
+    { value: "manual", label: "Manual / API only", hint: "Runs only when you or your app start it." },
+  ] },
+];
+const triggerLabels = new Map<string, string>(TRIGGER_GROUPS.flatMap(({ triggers }) => triggers.map(({ value, label }) => [value, label] as const)));
+// These can run long after the customer last wrote, when WhatsApp accepts only
+// an approved template. Triggers with their own note about it are left out.
+const templateFirstTriggers = new Set([...TRIGGER_GROUPS.filter(({ key }) => key !== "chat").flatMap(({ triggers }) => triggers.map(({ value }) => value))]
+  .filter((value) => !["manual", "contact_date", "payment_failed", "opt_in"].includes(value)));
 const inboundTriggers = new Set<string>(["keyword", "message_received", "ad_referral", "first_message", "outside_business_hours", "unmatched_message"]);
 const triggerField = "mt-1 block w-full rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] px-2 py-1.5 text-sm text-[var(--nx-text)] outline-none focus:border-[var(--ag-green-strong)] focus:ring-1 focus:ring-[var(--ag-green-strong)]";
 const headerControl = "nx-workspace-button h-8 !min-h-8 whitespace-nowrap !px-2 !text-xs";
@@ -295,7 +310,7 @@ export default function FlowEditPage() {
             {isPublished && flow.draft && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800">Unpublished draft changes</span>}
             </div>
             <p className="mt-0.5 truncate text-[11px] text-[var(--nx-muted)]">
-            Trigger: <b>{flow.trigger}</b>
+            Trigger: <b>{triggerLabels.get(flow.trigger) ?? flow.trigger}</b>
             {flow.triggerKeywords.length > 0 &&
               ` · keywords: ${flow.triggerKeywords.join(", ")}`}
             </p>
@@ -400,7 +415,7 @@ export default function FlowEditPage() {
         onSave={handleSave}
         triggerDirty={settingsDirty}
         cartReminderHref={features?.flows !== false ? "/auto-reminders?recipe=abandoned-cart" : undefined}
-        triggerSummary={FLOW_TRIGGERS.find(({ value }) => value === trigger)?.label}
+        triggerSummary={triggerLabels.get(trigger)}
         triggerSettings={({ start, update, save, dirty, disabled }) => {
           const options = start?.config.triggerOptions && typeof start.config.triggerOptions === "object"
             ? start.config.triggerOptions as Record<string, unknown> : {};
@@ -418,21 +433,12 @@ export default function FlowEditPage() {
             else setKeywords("");
           };
           return <div className="space-y-3">
-            <div className="flex items-center gap-2 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-3 py-2.5">
-              <Zap size={16} aria-hidden="true" className="shrink-0 text-[var(--ag-green-strong)]" />
-              <div className="min-w-0">
-                <p className="text-[11px] text-[var(--nx-muted)]">Starts when</p>
-                <p className="break-words text-sm font-semibold text-[var(--nx-text)]">{triggerLabels.get(trigger) ?? trigger}</p>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Triggers">
-              {FLOW_TRIGGERS.map(({ value, label }) => (
-                <button key={value} type="button" aria-pressed={trigger === value} onClick={() => chooseTrigger(value)}
-                  className="nx-workspace-button min-h-9 min-w-0 justify-start whitespace-normal px-2 py-1.5 text-start text-xs">
-                  {label}
-                </button>
-              ))}
-            </div>
+            <FlowTriggerPicker groups={TRIGGER_GROUPS} value={trigger} onChoose={chooseTrigger} />
+            {templateFirstTriggers.has(trigger) && (
+              <p className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-2.5 py-2 text-xs text-[var(--nx-muted)]">
+                Start with a Template step. WhatsApp allows other messages only within 24 hours of the customer’s last message.
+              </p>
+            )}
             {trigger === "keyword" && start && <label className="block text-xs font-medium text-[var(--nx-text)]">
               Keyword match
               <select className={triggerField} value={typeof options.keywordMatch === "string" ? options.keywordMatch : "legacy"}

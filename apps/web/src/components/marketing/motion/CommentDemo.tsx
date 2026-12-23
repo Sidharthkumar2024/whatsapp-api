@@ -45,10 +45,10 @@ export function CommentDemo() {
 
   return <div ref={box} className={styles.comment} role="group" aria-label="Comment to message demo">
     <div className={styles.post}>
-      <p className={styles.postHead}><i aria-hidden="true">R</i><span>Rivaaz Studio<small>Sample post</small></span></p>
+      <p className={styles.postHead}><i aria-hidden="true">S</i><span>SIDHITA studio<small>Sample post</small></span></p>
       <div className={styles.postArt}><Image src={PHOTO} width={300} height={398} alt="Olive hoodie with patch pockets" /><b>The winter edit</b></div>
       <p className={styles.postBar} aria-hidden="true"><Heart size={21} /><MessageCircle size={21} /><Send size={21} /><Bookmark size={21} /></p>
-      <p className={styles.caption}><b>Rivaaz Studio</b> Warm, roomy and back in stock. Comment PRICE, SIZE or BOOK.</p>
+      <p className={styles.caption}><b>SIDHITA studio</b> Warm, roomy and back in stock. Comment PRICE, SIZE or BOOK.</p>
       <p key={choice.word} className={styles.typed}><i aria-hidden="true">A</i><span><b>Asha</b> {choice.word}</span></p>
       <div className={styles.hint}><p id="comment-demo-hint">Tap a word to comment</p></div>
       <div className={styles.words} aria-describedby="comment-demo-hint">{WORDS.map(({ word }, index) => <button key={word} type="button" aria-pressed={picked === index} onClick={() => pick(index)}>{word}</button>)}</div>

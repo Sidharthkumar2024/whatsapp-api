@@ -14,10 +14,10 @@ describe("tidyLayout", () => {
     ];
     const pos = tidyLayout(nodes, []);
     expect(pos.s).toEqual({ x: 80, y: 80 });
-    expect(pos.a.x).toBe(340);
-    expect(pos.b.x).toBe(600);
-    expect(pos.c).toEqual({ x: 600, y: 220 });
-    expect(pos.orphan.x).toBe(860);
+    expect(pos.a.x).toBe(380);
+    expect(pos.b.x).toBe(680);
+    expect(pos.c).toEqual({ x: 680, y: 220 });
+    expect(pos.orphan.x).toBe(980);
   });
 
   it("leaves room under a step that has several answers", () => {
@@ -27,7 +27,7 @@ describe("tidyLayout", () => {
       n("later", "MESSAGE"),
     ];
     const pos = tidyLayout(nodes, []);
-    expect(pos.later.y - pos.ask.y).toBe(140 + 3 * 28);
+    expect(pos.later.y - pos.ask.y).toBe(140 + 3 * 34);
   });
 
   it("does not push go-to targets to the right", () => {

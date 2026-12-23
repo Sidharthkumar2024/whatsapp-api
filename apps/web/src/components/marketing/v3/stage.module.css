@@ -3,7 +3,7 @@
 .badge { display: inline-flex; align-items: center; gap: 10px; padding: 5px 16px 5px 6px; border-radius: 99px; background: #ffffffb8; color: #14532d; font-size: 14px; font-weight: 600; }
 .badge b { padding: 3px 11px; border-radius: 99px; background: #15803d; color: #fff; font-size: 12px; }
 .hero h1 { max-width: 920px; margin: 22px auto 0; color: #0a0a0b; font-size: clamp(2.35rem, 5.6vw, 4.4rem); font-weight: 700; line-height: 1.08; letter-spacing: -.04em; text-wrap: balance; }
-.mark { padding: 0 .16em; border-radius: .2em; background: linear-gradient(120deg, #bdebc9, #dcf8e3); color: #15803d; }
+.mark { display: inline-block; margin-top: .14em; padding: 0 .2em .04em; border-radius: .22em; background: linear-gradient(110deg, #15803d 0 38%, #22a35a 50%, #15803d 62%) 100% 0 / 260% 100%; box-shadow: 0 16px 36px #15803d40; color: #fff; animation: glint 1.6s .5s ease-out both; }
 .lead { max-width: 660px; margin: 22px auto 0; color: #4b5563; font-size: 18px; line-height: 1.65; text-wrap: pretty; }
 .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 28px; }
 .start { display: inline-flex; min-height: 54px; align-items: center; gap: 10px; padding: 0 28px; border-radius: 10px; background: #15803d; color: #fff; font-weight: 700; box-shadow: 0 14px 28px #15803d38; transition: background .16s; }
@@ -106,11 +106,30 @@
 .band { padding: 92px 20px; text-align: center; }
 .band h2, .teamHead h2 { font-size: clamp(2rem, 4.6vw, 3.5rem); font-weight: 700; line-height: 1.12; letter-spacing: -.035em; text-wrap: balance; }
 .dark > :not([aria-hidden]) { position: relative; z-index: 1; }
-.band s { display: block; color: #8fa398; text-decoration: none; }
-/* The line is a background so it can be drawn across as the band scrolls in. */
-.band s span { background: linear-gradient(#4ade80, #4ade80) 0 58% / 100% 4px no-repeat; }
-@supports (animation-timeline: view()) { .band s span { animation: strike linear both; animation-timeline: view(); animation-range: entry 100% cover 42%; } }
 .band em, .teamHead em { color: #4ade80; font-style: normal; }
+.band h2 em { display: block; }
+.versus { display: grid; max-width: 860px; grid-template-columns: minmax(0, 1fr) 48px minmax(0, 1fr); align-items: center; gap: 14px; margin: 40px auto 0; text-align: start; }
+.versus figure { padding: 18px; border-radius: 20px; }
+.versus figcaption { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 14px; font-weight: 600; }
+.mail { border: 1px dashed #ffffff3d; background: #0d1d15f2; color: #b4c4ba; }
+.mail li { display: flex; min-height: 46px; align-items: center; gap: 10px; border-top: 1px solid #ffffff1a; font-size: 14px; }
+.mail li span { min-width: 0; flex: 1; }
+.mail i { width: 8px; height: 8px; flex: none; border-radius: 50%; background: #7d9186; }
+.mail small { font-size: 12px; }
+.swap { display: grid; width: 48px; height: 48px; place-items: center; border-radius: 50%; background: #4ade80; color: #06140e; }
+.talk { background: #eafaf0; box-shadow: 0 0 0 1px #4ade80, 0 24px 60px #22c55e40; color: #14532d; }
+.talk div { display: grid; gap: 8px; }
+.talk p { width: fit-content; max-width: 88%; padding: 9px 13px; border-radius: 4px 14px 14px 14px; background: #fff; color: #111827; font-size: 14px; line-height: 1.45; }
+.talk p[data-from] { justify-self: end; border-radius: 14px 4px 14px 14px; background: #bff0cd; }
+.sample { font-size: 13px !important; margin-top: 12px !important; }
+/* The email fades back and the chat steps forward as the band scrolls in. */
+@supports (animation-timeline: view()) {
+  .mail, .talk, .talk p { animation: recede linear both; animation-timeline: view(); animation-range: entry 60% cover 42%; }
+  .talk { animation-name: advance; }
+  .talk p { animation-name: arrive; }
+  .talk p:nth-child(2) { animation-range: entry 90% cover 46%; }
+  .talk p:nth-child(3) { animation-range: cover 30% cover 50%; }
+}
 .band > p { max-width: 600px; margin: 20px auto 0; color: #c6d5cc; font-size: 17px; line-height: 1.65; }
 .facts { display: grid; max-width: 860px; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 40px auto 0; }
 .facts div { display: flex; flex-direction: column-reverse; padding: 24px 16px; border: 1px solid #ffffff1f; border-radius: 16px; background: #12271ee8; }
@@ -200,7 +219,9 @@
 @keyframes press { 45% { transform: scale(.86); } }
 @keyframes turn { to { transform: rotate(1turn); } }
 @keyframes shine { from { background-position: 120% 0; } to { background-position: -100% 0; } }
-@keyframes strike { from { background-size: 0 4px; } }
+@keyframes glint { from { background-position: 0 0; } }
+@keyframes recede { from { transform: rotate(-3deg) scale(1.04); } to { opacity: .82; transform: scale(.97); } }
+@keyframes advance { from { opacity: .3; transform: translateY(46px) scale(.94); } }
 @keyframes arrive { from { opacity: 0; transform: translateY(8px); } }
 @media (max-width: 900px) {
   .agents, .team, .split, .join, .panel { grid-template-columns: 1fr; }
@@ -226,8 +247,11 @@
   .rail { display: none; }
   .agents button { flex-direction: column; align-items: flex-start; gap: 8px; }
   .facts { grid-template-columns: 1fr; }
+  .versus { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  .versus figure { width: 100%; }
+  .swap { transform: rotate(90deg); }
   .prompt { padding-inline-start: 14px; font-size: 14.5px; }
   .composer { padding: 16px; }
 }
-@media (prefers-reduced-motion: reduce) { .typed, .ready i, .send, .wires path, .main > *, .chat > *, .band s span, .pointer, .fill, .panel, .panel .phone span { animation: none !important; transition: none; } .points details::details-content { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .typed, .ready i, .send, .wires path, .main > *, .chat > *, .mark, .mail, .talk, .talk p, .pointer, .fill, .panel, .panel .phone span { animation: none !important; transition: none; } .points details::details-content { transition: none; } }
 @media (scripting: none) { .panel[hidden] { display: grid; margin-top: 16px; } .tabs { display: none !important; } }

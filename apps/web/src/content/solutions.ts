@@ -15,7 +15,7 @@ export interface Solution {
 export const SOLUTIONS: readonly Solution[] = [
   {
     slug: "marketing", name: "Marketing", short: "Send useful offers to people who agreed, and see what they do next.",
-    headline: "Campaigns that start conversations", business: "Rivaaz Studio",
+    headline: "Campaigns that start conversations", business: "SIDHITA studio",
     intro: "Choose who should hear from you, send an approved template and answer the replies in the same inbox. Opted-out contacts are skipped every time.",
     chat: [
       { from: "business", text: "Hi Asha, the winter edit is here. Want an early look?" },
@@ -126,7 +126,7 @@ export const SOLUTIONS: readonly Solution[] = [
   },
   {
     slug: "orders-and-payments", name: "Orders and payments", short: "Share products, collect payment and send delivery updates in one chat.",
-    headline: "From “is this in stock?” to paid", business: "Rivaaz Studio",
+    headline: "From “is this in stock?” to paid", business: "SIDHITA studio",
     intro: "Show items from your catalogue, send a payment link from your own account and keep the customer posted until it arrives.",
     chat: [
       { from: "customer", text: "Is the linen shirt in M?" },

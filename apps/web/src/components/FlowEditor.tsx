@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
 import * as Popover from "@radix-ui/react-popover";
-import { validateMediaUpload, WA_MEDIA, type WaMediaKind } from "@nexaflow/shared";
+import { validateMediaUpload, WA_LIMITS, WA_MEDIA, type WaMediaKind } from "@nexaflow/shared";
 import {
   CalendarCheck, ClipboardList, FileCheck, Hourglass, Timer, UserPlus, UserCheck, Tag, Bell, Shuffle,
   Network, CornerUpRight, ArrowRightLeft, Brain, Wand2, PackageSearch, Pencil, Sheet, Compass, Gauge,
@@ -39,6 +39,7 @@ import "@xyflow/react/dist/style.css";
 import { api, listFlowMedia, uploadFlowMedia, type FlowMediaAsset } from "../lib/api";
 import { removeNodeRoutingReferences, switchBranchHandle, switchNextHandle, syncNodeRoutingFromEdges } from "../lib/flowRouting";
 import { checkFlow, tidyLayout, type FlowProblem } from "../lib/flowTools";
+import { ButtonsForm, CustomerBubble, LinkButtonForm, ListForm, readChoices } from "./FlowChoiceForms";
 import { usePortalAppearance } from "./PortalAppearance";
 
 /**
@@ -91,21 +92,27 @@ export type PreviewReply = { nodeId: string } & (
 interface NodeTypeMeta {
   type: string;
   label: string;
-  /** Palette group from the API (Messages, Logic, Data, Team, Sales, AI, Commerce, Other). */
+  /** Palette group from the API; see PALETTE_GROUP_ORDER. */
   category?: string;
 }
 
-const PALETTE_GROUP_ORDER = ["Messages", "Logic", "Data", "Team", "Sales", "AI", "Commerce", "Other"];
-const GROUP_ICONS = { Messages: MessageSquare, Logic: GitBranch, Data: Braces, Team: Users, Sales: ShoppingBag, AI: Sparkles, Commerce: ShoppingBag };
+const PALETTE_GROUP_ORDER = ["Ask", "Messages", "Media", "Logic", "AI", "Sell", "Team", "Data", "Other"];
+const GROUP_TITLES: Record<string, string> = {
+  Ask: "Ask and choose", Messages: "Send a message", Media: "Files and places", Logic: "Paths and timing",
+  AI: "AI", Sell: "Sell and book", Team: "Hand to your team", Data: "Save and connect", Other: "Other",
+};
+const GROUP_ICONS = { Ask: ListChecks, Messages: MessageSquare, Media: ImageIcon, Logic: GitBranch, Data: Braces, Team: Users, Sell: ShoppingBag, AI: Sparkles };
 const GROUP_TONES: Record<string, string> = {
+  Ask: "bg-teal-50 text-teal-800 dark:bg-teal-950 dark:text-teal-200",
   Messages: "bg-blue-50 text-blue-700",
+  Media: "bg-amber-50 text-amber-800",
   Logic: "bg-violet-50 text-violet-800 dark:bg-violet-950 dark:text-violet-200",
   Data: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200",
   Team: "bg-emerald-50 text-emerald-800",
-  Sales: "bg-amber-50 text-amber-800",
   AI: "bg-indigo-50 text-indigo-700",
-  Commerce: "bg-rose-50 text-rose-700 dark:bg-rose-950 dark:text-rose-300",
+  Sell: "bg-rose-50 text-rose-700 dark:bg-rose-950 dark:text-rose-300",
 };
+const paletteGroupOf = ({ category }: NodeTypeMeta) => (category && PALETTE_GROUP_ORDER.includes(category) ? category : "Other");
 const ACTION_ICONS: Record<string, typeof Workflow> = {
   START: Play, END: Square, MESSAGE: MessageSquare, IMAGE: ImageIcon, VIDEO: Video, AUDIO: Mic,
   DOCUMENT: FileText, LOCATION: MapPin, BUTTONS: ListChecks, LIST: List, SEND_FORM: ClipboardList, DELAY: Timer,
@@ -127,18 +134,27 @@ const HIDDEN_PALETTE_ACTIONS = new Set([
 ]);
 
 const ACTION_DESCRIPTIONS: Record<string, string> = {
-  AI_CLASSIFY_INTENT: "Identify the intent and route with a Switch",
-  AI_SUMMARIZE: "Prepare a conversation summary for the next step",
-  START: "Start the chatbot", END: "Finish this path", MESSAGE: "Send text with optional variables",
+  BUTTONS: `Up to ${WA_LIMITS.buttons.buttons} buttons, each with its own path`,
+  LIST: `A menu of up to ${WA_LIMITS.list.rowsTotal} choices, each with its own path`,
+  ASK_QUESTION: "Check and save the customer’s answer", ASK_LOCATION: "Ask the customer to share a map pin",
+  SEND_FORM: "Send a published WhatsApp form", WAIT_FOR_REPLY: "Pause for a customer reply",
+  MESSAGE: "Send text with optional variables", CTA_URL: "Open a web page with one button",
+  SEND_TEMPLATE: "Works after the 24-hour window closes", API_CONTROLLED_MESSAGE: "Send the reply your system returns",
   IMAGE: "Send a JPEG or PNG with a caption", VIDEO: "Send a video with a caption", AUDIO: "Send an audio file",
-  DOCUMENT: "Send a PDF or other document", LOCATION: "Send a map pin", BUTTONS: "Offer up to three quick replies",
-  LIST: "Offer a list of choices", CTA_URL: "Open a link with a button", SEND_FORM: "Send a published WhatsApp form",
-  DELAY: "Wait before the next step", WAIT_FOR_REPLY: "Pause for a customer reply", SWITCH: "Route by a value",
-  CONDITION: "Follow a path when rules match", WEBHOOK: "Call an HTTP endpoint",
-  BOOK_APPOINTMENT: "Offer available times and confirm the customer’s selection",
-  PAYMENT_LINK: "Send a payment link and continue once it is paid",
-  LOOKUP_ORDER: "Find an order linked to this customer",
-  PAYMENT: "Send a WhatsApp payment request for an order",
+  DOCUMENT: "Send a PDF or other document", STICKER: "Send a WebP sticker", LOCATION: "Send a map pin", CONTACT_CARD: "Share a name and phone number",
+  START: "Start the chatbot", END: "Finish this path", CONDITION: "Follow a path when rules match", SWITCH: "Route by a value",
+  DELAY: "Wait before the next step", BUSINESS_HOURS_CHECK: "Separate paths for open and closed",
+  GO_TO_STEP: "Jump to another step", LINK_BOT: "Continue in another chatbot", AB_SPLIT: "Compare paths by share", RANDOMIZER: "Pick a path at random",
+  AI_AGENT: "Let your AI agent answer", AI_RESPONSE: "Draft a reply with AI",
+  AI_CLASSIFY_INTENT: "Identify the intent and route with a Switch", AI_SUMMARIZE: "Prepare a conversation summary for the next step",
+  CATALOG: "Show your product catalog", PRODUCT_LIST: "Show products you pick",
+  PAYMENT: "Send a WhatsApp payment request for an order", PAYMENT_LINK: "Send a payment link and continue once it is paid",
+  LOOKUP_ORDER: "Find an order linked to this customer", BOOK_APPOINTMENT: "Offer available times and confirm the customer’s selection",
+  CREATE_LEAD: "Add this customer to your pipeline", MOVE_DEAL_STAGE: "Update where the lead stands",
+  AGENT_TRANSFER: "Stop the bot and hand over the chat", ASSIGN: "Choose who handles the chat", ADD_NOTE: "Leave a note for your team",
+  NOTIFY_AGENT: "Alert a teammate", SET_CHAT_STATUS: "Mark the chat open or done",
+  SET_VARIABLE: "Save a value for later steps", ADD_TAG: "Label this contact", REMOVE_TAG: "Remove a label", UPDATE_CONTACT: "Save details to the contact",
+  SAVE_WHATSAPP_NUMBER: "Save the number they write from", SHEETS_ADD_ROW: "Add a row to Google Sheets", WEBHOOK: "Call an HTTP endpoint",
 };
 const MESSAGE_TYPES: Record<string, { label: string; defaults: Record<string, unknown> }> = {
   MESSAGE: { label: "Text", defaults: { text: "" } },
@@ -151,7 +167,7 @@ const MESSAGE_TYPES: Record<string, { label: string; defaults: Record<string, un
   ASK_LOCATION: { label: "Ask for location", defaults: { question: "Please share your location.", saveAs: "location", retries: 1, retryMessage: "", timeoutSeconds: 0 } },
   CONTACT_CARD: { label: "Contact card", defaults: { contacts: [{ name: "", phone: "", email: "", organization: "" }] } },
   BUTTONS: { label: "Reply buttons", defaults: { body: "", buttons: [{ id: "btn_1", title: "Button 1" }, { id: "btn_2", title: "Button 2" }], waitForButtonReply: true } },
-  LIST: { label: "List", defaults: { body: "", buttonLabel: "Menu", rows: [{ id: "row_1", title: "List 1" }, { id: "row_2", title: "List 2" }] } },
+  LIST: { label: "List", defaults: { body: "", buttonLabel: "Menu", rows: [{ id: "row_1", title: "Choice 1" }, { id: "row_2", title: "Choice 2" }], waitForButtonReply: true } },
   CTA_URL: { label: "Link button", defaults: { body: "", displayText: "Open", url: "https://" } },
   CATALOG: { label: "Catalog", defaults: { body: "", thumbnailProductId: "" } },
   PRODUCT_LIST: { label: "Product list", defaults: { catalogId: "", header: "Shop with us", body: "Browse our products and add to cart:", sectionTitle: "Products", footer: "" } },
@@ -250,11 +266,14 @@ interface AiAgentListResponse {
 interface BranchOutput { key: string; label: string }
 
 function isReplyBranchNode(node: NexaNode) {
-  return node.type === "BUTTONS" && node.config.waitForButtonReply === true;
+  return (node.type === "BUTTONS" || node.type === "LIST") && node.config.waitForButtonReply === true;
 }
 
-function configuredButtons(config: NexaNode["config"]): { id?: string; title?: string }[] {
-  return Array.isArray(config.buttons) ? config.buttons.filter((button) => button && typeof button === "object") : [];
+/** The choices a customer can tap on a reply-button or list step. */
+function configuredChoices(node: NexaNode) {
+  const list = node.type === "LIST";
+  return readChoices(list ? node.config.rows : node.config.buttons).slice(0, list ? WA_LIMITS.list.rowsTotal : WA_LIMITS.buttons.buttons)
+    .map((choice, index) => ({ id: choice.id, label: (typeof choice.title === "string" && choice.title.trim()) || `${list ? "Choice" : "Button"} ${index + 1}` }));
 }
 
 function weightedPaths(config: NexaNode["config"]): { id: string; label?: string; weight?: number }[] {
@@ -297,9 +316,7 @@ function replyOutputs(node: NexaNode): BranchOutput[] | undefined {
   }
   if (!isReplyBranchNode(node)) return;
   return [
-    ...configuredButtons(node.config).slice(0, 3).flatMap((button, index) => typeof button.id === "string" && button.id
-      ? [{ key: `button:${button.id}`, label: typeof button.title === "string" && button.title.trim() ? button.title : `Button ${index + 1}` }]
-      : []),
+    ...configuredChoices(node).flatMap(({ id, label }) => (typeof id === "string" && id ? [{ key: `button:${id}`, label }] : [])),
     { key: "typed", label: "Typed reply" },
   ];
 }
@@ -343,7 +360,7 @@ function NexaNodeCard({
     <div
       data-selected={selected}
       data-preview-visited={data.inPreview || undefined}
-      className={`w-[184px] rounded-xl border-2 text-[var(--nx-text)] shadow-sm transition-colors group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-[var(--ag-green-strong)] ${
+      className={`w-[212px] rounded-xl border-2 text-[var(--nx-text)] shadow-sm transition-colors group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-[var(--ag-green-strong)] ${
         selected || data.inPreview ? "border-[var(--ag-green-strong)] bg-[var(--nx-live-soft)]" : "border-[var(--nx-border-strong)] bg-[var(--nx-surface)]"
       }`}
     >
@@ -379,10 +396,10 @@ function NexaNodeCard({
       </div>
       {data.choices?.length && !outputs ? <div className="border-t border-[var(--nx-border)] px-3 py-2 space-y-1">{data.choices.map((choice, i) => <div key={i} className="rounded border border-[var(--nx-border)] px-2 py-1 text-xs">{choice}</div>)}</div> : null}
       {outputs ? (
-        <div className="border-t border-[var(--nx-border)] px-3 py-1 text-right text-xs text-[var(--nx-text)]">
+        <div className="border-t border-[var(--nx-border)] px-3 py-1 text-xs text-[var(--nx-text)]">
           {outputs.map((output) => (
-            <div key={output.key} className="relative py-1 pr-2">
-              {output.label}
+            <div key={output.key} className="relative my-1.5">
+              <span title={output.label} className={`block truncate rounded-md border px-2 py-1 text-center ${output.key.startsWith("button:") ? "border-[var(--nx-control-selected-border)] bg-[var(--nx-live-soft)] font-medium" : "border-dashed border-[var(--nx-border-strong)] text-[var(--nx-muted)]"}`}>{output.label}</span>
               <Handle type="source" id={output.key} position={Position.Right}
                 aria-label={`Connect ${output.label}`} className="!-right-3 !h-3 !w-3 !bg-[var(--nx-live)]" />
             </div>
@@ -456,7 +473,7 @@ function canSetNext(node: NexaNode) {
 
 function placeNode(origin: EditorPosition, nodes: RFNode[]): EditorPosition {
   const position = { ...origin };
-  while (nodes.some((node) => Math.abs(position.x - node.position.x) < 200 && Math.abs(position.y - node.position.y) < 120)) {
+  while (nodes.some((node) => Math.abs(position.x - node.position.x) < 230 && Math.abs(position.y - node.position.y) < 120)) {
     position.y += 120;
   }
   return position;
@@ -557,8 +574,7 @@ function makeSubtitle(node: NexaNode): string | undefined {
 }
 
 function makeChoices(node: NexaNode): string[] | undefined {
-  if (node.type === "LIST" && Array.isArray(node.config.rows)) return node.config.rows.map((row, index) => typeof row.title === "string" && row.title.trim() ? row.title : `List ${index + 1}`);
-  if (node.type === "BUTTONS") return configuredButtons(node.config).map((button, index) => button.title?.trim() || `Button ${index + 1}`);
+  if (node.type === "LIST" || node.type === "BUTTONS") return configuredChoices(node).map(({ label }) => label);
   return undefined;
 }
 
@@ -755,12 +771,14 @@ export function FlowEditor({
   const startNode = nexaNodes.find((node) => node.type === "START" && node.isEntry) ?? nexaNodes.find((node) => node.type === "START");
   const triggerOpen = showTrigger || Boolean(startNode && selectedId === startNode.id);
   const selectedNextId = selectedNode ? rfEdges.find((edge) => edge.source === selectedNode.id)?.target ?? "" : "";
+  const [paletteGroup, setPaletteGroup] = useState("All");
   const query = paletteQuery.trim().toLowerCase();
-  const visibleNodeTypes = availableNodeTypes.filter((node) => !HIDDEN_PALETTE_ACTIONS.has(node.type) && (node.type !== "START" || (!startNode && !connectedAdd)) && `${node.label} ${node.type}`.toLowerCase().includes(query));
+  const visibleNodeTypes = availableNodeTypes.filter((node) => !HIDDEN_PALETTE_ACTIONS.has(node.type) && (node.type !== "START" || (!startNode && !connectedAdd)) && `${node.label} ${node.type} ${ACTION_DESCRIPTIONS[node.type] ?? ""}`.toLowerCase().includes(query));
   const showCartReminder = cartReminderHref && "abandoned cart reminder shopify commerce".includes(query);
   const beginConnectedAdd = useCallback((nodeId: string, output: ConnectedOutput = null, button?: HTMLButtonElement, edgeId?: string) => {
     connectedAddButtonRef.current = button ?? null;
     setPaletteQuery("");
+    setPaletteGroup("All");
     if (connectedAdd?.id === nodeId && connectedAdd.output === output && connectedAdd.edgeId === edgeId) {
       setConnectedAdd(null);
     } else {
@@ -1144,7 +1162,8 @@ export function FlowEditor({
       const newNode: NexaNode = {
         id: newId,
         type,
-        config: { ...defaultConfig, ...(FALLBACK_MESSAGE_TYPES.has(type) ? stopOutsideWindow : {}), _editor: { position } },
+        // Placed on an existing connection, a menu keeps that single next step.
+        config: { ...defaultConfig, ...(inserting && (type === "BUTTONS" || type === "LIST") ? { waitForButtonReply: false } : {}), ...(FALLBACK_MESSAGE_TYPES.has(type) ? stopOutsideWindow : {}), _editor: { position } },
         isEntry: type === "START" && !nexaNodes.some((n) => n.isEntry || n.type === "START"),
       };
       if (inserting && !canSetNext(newNode)) {
@@ -1201,7 +1220,7 @@ export function FlowEditor({
     };
     const outputs = replyOutputs(nextNode);
     let dropBranches = false;
-    if (["BUTTONS", "AB_SPLIT", "RANDOMIZER", "ASK_QUESTION", "ASK_LOCATION", "WEBHOOK", "BOOK_APPOINTMENT", "LOOKUP_ORDER", "PAYMENT_LINK", "CONDITION"].includes(selectedNode.type)) {
+    if (["BUTTONS", "LIST", "AB_SPLIT", "RANDOMIZER", "ASK_QUESTION", "ASK_LOCATION", "WEBHOOK", "BOOK_APPOINTMENT", "LOOKUP_ORDER", "PAYMENT_LINK", "CONDITION"].includes(selectedNode.type)) {
       setRfEdges((edges) => edges.filter((edge) => edge.source !== nextNode.id ||
         (outputs ? outputs.some(({ key }) => key === edge.sourceHandle) : !edge.sourceHandle)));
       if (!outputs && (isReplyBranchNode(selectedNode) || selectedNode.type === "WEBHOOK" || selectedNode.type === "CONDITION")) dropBranches = true;
@@ -1245,7 +1264,7 @@ export function FlowEditor({
       ...MESSAGE_TYPES[type].defaults,
       ...(FALLBACK_MESSAGE_TYPES.has(type) ? stopOutsideWindow : {}),
     }), _editor: selected.config._editor };
-    if (type === "BUTTONS" && hasNext) Object.assign(config, { waitForButtonReply: false });
+    if ((type === "BUTTONS" || type === "LIST") && hasNext) Object.assign(config, { waitForButtonReply: false });
     const converted = { ...selected, type, config, next: undefined, branches: undefined };
     const outputs = branchOutputs(converted);
     const isCompatible = (edge: RFEdge) => edge.source !== selected.id ||
@@ -1489,9 +1508,9 @@ export function FlowEditor({
         </span>
         {saveError && <span role="alert" className="rounded-md bg-red-50 px-2 py-1 text-xs text-red-700">{saveError}</span>}
       </div>
-      <div className="grid min-w-0 gap-2 xl:min-h-0 xl:flex-1 xl:grid-rows-[minmax(0,1fr)] xl:grid-cols-[14rem_minmax(0,1fr)_21rem]">
+      <div className="grid min-w-0 gap-2 xl:min-h-0 xl:flex-1 xl:grid-rows-[minmax(0,1fr)] xl:grid-cols-[16rem_minmax(0,1fr)_22rem]">
       {/* Left palette */}
-      <aside aria-label="Bot actions" className="flex max-h-40 min-h-0 flex-col overflow-hidden rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] xl:max-h-none">
+      <aside aria-label="Bot actions" className="flex max-h-96 min-h-0 flex-col overflow-hidden rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] xl:max-h-none">
         <div className="border-b border-[var(--nx-border)] p-2">
           <div className="mb-2 flex items-center justify-between gap-2">
             <h2 className="text-xs font-semibold text-[var(--nx-text)]">Bot actions</h2>
@@ -1504,19 +1523,28 @@ export function FlowEditor({
               onKeyDown={(event) => { if (event.key === "Escape" && connectedAdd) { event.preventDefault(); cancelConnectedAdd(); } }}
               className={`min-h-9 w-full scroll-mt-48 ps-8 pe-2 text-sm ${editorField}`} />
           </div>
+          {!query && <div role="group" aria-label="Filter actions" className="mt-2 grid grid-cols-5 gap-1 sm:grid-cols-9 xl:grid-cols-5">
+            {["All", ...PALETTE_GROUP_ORDER].filter((group) => group === "All" || visibleNodeTypes.some((item) => paletteGroupOf(item) === group)).map((group) => {
+              const GroupIcon = group === "All" ? LayoutGrid : GROUP_ICONS[group as keyof typeof GROUP_ICONS] ?? Workflow;
+              return <button key={group} type="button" aria-pressed={paletteGroup === group} title={GROUP_TITLES[group] ?? "All actions"} onClick={() => setPaletteGroup(group)}
+                className={`flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg border text-[10px] font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)] ${paletteGroup === group ? "border-[var(--nx-control-selected-border)] bg-[var(--nx-live-soft)] text-[var(--nx-text)]" : "border-transparent text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)]"}`}>
+                <GroupIcon aria-hidden="true" size={15} />{group === "Messages" ? "Text" : group}
+              </button>;
+            })}
+          </div>}
           {addingAfterId && (
             <p role="status" className="mt-2 rounded-lg border border-[var(--nx-control-selected-border)] bg-[var(--nx-live-soft)] px-2 py-1.5 text-xs text-[var(--nx-text)]">Choose an action to connect.</p>
           )}
         </div>
-        <div className="space-y-2 overflow-y-auto p-1.5">
+        <div className="space-y-2 overflow-y-auto px-1.5 pb-1.5">
             {PALETTE_GROUP_ORDER.flatMap((group) => {
-              const inGroup = visibleNodeTypes.filter((nt) => (nt.category ?? "Other") === group ||
-                (group === "Other" && !PALETTE_GROUP_ORDER.includes(nt.category ?? "Other")));
-              if (!inGroup.length && !(group === "Commerce" && showCartReminder)) return [];
+              if (!query && paletteGroup !== "All" && paletteGroup !== group) return [];
+              const inGroup = visibleNodeTypes.filter((nt) => paletteGroupOf(nt) === group);
+              if (!inGroup.length && !(group === "Sell" && showCartReminder)) return [];
               const GroupIcon = GROUP_ICONS[group as keyof typeof GROUP_ICONS] ?? Workflow;
               return <div key={group} className="space-y-0.5">
-                <h3 className="flex items-center gap-1.5 px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--nx-muted)]">
-                  <GroupIcon aria-hidden="true" className="h-3 w-3 text-[var(--ag-green-strong)]" />{group}
+                <h3 className="sticky top-0 z-[1] flex items-center gap-1.5 bg-[var(--nx-surface)] px-2 py-1 text-xs font-semibold text-[var(--nx-text)]">
+                  <GroupIcon aria-hidden="true" className="h-3.5 w-3.5 text-[var(--ag-green-strong)]" />{GROUP_TITLES[group] ?? group}
                 </h3>
                 {inGroup.map((nt) => {
                   const Icon = ACTION_ICONS[nt.type] ?? GroupIcon;
@@ -1527,17 +1555,17 @@ export function FlowEditor({
                       event.dataTransfer.effectAllowed = "move";
                     }}
                     onClick={() => addNodeOfType(nt.type)}
-                    className="flex min-h-9 w-full cursor-grab items-center gap-2 rounded-lg px-2 py-1 text-start text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] active:cursor-grabbing active:bg-[var(--nx-live-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]">
-                    <span className={`grid size-6 shrink-0 place-items-center rounded-md ${GROUP_TONES[group] ?? GROUP_TONES.Data}`}><Icon aria-hidden="true" className="size-3.5" /></span>
+                    className="flex min-h-11 w-full cursor-grab items-center gap-2 rounded-lg px-2 py-1 text-start text-[var(--nx-text)] transition-colors hover:bg-[var(--nx-surface-raised)] active:cursor-grabbing active:bg-[var(--nx-live-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]">
+                    <span className={`grid size-7 shrink-0 place-items-center rounded-md ${GROUP_TONES[group] ?? GROUP_TONES.Data}`}><Icon aria-hidden="true" className="size-3.5" /></span>
                     <span className="min-w-0">
                       <span className="block whitespace-normal text-left text-xs font-medium">{nt.label}</span>
-                      {ACTION_DESCRIPTIONS[nt.type] && <span className="sr-only">{ACTION_DESCRIPTIONS[nt.type]}</span>}
+                      {ACTION_DESCRIPTIONS[nt.type] && <span aria-hidden="true" className="block text-[11px] leading-4 text-[var(--nx-muted)]">{ACTION_DESCRIPTIONS[nt.type]}</span>}
                     </span>
                   </button>;
                 })}
-                {group === "Commerce" && showCartReminder && (
+                {group === "Sell" && showCartReminder && (
                   <Link href={cartReminderHref} target="_blank" rel="noreferrer" className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ag-green-strong)]">
-                    <span className={`grid size-7 shrink-0 place-items-center rounded-lg ${GROUP_TONES.Commerce}`}><ShoppingCart aria-hidden="true" size={16} /></span>
+                    <span className={`grid size-7 shrink-0 place-items-center rounded-lg ${GROUP_TONES.Sell}`}><ShoppingCart aria-hidden="true" size={16} /></span>
                     <span className="min-w-0 flex-1">
                       <span className="block text-xs font-semibold">Abandoned cart reminder</span>
                       <span className="block text-[11px] text-[var(--nx-muted)]">Set up in Auto reminders</span>
@@ -1589,6 +1617,7 @@ export function FlowEditor({
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
           fitView
+          fitViewOptions={{ maxZoom: 1.1 }}
         >
           <Background gap={18} size={1.25} />
           <MiniMap pannable zoomable style={{ width: 144, height: 96 }} className="hidden overflow-hidden rounded-lg border border-[var(--nx-border)] sm:block" />
@@ -1819,8 +1848,12 @@ export function FlowEditor({
             </label>
 
             {MESSAGE_TYPES[selectedNode.type] && (
-              <fieldset>
-                <legend className="mb-1.5 text-xs font-medium text-[var(--nx-text)]">Message type</legend>
+              <details className="rounded-lg border border-[var(--nx-border)]">
+                <summary className="flex min-h-10 cursor-pointer items-center justify-between gap-2 px-2.5 text-xs text-[var(--nx-text)]">
+                  <span><span className="text-[var(--nx-muted)]">Message type: </span><b className="font-semibold">{MESSAGE_TYPES[selectedNode.type].label}</b></span>
+                  <span className="font-medium text-[var(--ag-green-strong)]">Change</span>
+                </summary>
+              <fieldset className="px-2 pb-2"><legend className="sr-only">Message type</legend>
                 <div className="grid grid-cols-3 gap-1">
                   {messageTypes.map(([type, { label }]) => {
                     const Icon = ACTION_ICONS[type] ?? MessageSquare;
@@ -1832,7 +1865,7 @@ export function FlowEditor({
                     </button>;
                   })}
                 </div>
-              </fieldset>
+              </fieldset></details>
             )}
 
             {selectedNode.type === "MESSAGE" && <>
@@ -1846,6 +1879,19 @@ export function FlowEditor({
               config={selectedNode.config} patch={patchSelectedConfig} />}
             {MEDIA_MESSAGE_KINDS[selectedNode.type] && <MessageFallbackFields
               key={`fallback:${selectedNode.id}:${selectedNode.type}`} config={selectedNode.config} patch={patchSelectedConfig} />}
+            {selectedNode.type !== "AI_AGENT" && selectedNode.type !== "MESSAGE" && selectedNode.type !== "CONDITION" && !MEDIA_MESSAGE_KINDS[selectedNode.type] && (
+              <NodeConfigForm
+                key={`settings:${selectedNode.id}:${selectedNode.type}`}
+                type={selectedNode.type}
+                config={selectedNode.config as Record<string, unknown>}
+                patch={patchSelectedConfig}
+                flows={flowOptions}
+                steps={nexaNodes.filter((node) => node.id !== selectedNode.id).map((node) => ({
+                  id: node.id,
+                  label: `${availableNodeTypes.find((t) => t.type === node.type)?.label ?? node.type} · ${node.id}`,
+                }))}
+              />
+            )}
             {selectedNode.type !== "MESSAGE" && <div>
               <label className="flex items-center gap-2 text-xs">
                 <input
@@ -1889,7 +1935,7 @@ export function FlowEditor({
             {(isReplyBranchNode(selectedNode) || (selectedNode.type === "CONDITION" && selectedNode.config.conditions != null)) && (
               <div className="space-y-2 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3">
                 <h3 className="text-xs font-semibold text-[var(--nx-text)]">{selectedNode.type === "CONDITION" ? "Condition paths" : "Reply paths"}</h3>
-                <p className="text-xs text-[var(--nx-muted)]">Choose a next step or connect each output on the canvas.{selectedNode.type === "BUTTONS" && " The prompt expires after 24 hours."}</p>
+                <p className="text-xs text-[var(--nx-muted)]">Choose a next step or connect each output on the canvas.{isReplyBranchNode(selectedNode) && " The prompt expires after 24 hours."}</p>
                 {replyOutputs(selectedNode)?.map((output) => {
                   const targetId = rfEdges.find((edge) => edge.source === selectedNode.id && edge.sourceHandle === output.key)?.target ?? "";
                   return <div key={output.key} className="flex items-end gap-1.5">
@@ -2117,22 +2163,9 @@ export function FlowEditor({
 
             {selectedNode.type === "CONDITION" && selectedNode.config.conditions != null && <ConditionGroupFields allowAnswers value={selectedNode.config.conditions} onChange={(conditions) => patchSelectedConfig({ conditions })} />}
             {selectedNode.type === "CONDITION" && selectedNode.config.conditions == null && <LegacyConditionFields config={selectedNode.config} steps={nexaNodes.filter((node) => node.id !== selectedNode.id)} patch={patchSelectedConfig} />}
-            {selectedNode.type !== "AI_AGENT" && selectedNode.type !== "MESSAGE" && selectedNode.type !== "CONDITION" && !MEDIA_MESSAGE_KINDS[selectedNode.type] && (
-              <NodeConfigForm
-                key={`settings:${selectedNode.id}:${selectedNode.type}`}
-                type={selectedNode.type}
-                config={selectedNode.config as Record<string, unknown>}
-                patch={patchSelectedConfig}
-                flows={flowOptions}
-                steps={nexaNodes.filter((node) => node.id !== selectedNode.id).map((node) => ({
-                  id: node.id,
-                  label: `${availableNodeTypes.find((t) => t.type === node.type)?.label ?? node.type} · ${node.id}`,
-                }))}
-              />
-            )}
             {FALLBACK_MESSAGE_TYPES.has(selectedNode.type) && selectedNode.type !== "MESSAGE" && !MEDIA_MESSAGE_KINDS[selectedNode.type] && <MessageFallbackFields key={`fallback:${selectedNode.id}:${selectedNode.type}`} config={selectedNode.config} patch={patchSelectedConfig} />}
 
-            <div className="sticky bottom-0 flex justify-end gap-1.5 border-t border-[var(--nx-border)] bg-[var(--nx-surface)] pt-2">
+            <div className="sticky -bottom-3 z-10 -mx-3 -mb-3 flex justify-end gap-1.5 border-t border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2">
               <button type="button" onClick={clearCanvasSelection} className={`${editorControl} nx-action-positive`}>Done</button>
             </div>
           </div>
@@ -2372,24 +2405,6 @@ const messageVariableGroups = [
   { label: "Contact", variables: [{ key: "name", label: "Full name" }, { key: "first_name", label: "First name" }, { key: "phone", label: "WhatsApp number" }] },
   { label: "Conversation", variables: [{ key: "triggerText", label: "Incoming message" }, { key: "lastReplyText", label: "Last reply" }] },
 ];
-
-function CustomerBubble({ text, buttons }: {text:string; buttons?:{title?:string}[]}) {
-  const samples = new Map([["first_name","Asha"],["name","Asha Patel"],["phone","+919000000000"]]);
-  const token = /\{\{\s*([\w.]+)\s*\}\}/g;
-  const sampleFor = (key:string) => buttons ? undefined : samples.get(key);
-  const render = (value:string) => value.replace(token, (match,key:string) => sampleFor(key) ?? match);
-  const dynamic = [text, ...(buttons?.map(b=>b.title ?? "") ?? [])].some(value => [...value.matchAll(token)].some(([,key]) => !sampleFor(key)));
-  const body = render(text);
-  const choices = buttons?.map(b=>render(b.title ?? "").trim().slice(0,20)).filter(Boolean).slice(0,3);
-  return <section aria-label="Customer preview" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-slate-900">
-    <strong>Customer preview · sample</strong>
-    <div className="mt-2 max-h-48 overflow-auto rounded-lg rounded-tl-none bg-white p-3 shadow-sm">
-      <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{body.trim()?body:"Write a message above to preview it."}</p>
-      {choices?.map((title,index)=><div key={index} className="mt-2 border-t pt-2 text-center font-medium text-emerald-800">{title}</div>)}
-    </div>
-    {dynamic && <p className="mt-2">Braced values depend on earlier steps. Missing values are blank when sent.</p>}
-  </section>;
-}
 
 function MessageStepFields({ config, patch, nodes }: {
   config: NexaNode["config"];
@@ -3226,37 +3241,7 @@ function NodeConfigForm({
     case "LIST":
       return <ListForm config={config} patch={patch} />;
     case "CTA_URL":
-      return (
-        <div className="space-y-2">
-          <label className="block text-xs font-medium text-[var(--nx-muted)]">
-            Body text
-            <textarea
-              rows={3}
-              value={str("body")}
-              onChange={(e) => patch({ body: e.target.value })}
-              className={fieldInput}
-            />
-          </label>
-          <label className="block text-xs font-medium text-[var(--nx-muted)]">
-            Button label
-            <input
-              value={str("displayText", "Open")}
-              maxLength={20}
-              onChange={(e) => patch({ displayText: e.target.value })}
-              className={fieldInput}
-            />
-          </label>
-          <label className="block text-xs font-medium text-[var(--nx-muted)]">
-            URL
-            <input
-              value={str("url", "https://")}
-              onChange={(e) => patch({ url: e.target.value })}
-              placeholder="https://example.com"
-              className={fieldInput}
-            />
-          </label>
-        </div>
-      );
+      return <LinkButtonForm config={config} patch={patch} />;
     case "CATALOG":
       return (
         <div className="space-y-2">
@@ -3480,176 +3465,6 @@ function WebhookMappingFields({
         <input type="checkbox" checked={config.useErrorPath === true} onChange={(e) => patch({ useErrorPath: e.target.checked })} />
         Separate Success and Error outputs (errors are non-2xx answers or no answer)
       </label>
-    </div>
-  );
-}
-
-function ButtonsForm({
-  config,
-  patch,
-}: {
-  config: Record<string, unknown>;
-  patch: (p: Record<string, unknown>) => void;
-}) {
-  const body = typeof config.body === "string" ? config.body : "";
-  const buttons = configuredButtons(config);
-  const branching = config.waitForButtonReply === true;
-  return (
-    <div className="space-y-2">
-      <CustomerBubble text={body} buttons={buttons} />
-      <p className="text-xs text-[var(--nx-muted)]">{branching ? "Each reply can open a different branch. Test each button before publishing." : "The bot continues immediately. Enable waiting to route each button separately."}</p>
-      <label className="block text-xs font-medium text-[var(--nx-muted)]">
-        Body text
-        <textarea
-          rows={3}
-          value={body}
-          onChange={(e) => patch({ body: e.target.value })}
-          className={fieldInput}
-        />
-      </label>
-      <label className="flex items-center gap-2 text-xs font-medium text-[var(--nx-text)]">
-        <input type="checkbox" checked={branching} onChange={(event) => {
-          if (!event.target.checked) {
-            patch({ waitForButtonReply: false });
-            return;
-          }
-          const ids = new Set<string>();
-          const normalized = buttons.slice(0, 3).map((button) => {
-            const current = typeof button.id === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(button.id) && !ids.has(button.id) ? button.id : null;
-            const id = current ?? nextButtonId(ids);
-            ids.add(id);
-            return { ...button, id };
-          });
-          patch({ waitForButtonReply: true, buttons: normalized.length ? normalized : [{ id: "btn_1", title: `Button ${buttons.length + 1}` }] });
-        }} />
-        Wait for a reply and use separate paths
-      </label>
-      <p className="text-xs text-[var(--nx-muted)]">Changing this option clears this step’s outgoing connections.</p>
-      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-        Buttons (max 3)
-      </div>
-      {buttons.map((b, i) => (
-        <div key={branching ? b.id : i} className="flex items-center gap-1">
-          <input
-            value={typeof b.title === "string" ? b.title : ""}
-            maxLength={20}
-            placeholder={`Button ${i + 1}`}
-            onChange={(e) =>
-              patch({
-                buttons: buttons.map((x, idx) =>
-                  idx === i ? { ...x, title: e.target.value } : x,
-                ),
-              })
-            }
-            className={fieldInput}
-          />
-          <button
-            type="button"
-            disabled={branching && buttons.length === 1}
-            onClick={() => patch({ buttons: buttons.filter((_, idx) => idx !== i) })}
-            className="rounded p-1 text-red-500 hover:bg-red-50"
-            aria-label={`Remove button ${i + 1}`}
-          >
-            ✕
-          </button>
-        </div>
-      ))}
-      {buttons.length < 3 && (
-        <button
-          type="button"
-          onClick={() =>
-            patch({ buttons: [...buttons, { id: nextButtonId(new Set(buttons.map(({ id }) => id))), title: `Button ${buttons.length + 1}` }] })
-          }
-          className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
-        >
-          + Add button
-        </button>
-      )}
-    </div>
-  );
-}
-
-function nextButtonId(ids: Set<string | undefined>): string {
-  let number = 1;
-  while (ids.has(`btn_${number}`)) number += 1;
-  return `btn_${number}`;
-}
-
-function ListForm({
-  config,
-  patch,
-}: {
-  config: Record<string, unknown>;
-  patch: (p: Record<string, unknown>) => void;
-}) {
-  const body = typeof config.body === "string" ? config.body : "";
-  const buttonLabel = typeof config.buttonLabel === "string" ? config.buttonLabel : "Menu";
-  const rows = Array.isArray(config.rows)
-    ? (config.rows as Array<{ id?: string; title?: string; description?: string }>)
-    : [];
-  const setRow = (i: number, p: Record<string, unknown>) =>
-    patch({ rows: rows.map((x, idx) => (idx === i ? { ...x, ...p } : x)) });
-  return (
-    <div className="space-y-2">
-      <label className="block text-xs font-medium text-[var(--nx-muted)]">
-        Body text
-        <textarea
-          rows={3}
-          value={body}
-          onChange={(e) => patch({ body: e.target.value })}
-          className={fieldInput}
-        />
-      </label>
-      <label className="block text-xs font-medium text-[var(--nx-muted)]">
-        List button label
-        <input
-          value={buttonLabel}
-          maxLength={20}
-          onChange={(e) => patch({ buttonLabel: e.target.value })}
-          className={fieldInput}
-        />
-      </label>
-      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-        Rows (max 10)
-      </div>
-      {rows.map((r, i) => (
-        <div key={i} className="space-y-1 rounded-md border border-slate-200 p-2">
-          <div className="flex items-center gap-1">
-            <input
-              value={typeof r.title === "string" ? r.title : ""}
-              maxLength={24}
-              aria-label={`List ${i + 1} title`} placeholder={`List ${i + 1}`}
-              onChange={(e) => setRow(i, { title: e.target.value })}
-              className={fieldInput}
-            />
-            <button
-              type="button"
-              aria-label={`Remove list ${i + 1}`}
-              onClick={() => patch({ rows: rows.filter((_, idx) => idx !== i) })}
-              className="rounded p-1 text-red-500 hover:bg-red-50"
-              title="Remove"
-            >
-              ✕
-            </button>
-          </div>
-          <input
-            value={typeof r.description === "string" ? r.description : ""}
-            maxLength={72}
-            placeholder="Description (optional)"
-            onChange={(e) => setRow(i, { description: e.target.value })}
-            className={fieldInput}
-          />
-        </div>
-      ))}
-      {rows.length < 10 && (
-        <button
-          type="button"
-          onClick={() => patch({ rows: [...rows, { id: `row_${Date.now().toString(36)}`, title: `List ${rows.length + 1}` }] })}
-          className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
-        >
-          + Add row
-        </button>
-      )}
     </div>
   );
 }

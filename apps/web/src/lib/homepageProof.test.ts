@@ -5,8 +5,8 @@ const row = (data: unknown, extra = {}) => ({ slug: "a", title: "Asha", body: "S
 
 describe("homepage proof", () => {
   it("reads a published review", () => {
-    expect(readProof([row({ kind: "review", rating: 5, source: "Rivaaz Studio", link: "https://example.com/r" })])).toEqual([
-      { slug: "a", kind: "review", title: "Asha", text: "Setup took one afternoon.", source: "Rivaaz Studio", link: "https://example.com/r", image: undefined, rating: 5 },
+    expect(readProof([row({ kind: "review", rating: 5, source: "SIDHITA studio", link: "https://example.com/r" })])).toEqual([
+      { slug: "a", kind: "review", title: "Asha", text: "Setup took one afternoon.", source: "SIDHITA studio", link: "https://example.com/r", image: undefined, rating: 5 },
     ]);
   });
   it("drops records without a kind, a title or review text", () => {

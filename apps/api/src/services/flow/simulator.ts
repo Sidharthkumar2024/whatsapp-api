@@ -57,7 +57,7 @@ export function simulateFlow(
       }
       const step: PreviewStep = { nodeId, label: nodeRegistry[node.type].label };
       steps.push(step);
-      if (node.type === "LIST") {
+      if (node.type === "LIST" && !waitsForButtonReply(node)) {
         const { body, rows } = renderListMenu(node, vars);
         step.detail = body;
         transcript.push({ speaker: "bot", text: body });
@@ -76,7 +76,9 @@ export function simulateFlow(
       }
       const askQuestion = node.type === "ASK_QUESTION";
       if (branchingButtons || askQuestion || node.type === "WAIT_FOR_REPLY") {
-        const rendered = branchingButtons ? renderReplyButtons(node, vars) : undefined;
+        const rendered = !branchingButtons ? undefined
+          : node.type === "LIST" ? (({ body, rows }) => ({ body, buttons: rows.map(({ id, title }) => ({ id, title })) }))(renderListMenu(node, vars))
+            : renderReplyButtons(node, vars);
         const rules = askQuestion ? readAnswerRules(node.config ?? {}) : undefined;
         const choices = rules?.kind === "choice" ? rules.options ?? [] : [];
         const buttons = rendered?.buttons ?? (askQuestion

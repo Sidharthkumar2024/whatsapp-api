@@ -10,7 +10,7 @@ export const WA_LIMITS = {
   text: { body: 4096 },
   list: {
     headerText: 60,
-    bodyText: 1024,
+    bodyText: 4096,
     footerText: 60,
     buttonText: 20,
     sections: 10,
@@ -20,6 +20,7 @@ export const WA_LIMITS = {
     rowDescription: 72,
   },
   buttons: {
+    headerText: 60,
     bodyText: 1024,
     footerText: 60,
     buttons: 3,
@@ -78,6 +79,56 @@ export function validateListMessage(m: WaListMessage): string[] {
     });
   });
   return errs;
+}
+
+/**
+ * Pure: the first thing Meta would reject in a chatbot's interactive step, or
+ * null. The builder and the publish check both use this, so they agree.
+ * Text with {{variables}} is measured when it is sent, not here.
+ */
+export function interactiveStepProblem(type: string, config: Record<string, unknown>): string | null {
+  const spec = type === "BUTTONS" ? WA_LIMITS.buttons : type === "LIST" ? WA_LIMITS.list : type === "CTA_URL" ? WA_LIMITS.ctaUrl : null;
+  if (!spec) return null;
+  const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+  const tooLong = (label: string, value: unknown, max: number) => {
+    const current = text(value);
+    return !current.includes("{{") && current.length > max ? `Shorten the ${label} to ${max} characters (now ${current.length}).` : null;
+  };
+  if (!text(config.body)) return "Write the message text.";
+  const shared = tooLong("message text", config.body, spec.bodyText) ??
+    tooLong("header", config.header, spec.headerText) ?? tooLong("footer", config.footer, spec.footerText);
+  if (shared) return shared;
+  const items = (value: unknown) => (Array.isArray(value) ? value : []) as Array<{ title?: unknown; description?: unknown } | null>;
+
+  if (type === "BUTTONS") {
+    const buttons = items(config.buttons);
+    if (buttons.length < 1 || buttons.length > WA_LIMITS.buttons.buttons) return `Use 1 to ${WA_LIMITS.buttons.buttons} reply buttons.`;
+    const seen = new Set<string>();
+    for (const [index, button] of buttons.entries()) {
+      const title = text(button?.title);
+      if (!title) return `Add a title to button ${index + 1}.`;
+      const long = tooLong(`title of button ${index + 1}`, title, WA_LIMITS.buttons.buttonTitle);
+      if (long) return long;
+      if (seen.has(title)) return `Give each button a different title ("${title}" is used twice).`;
+      seen.add(title);
+    }
+    return null;
+  }
+  if (type === "LIST") {
+    const rows = items(config.rows);
+    if (rows.length < 1 || rows.length > WA_LIMITS.list.rowsTotal) return `Use 1 to ${WA_LIMITS.list.rowsTotal} list choices.`;
+    for (const [index, row] of rows.entries()) {
+      if (!text(row?.title)) return `Add a title to choice ${index + 1}.`;
+      const long = tooLong(`title of choice ${index + 1}`, row?.title, WA_LIMITS.list.rowTitle) ??
+        tooLong(`description of choice ${index + 1}`, row?.description, WA_LIMITS.list.rowDescription);
+      if (long) return long;
+    }
+    return tooLong("list button", config.buttonLabel, WA_LIMITS.list.buttonText) ??
+      tooLong("section title", config.sectionTitle, WA_LIMITS.list.sectionTitle);
+  }
+  const url = text(config.url);
+  if (!url.includes("{{") && !/^https?:\/\/[^\s/]+/.test(url)) return "Add the full web address, starting with https://.";
+  return tooLong("button text", config.displayText, WA_LIMITS.ctaUrl.buttonText);
 }
 
 export interface WaButtonsMessage {

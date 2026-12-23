@@ -55,7 +55,7 @@ export function ChatbotStage() {
           <em data-way="done">{bot.done}</em><em data-way="other">{bot.other}</em>
         </div>
       </div>
-      <PhoneFrame name="Rivaaz Studio" status="Sample chat"><div key={now.bot} className={styles.feed}>{lines.map(({ line: [side, text] }, index) => <span key={`${index}-${text}`} data-side={side}>{text}</span>)}</div></PhoneFrame>
+      <PhoneFrame name="SIDHITA studio" status="Sample chat"><div key={now.bot} className={styles.feed}>{lines.map(({ line: [side, text] }, index) => <span key={`${index}-${text}`} data-side={side}>{text}</span>)}</div></PhoneFrame>
     </div>
   </div>;
 }

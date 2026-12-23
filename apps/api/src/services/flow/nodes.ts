@@ -953,34 +953,17 @@ export function renderReplyButtons(node: FlowNode, vars: Record<string, unknown>
   return { body, buttons };
 }
 
-const buttonsHandler: NodeHandler = {
-  type: "BUTTONS",
-  label: "Send reply buttons",
-  async run(node, ctx): Promise<NodeRunResult> {
-    const { body, buttons } = renderReplyButtons(node, ctx.vars);
-    const branching = waitsForButtonReply(node);
-    const promptId = branching ? randomUUID() : null;
-    const outboundButtons = promptId
-      ? buttons.map((button, index) => ({ ...button, id: `nxb_${promptId}_${index + 1}` }))
-      : buttons;
-    const header = interpolate(getConfig<string>(node, "header", ""), ctx.vars).trim() || undefined;
-    const footer = interpolate(getConfig<string>(node, "footer", ""), ctx.vars).trim() || undefined;
-    const result = await sendContentNode(node, ctx, {
-      nodeType: "BUTTONS",
-      logContent: body,
-      requireMatchingConversation: branching,
-      trail: { buttons: buttons.length },
-      send: (sender) =>
-        sendWhatsAppButtons({
-          ...sender,
-          body,
-          buttons: outboundButtons,
-          header,
-          footer,
-        }),
-    });
+/**
+ * Give each choice a one-time id and wait for the tap, so buttons and lists
+ * can open a separate path per choice. Without waiting, ids stay as saved.
+ */
+function choicePrompt<T extends { id: string; title: string }>(node: FlowNode, options: T[]) {
+  const branching = waitsForButtonReply(node);
+  const promptId = randomUUID();
+  const choices = branching ? options.map((option, index) => ({ ...option, id: `nxb_${promptId}_${index + 1}` })) : options;
+  const finish = (result: NodeRunResult): NodeRunResult => {
     // Reply branches require a successful prompt send. A rejected send cannot
-    // complete the menu or wait for a reply to buttons the contact never got.
+    // complete the menu or wait for a reply to choices the contact never got.
     if (branching && typeof result.trail?.error === "string") {
       return { ...result, nextNodeId: null, status: "FAILED" };
     }
@@ -993,9 +976,36 @@ const buttonsHandler: NodeHandler = {
       trail: {
         ...result.trail,
         waiting: true,
-        promptButtons: Object.fromEntries(outboundButtons.map((button, index) => [button.id, buttons[index]])),
+        promptButtons: Object.fromEntries(choices.map((choice, index) => [choice.id, { id: options[index].id, title: options[index].title }])),
       },
     };
+  };
+  return { branching, choices, finish };
+}
+
+const buttonsHandler: NodeHandler = {
+  type: "BUTTONS",
+  label: "Send reply buttons",
+  async run(node, ctx): Promise<NodeRunResult> {
+    const { body, buttons } = renderReplyButtons(node, ctx.vars);
+    const { branching, choices, finish } = choicePrompt(node, buttons);
+    const header = interpolate(getConfig<string>(node, "header", ""), ctx.vars).trim().slice(0, 60) || undefined;
+    const footer = interpolate(getConfig<string>(node, "footer", ""), ctx.vars).trim().slice(0, 60) || undefined;
+    const result = await sendContentNode(node, ctx, {
+      nodeType: "BUTTONS",
+      logContent: body,
+      requireMatchingConversation: branching,
+      trail: { buttons: buttons.length },
+      send: (sender) =>
+        sendWhatsAppButtons({
+          ...sender,
+          body,
+          buttons: choices,
+          header,
+          footer,
+        }),
+    });
+    return finish(result);
   },
 };
 
@@ -1021,25 +1031,28 @@ const listHandler: NodeHandler = {
   label: "Send list menu",
   async run(node, ctx): Promise<NodeRunResult> {
     const { body, buttonLabel, rows } = renderListMenu(node, ctx.vars);
-    const header = interpolate(getConfig<string>(node, "header", ""), ctx.vars).trim() || undefined;
-    const footer = interpolate(getConfig<string>(node, "footer", ""), ctx.vars).trim() || undefined;
+    const { branching, choices, finish } = choicePrompt(node, rows);
+    const header = interpolate(getConfig<string>(node, "header", ""), ctx.vars).trim().slice(0, 60) || undefined;
+    const footer = interpolate(getConfig<string>(node, "footer", ""), ctx.vars).trim().slice(0, 60) || undefined;
     const sectionTitle =
-      interpolate(getConfig<string>(node, "sectionTitle", ""), ctx.vars).trim() || undefined;
-    return sendContentNode(node, ctx, {
+      interpolate(getConfig<string>(node, "sectionTitle", ""), ctx.vars).trim().slice(0, 24) || undefined;
+    const result = await sendContentNode(node, ctx, {
       nodeType: "LIST",
       logContent: body,
+      requireMatchingConversation: branching,
       trail: { rows: rows.length },
       send: (sender) =>
         sendWhatsAppList({
           ...sender,
           body,
           buttonLabel,
-          rows,
+          rows: choices,
           header,
           footer,
           sectionTitle,
         }),
     });
+    return finish(result);
   },
 };
 
@@ -1059,8 +1072,8 @@ const ctaUrlHandler: NodeHandler = {
     if (!url) {
       throw new FlowRuntimeError("CTA_URL node missing 'url' config", node.id);
     }
-    const header = interpolate(getConfig<string>(node, "header", ""), ctx.vars).trim() || undefined;
-    const footer = interpolate(getConfig<string>(node, "footer", ""), ctx.vars).trim() || undefined;
+    const header = interpolate(getConfig<string>(node, "header", ""), ctx.vars).trim().slice(0, 60) || undefined;
+    const footer = interpolate(getConfig<string>(node, "footer", ""), ctx.vars).trim().slice(0, 60) || undefined;
     return sendContentNode(node, ctx, {
       nodeType: "CTA_URL",
       logContent: `${body} (${displayText} → ${url})`,
@@ -1095,7 +1108,7 @@ const catalogHandler: NodeHandler = {
         node.id,
       );
     }
-    const footer = interpolate(getConfig<string>(node, "footer", ""), ctx.vars).trim() || undefined;
+    const footer = interpolate(getConfig<string>(node, "footer", ""), ctx.vars).trim().slice(0, 60) || undefined;
     return sendContentNode(node, ctx, {
       nodeType: "CATALOG",
       logContent: body,
@@ -1132,7 +1145,7 @@ const productListHandler: NodeHandler = {
       interpolate(getConfig<string>(node, "body", "Browse our products and add to cart:"), ctx.vars).trim() ||
       "Browse our products and add to cart:";
     const footer =
-      interpolate(getConfig<string>(node, "footer", ""), ctx.vars).trim() || undefined;
+      interpolate(getConfig<string>(node, "footer", ""), ctx.vars).trim().slice(0, 60) || undefined;
     const sectionTitle =
       interpolate(getConfig<string>(node, "sectionTitle", "Products"), ctx.vars).trim() ||
       "Products";
@@ -1290,7 +1303,7 @@ const paymentHandler: NodeHandler = {
         node.id,
       );
     }
-    const footer = interpolate(getConfig<string>(node, "footer", ""), ctx.vars).trim() || undefined;
+    const footer = interpolate(getConfig<string>(node, "footer", ""), ctx.vars).trim().slice(0, 60) || undefined;
     return sendContentNode(node, ctx, {
       nodeType: "PAYMENT",
       logContent: body,
@@ -1563,19 +1576,17 @@ export const nodeRegistry: Record<string, NodeHandler> = {
 
 /** Palette groups shown in the chatbot builder. Unlisted types fall under "Other". */
 const NODE_CATEGORIES: Record<string, string> = {
-  MESSAGE: "Messages", IMAGE: "Messages", VIDEO: "Messages", AUDIO: "Messages", DOCUMENT: "Messages",
-  STICKER: "Messages", LOCATION: "Messages", CONTACT_CARD: "Messages", BUTTONS: "Messages", LIST: "Messages",
-  CTA_URL: "Messages", CATALOG: "Messages", PRODUCT_LIST: "Messages", SEND_TEMPLATE: "Messages", SEND_FORM: "Messages",
-  API_CONTROLLED_MESSAGE: "Messages",
+  BUTTONS: "Ask", LIST: "Ask", ASK_QUESTION: "Ask", ASK_LOCATION: "Ask", SEND_FORM: "Ask", WAIT_FOR_REPLY: "Ask",
+  MESSAGE: "Messages", CTA_URL: "Messages", SEND_TEMPLATE: "Messages", API_CONTROLLED_MESSAGE: "Messages",
+  IMAGE: "Media", VIDEO: "Media", AUDIO: "Media", DOCUMENT: "Media", STICKER: "Media", LOCATION: "Media", CONTACT_CARD: "Media",
   START: "Logic", END: "Logic", CONDITION: "Logic", SWITCH: "Logic", FILTER: "Logic", DELAY: "Logic",
-  WAIT_FOR_REPLY: "Logic", LINK_BOT: "Logic", GO_TO_STEP: "Logic", AB_SPLIT: "Logic", RANDOMIZER: "Logic",
-  BUSINESS_HOURS_CHECK: "Logic", ASK_QUESTION: "Logic", ASK_LOCATION: "Messages", BOOK_APPOINTMENT: "Commerce",
-  SET_VARIABLE: "Data", ADD_TAG: "Data", REMOVE_TAG: "Data", UPDATE_CONTACT: "Data", WEBHOOK: "Data",
-  SAVE_WHATSAPP_NUMBER: "Data", SHEETS_ADD_ROW: "Data",
+  LINK_BOT: "Logic", GO_TO_STEP: "Logic", AB_SPLIT: "Logic", RANDOMIZER: "Logic", BUSINESS_HOURS_CHECK: "Logic",
+  CATALOG: "Sell", PRODUCT_LIST: "Sell", PAYMENT: "Sell", PAYMENT_LINK: "Sell", LOOKUP_ORDER: "Sell",
+  BOOK_APPOINTMENT: "Sell", CREATE_LEAD: "Sell", MOVE_DEAL_STAGE: "Sell",
   AGENT_TRANSFER: "Team", ASSIGN: "Team", ADD_NOTE: "Team", NOTIFY_AGENT: "Team", SET_CHAT_STATUS: "Team",
   AI_ROUTE_BEST_AGENT: "Team",
-  CREATE_LEAD: "Sales", MOVE_DEAL_STAGE: "Sales",
-  PAYMENT: "Commerce", PAYMENT_LINK: "Commerce", LOOKUP_ORDER: "Commerce",
+  SET_VARIABLE: "Data", ADD_TAG: "Data", REMOVE_TAG: "Data", UPDATE_CONTACT: "Data", WEBHOOK: "Data",
+  SAVE_WHATSAPP_NUMBER: "Data", SHEETS_ADD_ROW: "Data",
 };
 
 export function listNodeTypes(): Array<{ type: string; label: string; category: string }> {

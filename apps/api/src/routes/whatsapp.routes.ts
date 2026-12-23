@@ -39,7 +39,7 @@ import { dispatchInboundMessageFlows } from "../services/flow/flowTrigger.servic
 import { captureNpsReply } from "../services/nps.service";
 import { resumeWaitingFlowRuns } from "../services/flow/flowWait.service";
 import { handlePaymentClaimInbound } from "../services/paymentClaim.service";
-import type { ButtonReply } from "../services/flow/buttonReply";
+import { isPromptButtonId, type ButtonReply } from "../services/flow/buttonReply";
 import { extractInboundReply } from "../services/flow/inboundReply";
 import { describeInbound, extractInboundCart, extractInboundLocation } from "../services/whatsappInboundParse.service";
 import {
@@ -770,7 +770,10 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
 
             // Form submissions have their own event. A first media message can
             // trigger a flow without resuming one that is waiting for text.
-            const buttonId = msg.type === "interactive" && msg.interactive?.button_reply?.id;
+            const listId = msg.type === "interactive" ? msg.interactive?.list_reply?.id : undefined;
+            // A list row answers a waiting menu the same way a reply button does.
+            const buttonId = msg.type === "interactive" && (msg.interactive?.button_reply?.id ??
+              (typeof listId === "string" && isPromptButtonId(listId) ? listId : undefined));
             const reply: ButtonReply | undefined = typeof buttonId === "string" && buttonId
               ? { kind: "button", buttonId }
               : msg.type === "text" && typeof msg.text?.body === "string"

@@ -44,6 +44,7 @@ const mocks = vi.hoisted(() => {
     sendMedia: vi.fn(),
     sendTemplate: vi.fn(),
     sendButtons: vi.fn(),
+    sendList: vi.fn(),
     findNumber: vi.fn(),
     logMessage: vi.fn(),
     getContact: vi.fn(),
@@ -150,7 +151,7 @@ vi.mock("../whatsapp.service", () => ({
   sendWhatsAppTemplate: mocks.sendTemplate,
   sendWhatsAppMedia: mocks.sendMedia,
   sendWhatsAppButtons: mocks.sendButtons,
-  sendWhatsAppList: vi.fn(),
+  sendWhatsAppList: mocks.sendList,
   sendWhatsAppCtaUrl: vi.fn(),
   sendWhatsAppCatalog: vi.fn(),
   sendWhatsAppOrderDetails: vi.fn(),
@@ -270,6 +271,7 @@ beforeEach(() => {
   mocks.sendMedia.mockReset().mockResolvedValue("wamid.media");
   mocks.sendTemplate.mockReset().mockResolvedValue("wamid.template");
   mocks.sendButtons.mockReset().mockResolvedValue("wamid.mock");
+  mocks.sendList.mockReset().mockResolvedValue("wamid.mock");
   mocks.logMessage.mockReset().mockResolvedValue({ id: "outbound-message" });
   mocks.getContact.mockReset().mockResolvedValue(null);
   mocks.getTenant.mockReset().mockResolvedValue(null);
@@ -573,6 +575,32 @@ describe("executeFlowRun — reply button sends", () => {
     expect(mocks.scheduledChat).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: "conversation-1", tenantId: "t1", contactId: "contact-1", channel: "WHATSAPP" },
     }));
+  });
+
+  it.each([true, false])("sends a list and waits only when its choices have paths (%s)", async (waiting) => {
+    const rows = [{ id: "row_1", title: "Track order", description: "See where it is" }, { id: "row_2", title: "Returns" }];
+    const flow = seedFlow([
+      { id: "menu", type: "LIST", config: { body: "Choose", buttonLabel: "Menu", rows, ...(waiting ? { waitForButtonReply: true } : {}) },
+        ...(waiting ? { branches: { "button:row_1": "end" } } : { next: "end" }) },
+      { id: "end", type: "END" },
+    ]);
+    const run = seedRun(flow, { conversationId: "conversation-1", contactId: "contact-1" });
+    await executeFlowRun(run.id);
+    const sent = mocks.sendList.mock.calls[0][0].rows;
+    if (!waiting) {
+      expect(sent).toMatchObject(rows);
+      expect(run.status).toBe("COMPLETED");
+      return;
+    }
+    expect(sent[0]).toMatchObject({ id: expect.stringMatching(/^nxb_.+_1$/), title: "Track order", description: "See where it is" });
+    expect(run).toMatchObject({ status: "WAITING", currentNodeId: "menu" });
+    expect(JSON.parse(run.trail).at(-1).result.promptButtons[sent[1].id]).toEqual({ id: "row_2", title: "Returns" });
+
+    run.status = "RUNNING"; // what the due scanner does once the 24 hours pass
+    run.resumeAt = new Date(Date.now() - 1000);
+    await executeFlowRun(run.id, true);
+    expect(run.status).toBe("COMPLETED");
+    expect(JSON.parse(run.trail).at(-1)).toMatchObject({ type: "LIST", result: { outcome: "no_reply" } });
   });
 
   it("skips an unmatched sender thread without sending or creating a wait", async () => {

@@ -28,7 +28,7 @@ test.describe("public pages render without auth", () => {
   test("landing page presents the shared inbox and free signup", async ({ page }) => {
     await page.goto("/");
     await expect(
-      page.getByRole("heading", { level: 1, name: "Your AI-ready WhatsApp sales and support desk" }),
+      page.getByRole("heading", { level: 1, name: "Sell and support on WhatsApp with AI on your team" }),
     ).toBeVisible();
     await expect(page.locator("#features").getByRole("heading", { level: 2 })).toBeVisible();
     await expect(page.locator("header").getByRole("link", { name: "Nexadly home", exact: true })).toHaveAttribute("href", "/");

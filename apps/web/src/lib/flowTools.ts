@@ -1,3 +1,5 @@
+import { interactiveStepProblem, WA_LIMITS } from "@nexaflow/shared";
+
 /**
  * Pure helpers for the chatbot builder toolbar: tidy-up layout and the Check
  * button. No React, so vitest covers them directly.
@@ -22,10 +24,10 @@ export interface Position {
   y: number;
 }
 
-const COLUMN = 260;
+const COLUMN = 300;
 const ROW = 140;
 /** Each extra answer (booked, no time, …) makes a step taller on the canvas. */
-const OUTPUT = 28;
+const OUTPUT = 34;
 const ORIGIN = { x: 80, y: 80 };
 
 function entryOf(nodes: ToolNode[]): ToolNode | undefined {
@@ -161,7 +163,7 @@ function missingConfig(node: ToolNode): string | null {
     case "RANDOMIZER":
       return Array.isArray(c.paths) && (c.paths as unknown[]).length >= 2 ? null : "Add at least two paths.";
     default:
-      return null;
+      return interactiveStepProblem(node.type, c);
   }
 }
 
@@ -220,6 +222,13 @@ export function checkFlow(nodes: ToolNode[], edges: ToolEdge[]): FlowProblem[] {
       if (!branches[output] && !edges.some((e) => e.from === node.id && (e as { label?: string }).label === output)) {
         problems.push({ nodeId: node.id, severity: "warning", message: `The "${output.replace(/^path:/, "path ")}" output is not connected; the chat ends there.` });
       }
+    }
+    if ((node.type === "BUTTONS" || node.type === "LIST") && node.config.waitForButtonReply === true) {
+      const list = node.type === "LIST";
+      const choices = (list ? node.config.rows : node.config.buttons) as Array<{ id?: unknown }> | undefined;
+      const open = (Array.isArray(choices) ? choices : []).slice(0, list ? WA_LIMITS.list.rowsTotal : WA_LIMITS.buttons.buttons)
+        .filter((choice) => !branches[`button:${String(choice?.id)}`] && !edges.some((e) => e.from === node.id && (e as { label?: string }).label === `button:${String(choice?.id)}`)).length;
+      if (open) problems.push({ nodeId: node.id, severity: "warning", message: `${open} ${list ? "choice" : "button"}${open === 1 ? " has" : "s have"} no next step; the chat ends there.` });
     }
     if (!reached.has(node.id)) {
       problems.push({ nodeId: node.id, severity: "warning", message: "No step leads here, so it never runs." });

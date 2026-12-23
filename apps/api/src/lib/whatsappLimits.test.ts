@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   WA_LIMITS,
+  interactiveStepProblem,
   WA_MEDIA,
   validateButtonsMessage,
   validateListMessage,
@@ -11,7 +12,7 @@ import {
 describe("WA_LIMITS", () => {
   it("encodes Meta's interactive limits", () => {
     expect(WA_LIMITS.list.headerText).toBe(60);
-    expect(WA_LIMITS.list.bodyText).toBe(1024);
+    expect(WA_LIMITS.list.bodyText).toBe(4096);
     expect(WA_LIMITS.list.buttonText).toBe(20);
     expect(WA_LIMITS.list.rowTitle).toBe(24);
     expect(WA_LIMITS.list.rowsTotal).toBe(10);
@@ -98,5 +99,29 @@ describe("validateMediaUpload", () => {
   });
   it("rejects an empty file", () => {
     expect(validateMediaUpload("video", "video/mp4", 0)).toContain("File is empty.");
+  });
+});
+
+describe("interactiveStepProblem", () => {
+  const button = (title: string) => ({ id: title, title });
+  it("accepts steps inside Meta's limits and ignores other steps", () => {
+    expect(interactiveStepProblem("BUTTONS", { body: "Pick", buttons: [button("A"), button("B"), button("C")] })).toBeNull();
+    expect(interactiveStepProblem("LIST", { body: "Pick", rows: Array.from({ length: 10 }, (_, i) => button(`Row ${i}`)) })).toBeNull();
+    expect(interactiveStepProblem("CTA_URL", { body: "See", displayText: "Open", url: "https://example.com" })).toBeNull();
+    expect(interactiveStepProblem("MESSAGE", {})).toBeNull();
+  });
+  it.each([
+    ["BUTTONS", { body: "Pick", buttons: ["A", "B", "C", "D"].map(button) }, "Use 1 to 3 reply buttons."],
+    ["BUTTONS", { body: "Pick", buttons: [button("A"), { id: "x", title: "A" }] }, 'Give each button a different title ("A" is used twice).'],
+    ["BUTTONS", { body: "x".repeat(1025), buttons: [button("A")] }, "Shorten the message text to 1024 characters (now 1025)."],
+    ["BUTTONS", { body: "Pick", footer: "x".repeat(61), buttons: [button("A")] }, "Shorten the footer to 60 characters (now 61)."],
+    ["LIST", { body: "Pick", rows: Array.from({ length: 11 }, () => button("A")) }, "Use 1 to 10 list choices."],
+    ["LIST", { body: "Pick", rows: [button("x".repeat(25))] }, "Shorten the title of choice 1 to 24 characters (now 25)."],
+    ["CTA_URL", { body: "See", url: "https://" }, "Add the full web address, starting with https://."],
+  ])("explains what %s must change", (type, config, message) => {
+    expect(interactiveStepProblem(type, config as Record<string, unknown>)).toBe(message);
+  });
+  it("leaves text with variables to be measured when it is sent", () => {
+    expect(interactiveStepProblem("BUTTONS", { body: "Pick", buttons: [button("{{firstAvailableServiceName}}")] })).toBeNull();
   });
 });

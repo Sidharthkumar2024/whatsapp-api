@@ -3,7 +3,7 @@
 // claim maps to a feature in the product today, and demos use sample data.
 
 import Link from "next/link";
-import { ArrowRight, AtSign, CalendarClock, BarChart3, CheckCircle2, ClipboardList, CreditCard, FileText, Inbox, Magnet, Megaphone, MessageCircle, MousePointerClick, Phone, Repeat2, Send, ShieldCheck, ShoppingBag, Sparkles, Users, Workflow } from "lucide-react";
+import { ArrowRight, AtSign, CalendarClock, BarChart3, CheckCircle2, ClipboardList, CreditCard, FileText, Inbox, Magnet, Mail, Megaphone, MessageCircle, MousePointerClick, Phone, Repeat2, Send, ShieldCheck, ShoppingBag, Sparkles, Users, Workflow } from "lucide-react";
 import { PRODUCT_NAME } from "../../../lib/brand";
 import { isMetaPublicConnectPaused } from "../../../lib/metaPublicAvailability";
 import { customerPortalHref } from "../../../lib/portalLinks";
@@ -98,7 +98,7 @@ export function LandingPage() {
       <main id="main-content" tabIndex={-1}>
         <section aria-labelledby="hero-title" className={stage.hero}>
           <Link href="/features/lead-sources" className={stage.badge}><b>New</b>Send portal leads straight to WhatsApp</Link>
-          <h1 id="hero-title">Your <span className={stage.mark}>AI-ready</span> WhatsApp sales and support desk</h1>
+          <h1 id="hero-title">Sell and support on WhatsApp with <span className={stage.mark}>AI on your team</span></h1>
           <p className={stage.lead}>Answer questions, run campaigns, take bookings and collect payments in one shared inbox. AI helps with the busy work. Your team stays in charge.</p>
           <div className={stage.actions}><a href={START} className={stage.start}>Start free<ArrowRight size={18} aria-hidden="true" /></a><Link href="/contact-us" className={stage.second}><CalendarClock size={18} aria-hidden="true" />Book a demo</Link></div>
           <ul className={stage.trust}>{["Free plan", "No card needed", "Official WhatsApp Cloud API"].map((text) => <li key={text}><CheckCircle2 size={16} aria-hidden="true" />{text}</li>)}</ul>
@@ -112,8 +112,20 @@ export function LandingPage() {
 
         <section aria-labelledby="reach-title" className={`${stage.dark} ${stage.band}`}>
           <IconField />
-          <h2 id="reach-title"><s><span>Another unread email.</span></s>A chat they <em>already use.</em></h2>
-          <p>Your customers know how WhatsApp works. Give them one place to ask, choose, pay and come back.</p>
+          <h2 id="reach-title">Skip the unread email. <em>Start a chat they know.</em></h2>
+          <p>Same news, two very different places. In WhatsApp your customer can ask, choose and pay in the reply.</p>
+          <div className={stage.versus}>
+            <figure className={stage.mail}>
+              <figcaption><Mail size={16} aria-hidden="true" />Sent by email</figcaption>
+              <ul>{["Your order is on its way", "Weekend offer inside", "Reminder: visit on Friday"].map((subject) => <li key={subject}><i aria-hidden="true" /><span>{subject}</span><small>Unread</small></li>)}</ul>
+            </figure>
+            <span className={stage.swap} aria-hidden="true"><ArrowRight size={20} /></span>
+            <figure className={stage.talk}>
+              <figcaption><MessageCircle size={16} aria-hidden="true" />Sent on WhatsApp</figcaption>
+              <div><p>Your order is on its way. Need a different time?</p><p data-from="customer">After 6 pm please</p><p>Done. See you after 6 pm.</p></div>
+            </figure>
+          </div>
+          <p className={stage.sample}>Sample messages</p>
           <dl className={stage.facts}>{[["3,000+", "customers"], ["180+", "countries use WhatsApp"], ["1", "shared inbox for your team"]].map(([value, label]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
           <a className={stage.source} href="https://about.fb.com/news/2025/09/introducing-message-translations-whatsapp/" target="_blank" rel="noreferrer">WhatsApp country figure: Meta, September 2025</a>
         </section>
@@ -143,7 +155,7 @@ export function LandingPage() {
         <section id="product-film" aria-labelledby="film-title" className={`${stage.section} scroll-mt-20`}><FilmStage /></section>
 
         <section aria-labelledby="journey-title" className={`${stage.section} ${stage.tint}`}>
-          <div className={stage.inner}><div className={stage.head}><h2 id="journey-title">From first question to <em>next order</em></h2><p>Scroll to follow one customer through a single WhatsApp chat.</p></div><ScrollStory steps={JOURNEY} label="Customer journey" business="Rivaaz Studio" /></div>
+          <div className={stage.inner}><div className={stage.head}><h2 id="journey-title">From first question to <em>next order</em></h2><p>Scroll to follow one customer through a single WhatsApp chat.</p></div><ScrollStory steps={JOURNEY} label="Customer journey" business="SIDHITA studio" /></div>
         </section>
 
         {!isMetaPublicConnectPaused("social") && <section aria-labelledby="comment-title" className={stage.section}>

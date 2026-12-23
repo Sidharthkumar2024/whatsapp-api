@@ -549,17 +549,21 @@ describe("WhatsApp inbound media webhook", () => {
 describe("WhatsApp chatbot reply webhook", () => {
   it("sends signed taps without a display title to the waiting flow and preserves other inbound routes", async () => {
     const opaqueId = "nxb_0a1bb400-4c46-4f60-8a04-f1a9c35ab123_1";
-    mocks.resume.mockImplementation(async ({ reply }) => reply?.kind === "button" && reply.buttonId === opaqueId);
+    const opaqueRow = "nxb_0a1bb400-4c46-4f60-8a04-f1a9c35ab123_10";
+    mocks.resume.mockImplementation(async ({ reply }) => reply?.kind === "button" && [opaqueId, opaqueRow].includes(reply.buttonId));
     await postMessages("primary-phone", [
       { from: "12025550101", id: "button-message", timestamp, type: "interactive", interactive: { type: "button_reply", button_reply: { id: opaqueId } } },
       { from: "12025550101", id: "text-message", timestamp, type: "text", text: { body: "Sales" } },
       { from: "12025550101", id: "list-message", timestamp, type: "interactive", interactive: { type: "list_reply", list_reply: { id: "legacy-item", title: "List" } } },
+      { from: "12025550101", id: "menu-message", timestamp, type: "interactive", interactive: { type: "list_reply", list_reply: { id: opaqueRow, title: "Delivery" } } },
     ]);
     await vi.waitFor(() => expect(mocks.dispatch).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(mocks.resume).toHaveBeenCalledTimes(4));
     expect(mocks.resume.mock.calls.map(([args]) => [args.inboundText, args.reply])).toEqual([
       [opaqueId, { kind: "button", buttonId: opaqueId }],
       ["Sales", { kind: "text", text: "Sales" }],
       ["legacy-item", undefined],
+      [opaqueRow, { kind: "button", buttonId: opaqueRow }],
     ]);
     expect(mocks.dispatch.mock.calls.map(([args]) => args.text)).toEqual(["Sales", "legacy-item"]);
   });
