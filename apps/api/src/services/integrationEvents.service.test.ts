@@ -251,6 +251,7 @@ describe("handleShopifyEvent", () => {
   });
 
   it("preserves a signed GraphQL order ID without JavaScript number truncation", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-loss-of-precision -- the lost precision is what this test covers
     const payload = { id: 9007199254740993, admin_graphql_api_id: "gid://shopify/Order/9007199254740993", phone: "+919999988888" };
     expect(await handleShopifyEvent({ ...base, topic: "orders/paid", payload })).toMatchObject({ outcome: "processed" });
     expect(mocks.linkCreateMany).toHaveBeenCalledWith(expect.objectContaining({

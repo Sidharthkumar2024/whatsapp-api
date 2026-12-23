@@ -1351,7 +1351,7 @@ router.get("/numbers/:id/conversions-dataset", requirePermission(Permissions.WAB
 
 router.post("/numbers/:id/conversions-dataset", requirePermission(Permissions.WABA_CONFIGURE), async (req: RequestWithAuth, res, next) => {
   try {
-    const { name } = z.object({ name: z.string().trim().min(1).max(100).refine((value) => !/[\x00-\x1f\x7f]/.test(value), "Enter a single-line dataset name.") }).strict().parse(req.body);
+    const { name } = z.object({ name: z.string().trim().min(1).max(100).refine((value) => !/[\x00-\x1f\x7f]/.test(value), "Enter a single-line dataset name.") }).strict().parse(req.body); // eslint-disable-line no-control-regex -- control characters are matched on purpose
     const { wabaId, ...data } = await createNumberConversionsDataset(req.tenantId!, req.params.id, name);
     if (data.created) {
       await logAudit({

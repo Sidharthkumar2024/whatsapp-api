@@ -229,7 +229,7 @@ describe("Passkey controls", () => {
       expect((await post(`/${saved.id}`, rename, "owner-a", origin, "PATCH")).status).toBe(200);
       expect((await (await post("/manage", {}, "owner-a")).json()).data.keys[0].name).toBe(rename.name);
 
-      async function assertion() {
+      const assertion = async () => {
         const secret = verifier();
         const requested = await post("/login/options", { browserChallenge: browserProof(secret) });
         expect(requested.status).toBe(200);
@@ -239,7 +239,7 @@ describe("Passkey controls", () => {
           return (key as PublicKeyCredential).toJSON();
         }, options.options);
         return { ceremonyId: options.ceremonyId, credential, verifier: secret };
-      }
+      };
 
       const first = await assertion();
       expect((await post("/login/verify", { ...first, verifier: verifier() })).status).toBe(401);

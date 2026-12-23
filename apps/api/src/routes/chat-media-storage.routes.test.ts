@@ -170,7 +170,9 @@ describe("WhatsApp upload provider API", () => {
     mocks.storeMedia.mockResolvedValue({ id: "sample-id", fileName: "sample-id.mp4", url: "/api/v1/media/file/tenant-a/sample-id.mp4", sizeBytes: mp4.length });
     expect((await upload("gif", "video/mp4", "mp4", role, path, mp4)).status).toBe(201);
     expect(mocks.gifReady).toHaveBeenCalledWith("tenant-a");
-    expect(mocks.storeMedia).toHaveBeenCalledWith({ tenantId: "tenant-a", mimeType: "video/mp4", ext: "mp4", buffer: mp4 });
+    expect(mocks.storeMedia).toHaveBeenCalledWith({ tenantId: "tenant-a", mimeType: "video/mp4", ext: "mp4", buffer: expect.any(Buffer) });
+    // Compare bytes directly: a deep-equal over 3.5 MB takes seconds.
+    expect(mp4.equals(mocks.storeMedia.mock.calls[0][0].buffer)).toBe(true);
     expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "tenant-a", resource: "CampaignMedia", resourceId: "sample-id" }));
   });
 

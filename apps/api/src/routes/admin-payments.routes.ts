@@ -78,8 +78,8 @@ router.patch("/settings/checkout-tax", excludeSupportSession, requirePlatformCap
 });
 
 const invoiceTemplatePatchSchema = z.object({
-  issuerName: z.string().trim().min(1).max(120).refine((text) => !/[\x00-\x1f\x7f]/.test(text), "Enter a single-line issuer name.").optional(),
-  footerText: z.string().trim().max(400).refine((text) => !/[\x00-\x09\x0b\x0c\x0e-\x1f\x7f]/.test(text), "Remove control characters from the footer.").optional(),
+  issuerName: z.string().trim().min(1).max(120).refine((text) => !/[\x00-\x1f\x7f]/.test(text), "Enter a single-line issuer name.").optional(), // eslint-disable-line no-control-regex -- control characters are matched on purpose
+  footerText: z.string().trim().max(400).refine((text) => !/[\x00-\x09\x0b\x0c\x0e-\x1f\x7f]/.test(text), "Remove control characters from the footer.").optional(), // eslint-disable-line no-control-regex -- control characters are matched on purpose
 }).strict();
 
 router.get("/invoice-template", requireInvoiceReadAccess, async (_req, res, next) => {

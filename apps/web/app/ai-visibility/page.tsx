@@ -122,7 +122,7 @@ export default function AiVisibilityPage() {
       {summary && (
         <div className="mb-6 grid gap-4 sm:grid-cols-3">
           <NxCard>
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-400">AI visibility score</p>
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">AI visibility score</p>
             <p className={`mt-1 text-3xl font-bold ${
               summary.visibilityScore == null ? "text-slate-400"
                 : summary.visibilityScore >= 60 ? "text-emerald-600"
@@ -133,12 +133,12 @@ export default function AiVisibilityPage() {
             <p className="text-xs text-slate-500">named in {summary.mentionedQueries}/{summary.checkedQueries} checked queries</p>
           </NxCard>
           <NxCard>
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Avg position</p>
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Avg position</p>
             <p className="mt-1 text-3xl font-bold text-slate-900">{summary.avgPosition ?? "—"}</p>
             <p className="text-xs text-slate-500">when named in AI answers</p>
           </NxCard>
           <NxCard>
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Tracked queries</p>
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Tracked queries</p>
             <p className="mt-1 text-3xl font-bold text-slate-900">{summary.queries}</p>
             <p className="text-xs text-slate-500">checked automatically each week</p>
           </NxCard>

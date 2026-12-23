@@ -1317,7 +1317,7 @@ function NavigationGroup({
         </span>
         <span className="flex items-center gap-2">
           {!workspace && (
-            <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[#edf2f7] px-1.5 py-0.5 text-[10px] font-bold text-[#718096]">
+            <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[var(--nx-border)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--nx-text)]">
               {section.items.length}
             </span>
           )}
@@ -1523,16 +1523,16 @@ function SidebarUserCard({
   }
 
   return (
-    <div className={cn("border", workspace ? "rounded-[10px] border-[#2c4438] bg-[#172c24] p-2.5" : "rounded-2xl border-[#e3eaf2] bg-[#f8fafc] p-3")}>
+    <div className={cn("border", workspace ? "rounded-[10px] border-[#2c4438] bg-[#172c24] p-2.5" : "rounded-2xl border-[var(--nx-border)] bg-[var(--nx-canvas)] p-3")}>
       <div className="flex items-center gap-3">
         <span className={cn("inline-flex shrink-0 items-center justify-center text-sm font-black text-white", workspace ? "h-8 w-8 rounded-[10px] bg-[#0b8560]" : "h-9 w-9 rounded-xl bg-[#5c52d6] shadow-sm")}>
           {user.name.slice(0, 1).toUpperCase()}
         </span>
         <div className="min-w-0">
-          <div className={cn("truncate text-sm font-semibold", workspace ? "text-[#eff9f2]" : "text-[#182333]")}>
+          <div className={cn("truncate text-sm font-semibold", workspace ? "text-[#eff9f2]" : "text-[var(--nx-text)]")}>
             {user.name}
           </div>
-          <div className={cn("truncate text-xs", workspace ? "text-[#9bb8ac]" : "text-[#7b8998]")}>{user.email}</div>
+          <div className={cn("truncate text-xs", workspace ? "text-[#9bb8ac]" : "text-[var(--nx-muted)]")}>{user.email}</div>
         </div>
       </div>
       <button
@@ -1597,7 +1597,7 @@ export function MobileDrawer({
   }, [open, onClose]);
   const preferenceRow = cn(
     "mb-3 flex items-center justify-between gap-3 rounded-[10px] border px-3 py-2",
-    workspace ? "border-[#2c4438] bg-[#172c24] text-[#c1d7cc]" : "border-[#e3eaf2] bg-[#f8fafc] text-[#536273]",
+    workspace ? "border-[#2c4438] bg-[#172c24] text-[#c1d7cc]" : "border-[var(--nx-border)] bg-[var(--nx-canvas)] text-[var(--nx-muted)]",
   );
   return (
     <dialog
@@ -1624,7 +1624,7 @@ export function MobileDrawer({
       <aside data-portal-sidebar
         className={cn(
           "absolute left-0 top-0 flex h-full flex-col shadow-2xl transition-transform duration-200",
-          workspace ? "w-[min(88vw,286px)] bg-[#101f1a] text-[#eff9f2]" : "w-[min(88vw,22rem)] bg-white text-[#182333]",
+          workspace ? "w-[min(88vw,286px)] bg-[#101f1a] text-[#eff9f2]" : "w-[min(88vw,22rem)] bg-[var(--nx-surface)] text-[var(--nx-text)]",
           open ? "translate-x-0" : "-translate-x-full",
         )}
       >
@@ -1636,7 +1636,7 @@ export function MobileDrawer({
           >
             <Image src="/brand/nexadly-mark.png" alt="" width={workspace ? 30 : 36} height={workspace ? 30 : 36} />
             <span className="flex flex-col leading-tight">
-              <span className={cn("text-sm font-black", workspace ? "text-[#eff9f2]" : "text-[#182333]")}>{PRODUCT_NAME}</span>
+              <span className={cn("text-sm font-black", workspace ? "text-[#eff9f2]" : "text-[var(--nx-text)]")}>{PRODUCT_NAME}</span>
               <span className={workspace ? "text-[10px] text-[#9bb8ac]" : "text-xs text-[#526274]"}>WhatsApp workspace</span>
             </span>
           </Link>
@@ -1691,7 +1691,7 @@ export function MobileDrawer({
           </div>
           <div className={cn("mb-3 text-xs", workspace ? "text-[#9bb8ac]" : "text-[#7b8998]")}>
             Signed in as{" "}
-            <span className={cn("font-semibold", workspace ? "text-[#eff9f2]" : "text-[#182333]")}>{user.name}</span>
+            <span className={cn("font-semibold", workspace ? "text-[#eff9f2]" : "text-[var(--nx-text)]")}>{user.name}</span>
           </div>
           <button
             type="button"
@@ -1799,7 +1799,7 @@ export function Topbar({
             {title}
           </div>
           {!workspace && (
-            <div className="hidden text-[11px] capitalize text-[#8b8b97] sm:block">
+            <div className="hidden truncate text-[11px] capitalize text-[#6b6b78] sm:block">
               {user.role.replaceAll("_", " ").toLowerCase()}
             </div>
           )}
@@ -1857,7 +1857,7 @@ export function Topbar({
             </Link>
             <Link
               href={platformAppHref("/dashboard/billing")}
-              className="hidden h-10 items-center gap-2 rounded-xl bg-[#17171f] px-4 text-sm font-semibold text-white shadow-sm hover:bg-[#292934] lg:inline-flex"
+              className="hidden h-10 items-center gap-2 rounded-xl bg-[#17171f] px-4 text-sm font-semibold text-white shadow-sm hover:bg-[#292934] xl:inline-flex"
             >
               <Zap className="h-4 w-4" />
               Buy credits
@@ -2027,9 +2027,9 @@ function AppShellContent({
   const customerAppearance = INBOX_ROLES.includes(user.role);
   const presentation = useCustomerToolPresentation(customerAppearance).policy;
   const appearance = usePortalAppearance();
-  const portalAppearance = user.role === "SUPER_ADMIN"
-    ? "light"
-    : customerAppearance ? (appearance.dark ? "dark" : "light") : undefined;
+  // Only customer accounts have a dark version. Every other role must say
+  // "light", or a dark device turns the text white on these light pages.
+  const portalAppearance = customerAppearance && appearance.dark ? "dark" : "light";
   const pathname = usePathname() ?? "/";
   const inboxLayout = pathname === "/inbox" || pathname === "/dashboard/inbox";
   const builderLayout = /^\/flows\/[^/]+\/edit\/?$/.test(pathname ?? "");

@@ -71,7 +71,7 @@ export function NxPageHeader({
     >
       <div>
         {kicker && (
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
             {kicker}
           </p>
         )}
@@ -112,7 +112,7 @@ export function NxTable({
       )}
     >
       <table className="w-full text-sm">
-        <thead className="bg-slate-50/70 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+        <thead className="bg-slate-50/70 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">
           <tr>
             {headers.map((h, i) => {
               const cfg = typeof h === "string" ? { label: h, align: "left" as const } : h;

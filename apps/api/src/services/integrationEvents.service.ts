@@ -848,7 +848,7 @@ function trackingIdentity(value: unknown): string | null {
   if (typeof value === "number" && (!Number.isSafeInteger(value) || value < 0)) return null;
   if (typeof value !== "string" && typeof value !== "number") return null;
   const text = String(value).trim();
-  return text && text.length <= 180 && !/[\u0000-\u001f\u007f]/.test(text) ? text : null;
+  return text && text.length <= 180 && !/[\u0000-\u001f\u007f]/.test(text) ? text : null; // eslint-disable-line no-control-regex -- control characters are matched on purpose
 }
 
 /** Constant-time comparison for Shiprocket's `x-api-key` security token. */

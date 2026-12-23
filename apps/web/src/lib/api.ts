@@ -234,7 +234,10 @@ async function request<T>(path: string, opts: FetchOpts = {}, retried = false, s
   }
   if (!res.ok || !parsed?.success || !hasData) {
     const code = parsed?.error?.code ?? "UNKNOWN";
-    const message = parsed?.error?.message ?? `Request failed (${res.status})`;
+    // The API names the missing permission key; people need to know what to do.
+    const message = res.status === 403 && parsed?.error?.message?.startsWith("Missing required permission")
+      ? "Your role does not include this. Ask your account admin for access."
+      : parsed?.error?.message ?? `Request failed (${res.status})`;
     throw new ApiClientError(code, res.status, message, retryAfterSeconds(res.headers.get("Retry-After")));
   }
   return parsed!.data as T;

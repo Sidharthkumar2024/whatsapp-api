@@ -245,15 +245,15 @@ export default function PartnerCommissionsConsolePage() {
 
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
         <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-soft">
-          <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Total awaiting payout</p>
+          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Total awaiting payout</p>
           <p className="mt-1 text-2xl font-bold text-amber-600">{money(totalAccrued, currency)}</p>
         </div>
         <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-soft">
-          <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Reserved in batches</p>
+          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Reserved in batches</p>
           <p className="mt-1 text-2xl font-bold text-indigo-600">{money(totalReserved, currency)}</p>
         </div>
         <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-soft">
-          <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Total paid out</p>
+          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Total paid out</p>
           <p className="mt-1 text-2xl font-bold text-emerald-600">{money(totalPaid, currency)}</p>
         </div>
       </div>

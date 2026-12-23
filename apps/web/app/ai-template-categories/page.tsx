@@ -141,7 +141,7 @@ function AiTemplateCategoriesPageWorkspace({ auth }: { auth: ReturnType<typeof u
         <div>
           <p className="text-sm font-medium text-emerald-700">AI Center</p>
           <h1 className="text-2xl font-semibold text-slate-950">
-            AI Template Categories <span className="ml-2 text-sm font-normal text-slate-400">{rows.length} records</span>
+            AI Template Categories <span className="ml-2 text-sm font-normal text-slate-500">{rows.length} records</span>
           </h1>
           <p className="mt-1 max-w-2xl text-sm text-slate-500">Organize reusable AI prompts into clear category groups for faster authoring and governance.</p>
         </div>

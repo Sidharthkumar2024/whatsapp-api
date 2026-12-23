@@ -194,7 +194,7 @@ function DisplayNameStatusWorkspace({ auth }: { auth: ReturnType<typeof useAuth>
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[.18em] text-emerald-300">
                 <BadgeCheck className="h-4 w-4" /> Meta operations
               </div>
-              <h1 className="mt-3 text-3xl font-bold tracking-tight">
+              <h1 className="mt-3 text-3xl font-bold tracking-tight !text-white">
                 WhatsApp display names
               </h1>
               <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300">

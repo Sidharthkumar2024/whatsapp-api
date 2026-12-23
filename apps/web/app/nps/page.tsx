@@ -73,7 +73,7 @@ export default function NpsPage() {
       {s && (
         <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <NxCard>
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-400">NPS</p>
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">NPS</p>
             <p className={`mt-1 text-3xl font-bold ${
               s.nps == null ? "text-slate-400"
                 : s.nps >= 50 ? "text-emerald-600"
@@ -84,17 +84,17 @@ export default function NpsPage() {
             <p className="text-xs text-slate-500">{s.responses} responses (90d)</p>
           </NxCard>
           <NxCard>
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Promoters</p>
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Promoters</p>
             <p className="mt-1 text-3xl font-bold text-emerald-600">{s.promoters}</p>
             <p className="text-xs text-slate-500">scored 9–10</p>
           </NxCard>
           <NxCard>
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Passives</p>
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Passives</p>
             <p className="mt-1 text-3xl font-bold text-amber-600">{s.passives}</p>
             <p className="text-xs text-slate-500">scored 7–8</p>
           </NxCard>
           <NxCard>
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-400">Detractors</p>
+            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Detractors</p>
             <p className="mt-1 text-3xl font-bold text-red-600">{s.detractors}</p>
             <p className="text-xs text-slate-500">scored 0–6</p>
           </NxCard>

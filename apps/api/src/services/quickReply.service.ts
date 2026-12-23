@@ -204,7 +204,7 @@ export interface ImportedReply { shortcut: string; title: string; mode: "EDIT" |
 
 /** Pure: CSV → replies, or the problems by line. Rows sharing a shortcut become one reply, ordered by step. */
 export function parseQuickReplyCsv(text: string): { replies: ImportedReply[]; errors: Array<{ line: number; message: string }> } {
-  const rows = parseCsvRows(text.replace(/^﻿/, ""));
+  const rows = parseCsvRows(text.replace(/^\uFEFF/, ""));
   const errors: Array<{ line: number; message: string }> = [];
   if (!rows.length) return { replies: [], errors: [{ line: 1, message: "The file is empty." }] };
   const header = rows[0].map((h) => h.trim().toLowerCase());

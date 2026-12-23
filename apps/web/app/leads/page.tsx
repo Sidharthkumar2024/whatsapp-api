@@ -320,7 +320,7 @@ export default function LeadsPage() {
                 />
               ))}
               {(board[col.status] ?? []).length === 0 && (
-                <div className="rounded-md border border-dashed border-slate-200 p-3 text-center text-xs text-slate-400">
+                <div className="rounded-md border border-dashed border-slate-200 p-3 text-center text-xs text-slate-500">
                   {t("leads.empty")}
                 </div>
               )}
@@ -461,7 +461,7 @@ function LeadCard({
                     : "leads.priorityMedium",
               )}
             </span>
-            <span className="text-[10px] uppercase tracking-wide text-slate-400">
+            <span className="text-[10px] uppercase tracking-wide text-slate-500">
               {lead.followUpStatus}
             </span>
           </div>

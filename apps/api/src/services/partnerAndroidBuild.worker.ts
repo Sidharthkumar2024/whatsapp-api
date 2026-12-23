@@ -53,7 +53,7 @@ async function readBrandedIcon(url: string | null | undefined): Promise<string |
 }
 
 function buildBrandText(value: string, max: number): string {
-  return [...value.replace(/[\u0000-\u001f\u007f]/g, " ").trim()].slice(0, max).join("");
+  return [...value.replace(/[\u0000-\u001f\u007f]/g, " ").trim()].slice(0, max).join(""); // eslint-disable-line no-control-regex -- control characters are matched on purpose
 }
 
 async function claimBuild() {

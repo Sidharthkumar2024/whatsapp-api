@@ -35,7 +35,7 @@ function Imports() {
 }
 
 export default function ContactImportsPage() {
-  const { user, features, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "TEAM_LEAD", "AGENT"] });
+  const { user, features, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "TEAM_LEAD"] });
   if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
   return <DashboardShell user={user} features={features} signOut={signOut}><Imports key={user.id} /></DashboardShell>;
 }

@@ -11,7 +11,7 @@ export const SHIPROCKET_SHIPMENT_LINK = "shiprocket_shipment";
 export const SHIPROCKET_STATUS_RECEIPT = "shiprocket_status_receipt";
 export const SHIPROCKET_STATUS_TRIGGER = "shiprocket_shipment_status";
 
-const reference = z.string().trim().min(1).max(180).refine(value => !/[\u0000-\u001f\u007f]/.test(value));
+const reference = z.string().trim().min(1).max(180).refine(value => !/[\u0000-\u001f\u007f]/.test(value)); // eslint-disable-line no-control-regex -- control characters are matched on purpose
 export const shipmentBindingSchema = z.object({
   orderId: z.string().trim().min(1).max(80),
   conversationId: z.string().trim().min(1).max(80),

@@ -85,7 +85,8 @@ export function contactDateOccurrence(value: unknown, config: ContactDateConfig,
   if (config.repeat === "once") return date === target ? date : null;
   // Yearly: compare month and day; Feb 29 falls on Feb 28 in other years.
   const [, tm, td] = target.split("-");
-  let [, m, d] = date.split("-");
+  const [, m, day] = date.split("-");
+  let d = day;
   const targetYear = Number(target.slice(0, 4));
   const leap = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
   if (m === "02" && d === "29" && !leap(targetYear)) d = "28";

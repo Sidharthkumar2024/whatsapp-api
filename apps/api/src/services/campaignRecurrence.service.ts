@@ -18,7 +18,7 @@ const recurrenceConfig = z.object({
   interval: z.number().int().min(1).max(12).optional().transform((value) => value === 1 ? undefined : value),
   /** Number of runs; ignored (and optional) when `forever` is set. */
   totalRuns: z.number().int().min(2).max(MAX_RECURRING_RUNS).optional(),
-  timeZone: z.string().trim().min(1).max(80).regex(/^[A-Za-z][A-Za-z0-9+_.\/-]*$/),
+  timeZone: z.string().trim().min(1).max(80).regex(/^[A-Za-z][A-Za-z0-9+_./-]*$/),
   /** Optional last day (YYYY-MM-DD, local). Runs after it are dropped; totalRuns still caps. */
   until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   /** Repeat until stopped (ADR-086): each run creates the next one. */

@@ -176,7 +176,7 @@ export function createExactTemplateApi(deps: { db?: PrismaClient; fetch?: typeof
             providerStarted = true;
           },
           deliveryFee: { templateId: input.templateId, source: "PUBLIC_API" } });
-        if (!/^wamid\.[A-Za-z0-9_+\/=.-]{1,500}$/u.test(metaMessageId)) throw Error("Provider result unavailable");
+        if (!/^wamid\.[A-Za-z0-9_+/=.-]{1,500}$/u.test(metaMessageId)) throw Error("Provider result unavailable");
       } catch {
         const row = await db.apiTemplateSendAttempt.update({ where: { id: claimed.row.id }, data: { status: providerStarted ? "UNCERTAIN" : "CANCELLED" } });
         return publicAttempt(row, false);

@@ -128,7 +128,7 @@ export async function processNativeAiReply(tenantId: string, id: string): Promis
     if (!await nativeReplyContext(job, context.agentUpdatedAt)) { await finish(job, "SKIPPED", "reply_invalidated"); return; }
     if (result.escalated || result.toolCalls.length) { await handoff(job, conversationId, "agent_escalated"); return; }
     const reply = nativeReplySchema.safeParse(result.reply);
-    if (!reply.success || /^\s*[\[{]/.test(reply.data)) { await handoff(job, conversationId, "agent_failed"); return; }
+    if (!reply.success || /^\s*[[{]/.test(reply.data)) { await handoff(job, conversationId, "agent_failed"); return; }
     await enforceCompliance({ tenantId, scope: ComplianceScope.REPLY, refId: conversationId, content: reply.data, heuristicsOnly: true });
     if (!await nativeReplyContext(job, context.agentUpdatedAt) || !await checkLimits(job, conversationId)) { await finish(job, "SKIPPED", "reply_invalidated"); return; }
     await deliverNativeReply(job, context, reply.data);

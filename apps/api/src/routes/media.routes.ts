@@ -176,7 +176,7 @@ async function uploadMedia(req: RequestWithAuth, res: Response, next: NextFuncti
     const stored = await storeChatUpload({ tenantId: req.tenantId!, ext: extForContentType(mimeType, fileName), buffer, mimeType });
     if (templateUpload || campaignUpload || emailUpload || req.path === "/flow-upload") {
       const resource = templateUpload ? "TemplateMedia" : campaignUpload ? "CampaignMedia" : emailUpload ? "EmailMedia" : "FlowMedia";
-      const displayFileName = fileName.split(/[\\/]/).at(-1)?.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 180);
+      const displayFileName = fileName.split(/[\\/]/).at(-1)?.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 180); // eslint-disable-line no-control-regex -- control characters are matched on purpose
       const metadata = resource === "FlowMedia" ? { url: stored.url, fileName: displayFileName || stored.fileName, mimeType } : {};
       await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "CREATE", resource, resourceId: stored.id, newValues: { kind, sizeBytes: stored.sizeBytes, ...metadata }, ...extractRequestMeta(req) });
     }

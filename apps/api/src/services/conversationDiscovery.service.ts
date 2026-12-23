@@ -8,7 +8,7 @@ import { assertChannelAvailable } from "./channelAvailability.service";
 
 export const BOT_DISCOVERY_CONVERSATION_LIMIT = 5_000;
 export const inboxDiscoveryQuerySchema = z.object({
-  search: z.string().trim().min(1).max(80).refine(value => !/[\u0000-\u001f\u007f]/.test(value), "Search contains an unsupported character.").optional(),
+  search: z.string().trim().min(1).max(80).refine(value => !/[\u0000-\u001f\u007f]/.test(value), "Search contains an unsupported character.").optional(), // eslint-disable-line no-control-regex -- control characters are matched on purpose
   callsOnly: z.literal("true").optional(),
   missedCallsOnly: z.literal("true").optional(),
   fromAdsOnly: z.literal("true").optional(),

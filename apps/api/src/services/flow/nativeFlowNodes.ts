@@ -28,7 +28,7 @@ async function nativeAgentNode(node: FlowNode, ctx: FlowExecutionContext): Promi
     orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 12, select: { direction: true, content: true } });
   const result = await runAgent({ tenantId: ctx.tenantId, agentId, allowedTools: ["TRANSFER_TO_HUMAN"], context: { channel: ctx.native!.channel },
     conversation: rows.reverse().map(row => ({ role: row.direction === "INBOUND" ? "user" : "assistant", content: row.content })) });
-  if (result.escalated || result.toolCalls.length || !result.reply?.trim() || result.reply.length > 1000 || /^\s*[\[{]/.test(result.reply)) {
+  if (result.escalated || result.toolCalls.length || !result.reply?.trim() || result.reply.length > 1000 || /^\s*[[{]/.test(result.reply)) {
     await handChatToTeam(ctx.tenantId, ctx.conversationId!, "agent_escalated", ctx.native!.channel);
     return { nextNodeId: null, status: "COMPLETED", trail: { handoff: result.reason } };
   }

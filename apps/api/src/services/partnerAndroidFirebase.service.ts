@@ -120,7 +120,7 @@ export async function provisionPartnerAndroidFirebase(
   if (!app) {
     let operation = operationSchema.parse(await request(collection, { packageName: manifest.packageName, displayName: manifest.appName }));
     for (let poll = 0; poll < 30 && !operation.done; poll++) {
-      if (!operation.name || !/^operations\/[A-Za-z0-9:_.\/-]+$/.test(operation.name)) break;
+      if (!operation.name || !/^operations\/[A-Za-z0-9:_./-]+$/.test(operation.name)) break;
       await new Promise(resolve => setTimeout(resolve, 2500));
       operation = operationSchema.parse(await request(operation.name));
     }
