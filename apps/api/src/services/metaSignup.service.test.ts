@@ -432,6 +432,15 @@ describe("metaSignup.service", () => {
       expect(mocks.tenantCompareAndUpdate).toHaveBeenCalledTimes(1);
       expect(mocks.tenantUpdateMany).not.toHaveBeenCalled();
     });
+
+    it("tries the message subscription once more after a brief Meta failure", async () => {
+      fetchMock.mockResolvedValueOnce(jsonResponse(200, { access_token: "fresh_token" }));
+      queueVerifiedAssets();
+      fetchMock.mockResolvedValueOnce(jsonResponse(500, {})).mockResolvedValueOnce(jsonResponse(200, { success: true }));
+
+      await expect(reconnect()).resolves.toMatchObject({ webhookSubscribed: true });
+      expect(fetchMock.mock.calls.filter(([url]) => String(url).includes("subscribed_apps"))).toHaveLength(2);
+    });
   });
 
   it("registers only the saved primary number with the provided PIN", async () => {

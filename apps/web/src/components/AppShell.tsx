@@ -70,6 +70,7 @@ import {
   LayoutGrid,
   LifeBuoy,
   LogOut,
+  Magnet,
   Mail,
   Megaphone,
   Instagram,
@@ -567,6 +568,13 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         roles: ["BUSINESS_ADMIN"],
         product: "developer_hub",
         activeRoutes: ["/developer", "/webhooks", "/whatsapp-settings"],
+      },
+      {
+        href: "/lead-sources",
+        label: "Lead sources",
+        icon: Magnet,
+        roles: ["BUSINESS_ADMIN"],
+        feature: "integrations",
       },
       {
         href: "/webhooks",

@@ -12,6 +12,7 @@ import {
   MessagesSquare,
   Phone,
   Plug,
+  Webhook,
   ShieldCheck,
   ShoppingCart,
   Workflow,
@@ -182,6 +183,18 @@ const completeFeaturePages = {
       "Inspect recorded webhook and automation outcomes. Connecting a store does not automatically publish a catalog or start a campaign.",
     ],
     workflow: ["Event", "Signed webhook", "Retry", "CRM update", "Reporting"],
+  },
+  "lead-sources": {
+    title: "Lead sources",
+    intro: "Bring enquiries from property portals, directories and forms into WhatsApp follow-up, without copying them by hand.",
+    icon: Webhook,
+    bullets: [
+      "Create a private URL for each portal, directory or form that can send leads for your account.",
+      "Save the contact, add the enquiry details to the chat, and send an approved WhatsApp template.",
+      "Assign an available agent, add a deal, start a chatbot and set a reminder for unanswered leads.",
+      "Review duplicates, unusable leads and reply times. Opted-out contacts are never messaged.",
+    ],
+    workflow: ["Lead arrives", "Contact saved", "Template sent", "Agent assigned", "Follow-up"],
   },
   analytics: {
     title: "Analytics and Monitoring",

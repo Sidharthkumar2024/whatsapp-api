@@ -1,40 +1,119 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { Check, ArrowRight, MessageCircle, Search, LayoutGrid, PhoneIncoming } from "lucide-react";
-import styles from "./experience.module.css";
-const scenarios:Record<string,{title:string;kind:string;rows:string[];result:string}>={
- inbox:{title:"Shared inbox",kind:"chat",rows:["Hello! Can you help with my order?","Assigned to the support team","Of course. Let me check your order details."],result:"Conversation ready for your team"},
- campaigns:{title:"Campaign review",kind:"campaign",rows:["Audience · recorded WhatsApp opt-in","Message · approved template","Schedule · review before sending"],result:"Draft ready · no messages sent"},
- workflows:{title:"Chatbot canvas",kind:"flow",rows:["Customer sends a question","Choose a reply button","Route to a teammate"],result:"Branch connected in the sample flow"},
- "ai-agents":{title:"Knowledge assistant",kind:"chat",rows:["What is your return policy?","Knowledge source · store policy","Here is the policy. I can connect you with support."],result:"Answer with a human handoff"},
- templates:{title:"Template composer",kind:"campaign",rows:["Utility · order update","Hello {{1}}, your order {{2}} has an update.","Preview variables and submit for Meta review"],result:"Sample draft · approval is separate"},
- forms:{title:"WhatsApp form",kind:"form",rows:["What can we help with?","Order enquiry","Preferred contact time"],result:"Answers can be mapped to your contact"},
- contacts:{title:"Customer directory",kind:"table",rows:["Sample customer · order enquiry","Sample customer · appointment","Sample customer · product question"],result:"Contacts with context and recorded consent"},
- commerce:{title:"Store order context",kind:"table",rows:["Shopify / WooCommerce · connection","Sample order · enquiry received","Review the customer and order match"],result:"The right order beside the conversation"},
- appointments:{title:"Appointment calendar",kind:"calendar",rows:["Choose a service","Review available times","Confirm through your booking process"],result:"Sample appointment · no booking created"},
- analytics:{title:"Campaign report",kind:"report",rows:["Sent · provider accepted","Delivered · receipt received","Read · when reported by Meta"],result:"Review outcomes, then choose your next step"},
- calling:{title:"WhatsApp Calling",kind:"call",rows:["Incoming customer call","Review the number and customer context","Answer when your account is eligible"],result:"Beta · eligibility and live audio testing required"},
- integrations:{title:"Integration workflow",kind:"flow",rows:["Store or application event","Signed webhook / tenant API key","Run the configured customer workflow"],result:"Connect only the systems your workspace uses"},
- "developer-api":{title:"Developer API",kind:"flow",rows:["Use a tenant-scoped API key","Send a stable event ID","Inspect the recorded workflow result"],result:"API keys stay on your server"},
- "website-chat":{title:"Website conversation",kind:"chat",rows:["Name and phone supplied by the visitor","Open a website conversation","Your team replies from the shared inbox"],result:"Support widget connected to your workspace"},
- "claude-mcp":{title:"Claude + MCP",kind:"flow",rows:["Proposed tool connection","Review scopes and allowed actions","Human approval before consequential changes"],result:"Coming soon · no MCP server is provisioned"},
- social:{title:"Social publishing",kind:"campaign",rows:["Choose your connected account","Prepare text and supported media","Review the queue and publishing result"],result:"A draft before a public post"},
- "comment-to-dm":{title:"Comment to DM",kind:"flow",rows:["A comment matches your keyword","Apply the configured reply rule","Review the recorded reply result"],result:"Connected account permissions apply"},
- channels:{title:"Connected channels",kind:"chat",rows:["Website visitor asks about a size","Route the chat to sales","Reply on the original channel"],result:"One inbox, with access by role"},
- compliance:{title:"Message review",kind:"campaign",rows:["Review the proposed content","Inspect the check and its reason","Allow, revise or block under workspace rules"],result:"Assistive checks · Meta policies still apply"}
-};
-export function FeatureDemo({slug="inbox",compact=false}:{slug?:string;compact?:boolean}){
- const [branch,setBranch]=useState("");
- const sample=scenarios[slug]??scenarios.inbox;const host=useRef<HTMLDivElement>(null);const [step,setStep]=useState(0);
- useEffect(()=>{if(slug==="workflows")return;let cancelled=false;let cleanup=()=>{};import("gsap").then(({gsap})=>{if(cancelled||!host.current)return;const mm=gsap.matchMedia();mm.add("(prefers-reduced-motion: no-preference)",()=>{const tl=gsap.timeline({paused:true});const ctx=gsap.context(()=>{tl.fromTo("[data-scene-item]",{y:12,opacity:.55},{y:0,opacity:1,stagger:.18,duration:.55,ease:"power2.out"});},host);let visible=false;const update=()=>{if(visible&&!document.hidden)tl.play();else tl.pause();};const observer=new IntersectionObserver(([e])=>{visible=e.isIntersecting;update();});observer.observe(host.current!);document.addEventListener("visibilitychange",update);return()=>{observer.disconnect();document.removeEventListener("visibilitychange",update);tl.kill();ctx.revert();};});cleanup=()=>mm.revert();});return()=>{cancelled=true;cleanup();};},[slug,step]);
- return <div ref={host} className={`${styles.demo} ${compact?styles.compact:""}`} aria-label={`${sample.title} sample workspace`}><div className={styles.demoBar}><span className={styles.brandMark}>N</span><strong>Nexadly</strong><span>Sample workspace</span></div><div className={styles.demoBody}><aside aria-hidden="true"><LayoutGrid size={17}/><MessageCircle size={17}/><Search size={17}/></aside><div className={styles.demoMain}><div className={styles.demoHeading}><div><small>YOUR WORKSPACE</small><h3>{sample.title}</h3></div><span>Preview</span></div><div className={`${styles.scene} ${styles[sample.kind]}`}>
- {sample.kind==="report"&&<div className={styles.bars} aria-hidden="true">{[36,65,49,88,60,94,74].map((n,i)=><i key={i} style={{height:`${n}%`}}/>)}</div>}
- {sample.kind==="calendar"&&<div className={styles.calendarGrid} aria-hidden="true">{Array.from({length:14},(_,i)=><span key={i} className={i===8?styles.selectedDay:""}>{i+12}</span>)}</div>}
- {sample.kind==="call"&&<div className={styles.callOrb} aria-hidden="true"><PhoneIncoming size={36}/></div>}
- {slug==="workflows"?<div className={styles.chatBranch}>
-   <small>Incoming keyword · MENU</small><p>Hi Asha! How can we help today?</p>
-   <div>{["Track order","Talk to us"].map(choice=><button type="button" key={choice} aria-pressed={branch===choice} onClick={()=>setBranch(choice)}>{choice}</button>)}</div>
-   <div aria-live="polite">{branch && <p key={branch}>{branch==="Track order"?"Order NX-104 is on its way. Expected today by 6 pm.":"I’ve passed your chat to Riya in customer support."}</p>}</div>
- </div>:sample.rows.map((row,i)=><div data-scene-item key={row} className={`${styles.sceneRow} ${i<=step?styles.complete:""}`}><span>{i<=step?<Check size={14}/>:String(i+1).padStart(2,"0")}</span><p>{row}</p>{sample.kind==="flow"&&i<2&&<b aria-hidden="true">↓</b>}</div>)}
- </div><div className={styles.demoResult} aria-live="polite"><Check size={15}/>{slug==="workflows"?(branch?"Branch · "+branch:"Choose a reply to test the flow"):step===2?sample.result:"Explore the steps in this sample"}</div><button className={styles.demoNext} type="button" onClick={()=>slug==="workflows"?setBranch(branch?"":"Track order"):setStep((step+1)%3)}>{slug==="workflows"?(branch?"Restart preview":"Try order tracking"):step===2?"Restart preview":"Show next step"}<ArrowRight size={15}/></button></div></div><p className={styles.caption}>Illustrative data · preview actions stay on this page</p></div>;
+
+// A self-playing product story: the pointer types, clicks and confirms, and
+// the result reaches a sample phone. The server renders the finished state, so
+// it also reads well without JavaScript or with reduced motion.
+
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Check, MousePointer2, Pause, Play } from "lucide-react";
+import { PRODUCT_NAME } from "../../../lib/brand";
+import { DEMO_SCENES } from "./demoScenes";
+import styles from "./demo.module.css";
+
+// 0 rest, 1 typing, 2 first click and loading, 3 result, 4 confirm click, 5 done.
+const LAST = 5;
+const STEP_START = [0, 3, 4] as const;
+const useLayout = typeof window === "undefined" ? useEffect : useLayoutEffect;
+const stageTime = (stage: number, typed: string) => [700, typed.length * 45 + 900, 1300, 2300, 1100, 4200][stage];
+
+export function FeatureDemo({ slug = "inbox", compact = false, still, onEnd }: { slug?: string; compact?: boolean; still?: number; onEnd?: () => void }) {
+  const scene = DEMO_SCENES[slug] ?? DEMO_SCENES.inbox;
+  const frame = useRef<HTMLDivElement>(null);
+  const [stage, setStage] = useState(still ?? LAST);
+  const [playing, setPlaying] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const [letters, setLetters] = useState(scene.typed.length);
+  const [pointer, setPointer] = useState({ x: 0, y: 0 });
+  const end = useRef(onEnd);
+  useEffect(() => { end.current = onEnd; });
+
+  useEffect(() => {
+    if (still !== undefined || matchMedia("(prefers-reduced-motion: reduce)").matches || !window.IntersectionObserver) return;
+    setStage(0); setPlaying(true);
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { threshold: 0.3 });
+    if (frame.current) observer.observe(frame.current);
+    return () => observer.disconnect();
+  }, [slug, still]);
+
+  const running = playing && visible;
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setTimeout(() => {
+      if (stage < LAST) setStage(stage + 1);
+      else if (end.current) end.current();
+      else setStage(0);
+    }, stageTime(stage, scene.typed));
+    return () => window.clearTimeout(timer);
+  }, [running, stage, scene.typed]);
+
+  useEffect(() => {
+    if (stage === 0) { setLetters(0); return; }
+    if (stage !== 1 || !running) { setLetters(scene.typed.length); return; }
+    setLetters(0);
+    let count = 0;
+    const timer = window.setInterval(() => { count += 1; setLetters(count); if (count >= scene.typed.length) window.clearInterval(timer); }, 45);
+    return () => window.clearInterval(timer);
+  }, [stage, running, scene.typed]);
+
+  useLayout(() => {
+    const box = frame.current;
+    const target = box?.querySelector<HTMLElement>(`[data-point="${stage <= 1 ? "field" : stage === 2 ? "button" : "confirm"}"]`);
+    if (!box || !target) return;
+    const place = () => {
+      const a = box.getBoundingClientRect(), b = target.getBoundingClientRect();
+      setPointer({ x: b.left - a.left + Math.min(b.width * 0.6, 150), y: b.top - a.top + b.height * 0.55 });
+    };
+    place();
+    const watch = new ResizeObserver(place);
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, [stage, slug]);
+
+  const show = (at: number) => { setPlaying(false); setStage(at); };
+  const step = stage >= 4 ? 2 : stage >= 3 ? 1 : 0;
+  const ready = stage >= 3;
+  const done = stage === LAST;
+  const wait = STEP_START.map((start, index) => Array.from({ length: (STEP_START[index + 1] ?? LAST + 1) - start }, (_, at) => stageTime(start + at, scene.typed)).reduce((a, b) => a + b, 0));
+
+  return <div className={`${styles.demo} ${compact ? styles.compact : ""}`} role="group" aria-label={`${scene.title} sample workspace`}>
+    <div ref={frame} className={styles.window} aria-hidden="true" data-stage={stage}>
+      <div className={styles.bar}><i /><i /><i /><span>{PRODUCT_NAME} · sample data</span></div>
+      <div className={styles.body}>
+        <div className={styles.rail}>{Array.from({ length: 5 }, (_, index) => <i key={index} data-on={index === 1 || undefined} />)}</div>
+        <div className={styles.work}>
+          <b className={styles.title}>{scene.title}</b>
+          <span className={styles.label}>{scene.field}</span>
+          <div className={styles.entry}>
+            <span data-point="field" className={styles.field} data-focus={stage === 1 || undefined}>{scene.typed.slice(0, letters)}{stage === 1 && <em />}</span>
+            <span data-point="button" className={styles.button} data-press={stage === 2 || undefined}>{scene.button}</span>
+          </div>
+          <div className={`${styles.result} ${styles[scene.kind]}`} data-loading={!ready || undefined}>
+            {scene.items.map(([name, value], index) => <div key={name} data-chosen={(scene.kind === "slots" && stage >= 4 && scene.confirm.includes(name)) || undefined} data-busy={value === "Booked" || undefined} style={{ "--i": index, "--v": `${Number.parseInt(value, 10) || 0}%` } as React.CSSProperties}>
+              {scene.kind === "bars" ? <><span><i /></span><small>{name}</small><b>{value}%</b></> : <><small>{name}</small><b>{value}</b></>}
+            </div>)}
+          </div>
+          <div className={styles.finish}>
+            <span data-point="confirm" className={styles.confirm} data-press={stage === 4 || undefined} data-off={!ready || undefined}>{scene.confirm}</span>
+            <span className={styles.toast} data-on={done || undefined}><Check size={15} />{scene.done}</span>
+          </div>
+        </div>
+        <div className={styles.phone} data-idle={(still !== undefined && !done) || undefined}>
+          <b>{done ? "WhatsApp" : "Customer’s phone"}</b>
+          {!done && <><span /><span /></>}
+          {done && scene.chat.map(([side, text], index) => <p key={text} data-side={side} style={{ "--i": index } as React.CSSProperties}>{text}</p>)}
+        </div>
+      </div>
+      {still === undefined && <span className={styles.pointer} data-show={(playing && !done) || undefined} style={{ transform: `translate(${pointer.x}px, ${pointer.y}px)` }}>
+        {(stage === 2 || stage === 4) && <i key={stage} />}<MousePointer2 size={24} />
+      </span>}
+    </div>
+    {still === undefined && <div className={styles.controls}>
+      <ol>{scene.steps.map(([title], index) => <li key={title}><button type="button" aria-current={index === step ? "step" : undefined} onClick={() => show(index === 0 ? 1 : index === 1 ? 3 : LAST)}>
+        {title}<span className={styles.track} aria-hidden="true"><i key={`${step}-${running}`} data-run={(running && index === step) || undefined} style={{ animationDuration: `${wait[index]}ms` }} /></span>
+      </button></li>)}</ol>
+      <button type="button" className={styles.pause} onClick={() => setPlaying((on) => !on)} aria-label={playing ? `Pause the ${scene.title} demo` : `Play the ${scene.title} demo`}>{playing ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}</button>
+    </div>}
+    <p className="sr-only">{`Example: ${scene.steps.map(([title, text]) => `${title}. ${text}`).join(" ")}`}</p>
+  </div>;
 }
+

@@ -142,6 +142,12 @@ export async function subscribeWabaToApp(args: {
   wabaId: string;
   accessToken: string;
 }): Promise<boolean> {
+  // Subscribing is idempotent. One retry covers a brief Meta failure that would
+  // otherwise leave a connected number without incoming messages.
+  return await subscribeOnce(args) || subscribeOnce(args);
+}
+
+async function subscribeOnce(args: { wabaId: string; accessToken: string }): Promise<boolean> {
   try {
     const res = await fetch(
       `${META_GRAPH_BASE}/${encodeURIComponent(args.wabaId)}/subscribed_apps`,

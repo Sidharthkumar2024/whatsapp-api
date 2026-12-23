@@ -208,6 +208,9 @@ import aiProvidersRoutes from "./routes/ai-providers.routes";
 import twoFactorRoutes from "./routes/two-factor.routes";
 import securityRoutes from "./routes/security.routes";
 import incomingWebhooksRoutes from "./routes/incoming-webhooks.routes";
+import leadSourcesRoutes from "./routes/lead-sources.routes";
+import leadSourceIntakeRoutes from "./routes/lead-source-intake.routes";
+import { startLeadSourceWorker, stopLeadSourceWorker } from "./services/leadSource.service";
 import sheetRowSendRoutes from "./routes/sheet-row-send.routes";
 import { startSheetRowSendWorker, stopSheetRowSendWorker } from "./services/sheetRowSend.service";
 import paymentLinkWebhookRoutes from "./routes/payment-link-webhook.routes";
@@ -448,6 +451,9 @@ app.use(
   integrationEventsRoutes,
 );
 
+// Leads from portals and forms; the private URL token is the credential.
+app.use("/webhooks/leads", redisRateLimit({ name: "lead-sources", windowMs: 60 * 1000, max: 600 }), leadSourceIntakeRoutes);
+
 const apiLimiter = redisRateLimit({
   name: "api",
   windowMs: 15 * 60 * 1000,
@@ -608,6 +614,7 @@ app.use("/api/v1/ai-providers", aiProvidersRoutes);
 app.use("/api/v1/2fa", twoFactorRoutes);
 app.use("/api/v1/security", securityRoutes);
 app.use("/api/v1/incoming-webhooks", incomingWebhooksRoutes);
+app.use("/api/v1/lead-sources", leadSourcesRoutes);
 app.use("/api/v1/sheet-row-send", sheetRowSendRoutes);
 app.use("/api/v1/payment-link-webhook", paymentLinkWebhookRoutes);
 app.use("/api/v1/referrals", referralsRouter);
@@ -761,6 +768,7 @@ async function startWorkers(): Promise<void> {
   await startAiVisibilityWorker();
   await startTemplateStatusSyncWorker();
   await startSheetRowSendWorker();
+  await startLeadSourceWorker();
   startPartnerAndroidBuildWorker();
 }
 
@@ -768,6 +776,7 @@ async function stopWorkers(): Promise<void> {
   stopPartnerAndroidBuildWorker();
   stopWhatsAppCallWorker();
   stopSheetRowSendWorker();
+  stopLeadSourceWorker();
   stopCampaignWorker();
   stopAppointmentWorker();
   stopFlowWorker();

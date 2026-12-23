@@ -82,8 +82,27 @@ test("Bulk import previews Google Sheets, requires consent, and preserves the se
   expect(importRequests).toEqual([{
     contacts: [{ phoneNumber: "+12025550102", name: "+12025550102" }],
     optIn: { source: "imported", date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) },
+    batch: { key: expect.stringMatching(/^[0-9a-f-]{36}$/), label: "Google Sheets", total: 1, invalid: 0 },
   }]);
   expect(await dialog.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(320);
   await dialog.getByRole("button", { name: "Done" }).click();
   await expect(dialog).toBeHidden();
+});
+
+test("Import history shows what each file added and what stopped", async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.addInitScript(() => localStorage.setItem("nx_access", "contacts-import-fixture"));
+  const headers = { "Access-Control-Allow-Origin": new URL(baseURL!).origin, "Access-Control-Allow-Headers": "Authorization, Content-Type" };
+  await page.route("**/api/v1/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    if (path.endsWith("/auth/me")) return route.fulfill({ headers, json: { success: true, data: { user: { id: "owner", tenantId: "workspace", name: "Owner", email: "owner@example.test", role: "BUSINESS_ADMIN" } } } });
+    if (path === "/api/v1/contacts/imports") return route.fulfill({ headers, json: { success: true, data: [
+      { id: "1", label: "leads.csv", total: 700, created: 500, skipped: 0, invalid: 0, left: 200, error: "Contact limit reached.", status: "STOPPED", by: "Owner", createdAt: "2026-12-23T05:00:00Z" },
+    ] } });
+    return route.fulfill({ status: 404, headers, json: { success: false, error: { message: "Outside this fixture." } } });
+  });
+  await page.goto("/contacts/imports");
+  await expect(page.getByRole("row", { name: /leads\.csv.*Stopped early.*Contact limit reached.*500 0 0 200/ })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });

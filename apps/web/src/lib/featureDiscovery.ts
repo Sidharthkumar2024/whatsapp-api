@@ -46,11 +46,6 @@ export const FEATURE_DISCOVERY: readonly FeatureDiscoveryItem[] = [
     details: ["Meta social connections remain unavailable while their permissions and customer access are pending.", "Independent channels and saved history keep their existing access rules. This preview does not connect or publish anything."],
   },
   {
-    slug: "lead-sources", title: "Lead source connectors", status: "coming-soon",
-    summary: "Planned guided connections for leads from property portals, directories and website forms.",
-    details: ["A dedicated connector catalog and source-specific setup are being planned.", "Existing incoming webhooks keep their current rules. This preview creates no private URL, connects no portal and sends no automatic message."],
-  },
-  {
     slug: "ai-apps", title: "AI apps & MCP", status: "coming-soon",
     summary: "A planned way to connect compatible AI apps to selected workspace tools.",
     details: ["OAuth connections, scoped tools, action previews and usage controls require a separate implementation and review.", "This preview does not connect ChatGPT or Claude, share customer data or authorize an AI app to send messages."],

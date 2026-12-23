@@ -1,42 +1,62 @@
-import { DirectMetaNotice } from "./DirectMetaNotice";
-import { PublicPricingCatalog } from "../PublicPricingCatalog";
-import { WorldwideReach } from "./WorldwideReach";
-// Public landing: original light-green product experience, guided demos,
-// complete feature and industry directories, journal, plans and support.
+// Public landing page: an assistant-led hero, the customer journey in one
+// chat, tools by stage, industries, plans and support. Original wording; every
+// claim maps to a feature in the product today, and demos use sample data.
 
 import Link from "next/link";
-import { FeatureDemo } from "../experience/FeatureDemo";
-import { ProductFilmButton } from "../experience/ProductFilmButton";
-import { LandingCommerce, OwnedReels, LandingFilm, LandingFeatureDirectory, LandingIndustries, LandingJournal } from "../experience/LandingDiscovery";
-import experience from "../experience/experience.module.css";
-import { CalendarDays, Cake, ShoppingCart, Tag, Receipt, Clock3, CreditCard, Mail, Hash, Repeat2, CheckCircle2 } from "lucide-react";
-import { ProductWalkthrough } from "../experience/ProductWalkthrough";
-import { ArrowRight, Clock, Phone, Sparkles } from "lucide-react";
+import { ArrowRight, CalendarClock, CheckCircle2, ClipboardList, CreditCard, Inbox, Magnet, Megaphone, MousePointerClick, PackageCheck, PlugZap, Repeat2, Send, ShieldCheck, ShoppingBag, Sparkles, Users, Workflow } from "lucide-react";
 import { PRODUCT_NAME } from "../../../lib/brand";
 import { customerPortalHref } from "../../../lib/portalLinks";
-import { FAQS, MARQUEE, STORIES, type Story } from "../v2/landingContent";
+import { PublicPricingCatalog } from "../PublicPricingCatalog";
+import { FeatureDemo } from "../experience/FeatureDemo";
+import { LandingFilm, LandingIndustries, LandingJournal, OwnedReels } from "../experience/LandingDiscovery";
+import { ProductFilmButton } from "../experience/ProductFilmButton";
+import { FAQS } from "../v2/landingContent";
 import { Reveal } from "../v2/Reveal";
-import { CHANNEL_STRIP, CHIP_GLYPHS, STORY_ART, STORY_PAGES, CLOSING, FAQ_COPY, GRID, GRID_COPY, HERO, HERO_SCENES, ORBIT_INNER, PRICING_COPY } from "./content";
+import { CHANNEL_STRIP, CLOSING, FAQ_COPY, HERO, PRICING_COPY } from "./content";
+import { DirectMetaNotice } from "./DirectMetaNotice";
 import { Faq } from "./Faq";
 import { Glyph } from "./Glyph";
-import { HubOrbit } from "./HubOrbit";
+import { HeroStage } from "./HeroStage";
 import { LandingHeader } from "./LandingHeader";
-import { SalesChatButton, SITE_LINKS, SiteFooter } from "./SiteChrome";
-import { PixelArt } from "./PixelArt";
-import { OrderInbox } from "../experience/OrderInbox";
+import { LandingTabs, type TabItem } from "./LandingTabs";
 import { PricingCards } from "./PricingCards";
+import { SalesChatButton, SITE_LINKS, SiteFooter } from "./SiteChrome";
 import styles from "./landing.module.css";
+import stage from "./stage.module.css";
 
 const SIGN_IN = customerPortalHref("/login");
 const START = customerPortalHref("/signup");
-const CALLING: Story = {
-  id: "calling", eyebrow: "Supported calling", title: "Calls with context,", highlight: "your team stays connected.",
-  text: "Keep eligible incoming human WhatsApp calls alongside your customer conversation. Calling Beta depends on Meta and your connected number; outgoing calling is coming soon.",
-  points: [
-    { Icon: Phone, title: "Check availability first", text: "Answer eligible incoming human WhatsApp calls in the browser Beta. Native mobile calling requires device testing." },
-    { Icon: Clock, title: "Keep the customer context", text: "Review recorded call outcomes and customer information together." },
-  ],
-};
+
+const TEAM = [
+  { name: "Campaign writer", text: "Describe the offer. Get a draft message to edit, send for template approval and schedule for people who opted in.", href: "/features/campaigns", link: "See campaigns", scene: ["Tell tea lovers about the weekend offer", "Draft ready. Want it shorter?", "Yes, and add the end date"] },
+  { name: "Support agent", text: "Answers from your own documents and FAQs, and hands the chat to a teammate when it is not sure.", href: "/features/ai-agents", link: "See AI agents", scene: ["Can I return an opened box?", "Yes, within 7 days. Shall I bring in a teammate?"] },
+  { name: "Sales assistant", text: "Share products, collect the order and send a payment link while the customer is still chatting.", href: "/features/commerce", link: "See commerce", scene: ["Do you have this in green?", "Yes, two are left. ₹899 each.", "I’ll take one"] },
+  { name: "Booking assistant", text: "Offer free times from your calendar, confirm the visit and remind the customer before it.", href: "/features/appointments", link: "See appointments", scene: ["Is Riya free on Friday?", "At 4:30 pm. Should I book it?"] },
+] as const;
+
+const BROADCAST = [
+  { Icon: Sparkles, title: "Start from a short brief", text: "AI drafts the message. You edit it and approve every send." },
+  { Icon: Users, title: "Reach people who agreed", text: "Build an audience from tags and segments. Opted-out contacts are skipped." },
+  { Icon: MousePointerClick, title: "Add buttons customers can use", text: "Link to a page, call your team or collect a quick reply from an approved template." },
+  { Icon: CalendarClock, title: "Send now or schedule it", text: "Choose the time, then follow delivered, read and replied messages in one report." },
+] as const;
+
+const icon = (Icon: typeof Send) => <Icon size={17} aria-hidden="true" />;
+const JOURNEY: readonly TabItem[] = [
+  { key: "enquire", label: "A lead arrives", icon: icon(Magnet), title: "Reply while they are still interested.", text: "Bring enquiries from supported portals, website forms and QR codes into WhatsApp. Save the contact and send your approved welcome message.", href: "/features/lead-sources", link: "See lead sources", lines: [["card", "New enquiry: 2 BHK in Baner"], ["out", "Hi Asha, thanks for asking about Baner. When can we call?"], ["in", "After 5 today"]] },
+  { key: "answer", label: "AI answers", icon: icon(Sparkles), title: "Clear answers, from your own facts.", text: "Your AI agent uses the documents you give it. A teammate can take over the same chat at any point.", href: "/features/ai-agents", link: "See AI agents", lines: [["in", "Is parking included?"], ["out", "Yes, one covered space with each home."], ["card", "Rohan joined the chat"]] },
+  { key: "choose", label: "They choose", icon: icon(ShoppingBag), title: "Show the product without leaving the chat.", text: "Share items from your catalogue and keep the choice, size and questions in one conversation.", href: "/features/commerce", link: "See commerce", lines: [["card", "Linen shirt · ₹1,499"], ["in", "Medium, in white"], ["out", "Added. Anything else?"]] },
+  { key: "pay", label: "They pay", icon: icon(CreditCard), title: "Turn a yes into a paid order.", text: "Send a payment link from your connected account and see in the chat when it is paid.", href: "/features/commerce", link: "See payments", lines: [["out", "Here is your link for ₹1,499"], ["card", "Payment received"], ["in", "Done, thank you!"]] },
+  { key: "return", label: "They come back", icon: icon(Repeat2), title: "Stay useful after the sale.", text: "Send order updates, reminders and offers to customers who agreed to hear from you.", href: "/features/campaigns", link: "See campaigns", lines: [["card", "Order delivered"], ["out", "How is the fit?"], ["in", "Great! I want the blue one too"]] },
+];
+const TOOLS: readonly TabItem[] = [
+  { key: "leads", group: "Attract", label: "Lead sources", icon: icon(Magnet), title: "One private address for every lead source.", text: "See which source brings leads, how fast your team answers and what needs attention.", href: "/features/lead-sources", link: "Explore lead sources", lines: [["card", "Website form · 12 this week"], ["card", "Typical first reply · 4 min"]] },
+  { key: "forms", group: "Capture", label: "WhatsApp forms", icon: icon(ClipboardList), title: "Ask for details in a short form.", text: "Collect a name, date or preference in a form that opens inside WhatsApp.", href: "/features/forms", link: "Explore forms", lines: [["out", "Tell us what you need"], ["card", "Form: service, date, time"], ["in", "Submitted"]] },
+  { key: "flows", group: "Capture", label: "Chatbot builder", icon: icon(Workflow), title: "Build a chatbot by connecting steps.", text: "Drag in messages, questions, conditions and handovers, then test the path before you publish.", href: "/features/workflows", link: "Explore chatbots", lines: [["in", "Hi"], ["out", "Sales or support?"], ["card", "Next step: ask for order number"]] },
+  { key: "campaigns", group: "Convert", label: "Campaigns", icon: icon(Megaphone), title: "Send the right message to the right group.", text: "Use approved templates, segments and schedules, with replies landing in the team inbox.", href: "/features/campaigns", link: "Explore campaigns", lines: [["card", "Audience: bought in the last 60 days"], ["out", "Your refill is ready to order"], ["in", "Send me one"]] },
+  { key: "inbox", group: "Convert", label: "Team inbox", icon: icon(Inbox), title: "Give every chat a clear owner.", text: "Assign chats, add private notes and use saved replies without sharing one phone.", href: "/features/inbox", link: "Explore the inbox", lines: [["in", "Can someone call me?"], ["card", "Assigned to Meera"], ["out", "Hi, Meera here. Calling you now."]] },
+  { key: "integrations", group: "Grow", label: "Integrations", icon: icon(PlugZap), title: "Connect the store and tools you already use.", text: "Start messages from Shopify, WooCommerce, Google Sheets or your own systems.", href: "/features/integrations", link: "Explore integrations", lines: [["card", "New Shopify order #1042"], ["out", "Thanks! Your order is confirmed."]] },
+];
 
 function TwoTone({ id, lead, rest, tone, className = "" }: {
   id?: string; lead: string; rest: string; tone: "hero" | "light" | "closing"; className?: string;
@@ -51,84 +71,7 @@ function TwoTone({ id, lead, rest, tone, className = "" }: {
   );
 }
 
-function PointCards({ points, onTint }: { points: Story["points"]; onTint: boolean }) {
-  return (
-    <ul className="mt-8 grid gap-3 sm:grid-cols-2">
-      {points.map(({ Icon, title, text }, i) => (
-        <li key={title}>
-          <Reveal delay={i * 70} className="h-full">
-            <div className={`h-full rounded-2xl border p-4 transition hover:-translate-y-0.5 hover:shadow-[0_14px_30px_rgba(10,10,11,.06)] ${onTint ? "border-[#e6e6ea] bg-white" : "border-[#ececf0] bg-[#fafafa]"}`}>
-              <span className="grid h-8 w-8 place-items-center rounded-lg bg-[#ecfdf3] text-[#16a34a]">
-                <Icon aria-hidden="true" className="h-4 w-4" />
-              </span>
-              <h3 className="mt-3 text-sm font-bold text-[#0a0a0b]">{title}</h3>
-              <p className="mt-1 text-[13px] leading-5 text-[#6b6b75]">{text}</p>
-            </div>
-          </Reveal>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-const providers: Record<string,string> = {OpenAI:"openai",Anthropic:"claude",Gemini:"gemini",DeepSeek:"deepseek",Groq:"groq",Mistral:"mistral",OpenRouter:"openrouter",xAI:"grok","Azure OpenAI":"azure"};
-const integrations: Record<string,string> = {"Google Sheets":"google-sheets.svg","Meta ads":"meta.svg","Google ads":"google-ads.png",Shopify:"shopify.svg",WooCommerce:"woocommerce.png",Razorpay:"razorpay.svg",Shiprocket:"shiprocket.png"};
-const events:Record<string,typeof Hash> = {Keyword:Hash,"First message":Mail,"Tag added":Tag,"Contact date":CalendarDays,"New order":ShoppingCart,"Payment failed":CreditCard,Appointment:CalendarDays,"Payment due":Receipt,EMI:Clock3,Renewal:Repeat2,Birthday:Cake,"Abandoned cart":ShoppingCart};
-function Chips({ label, chips }: { label?: string; chips?: readonly string[] }) {
-  if (!chips?.length) return null;
-  return <div className={styles.logoList}>
-    {label && <p>{label}</p>}
-    <ul>{chips.map(chip=>{
-      const asset=providers[chip]?"/ai-providers/"+providers[chip]+".svg":integrations[chip]?"/integrations/"+integrations[chip]:null;
-      const Icon=events[chip]??CheckCircle2;
-      return <li key={chip}>{asset?<img width={21} height={21} alt="" src={asset}/>:CHIP_GLYPHS[chip]?<Glyph spec={CHIP_GLYPHS[chip]} className="size-5 shrink-0"/>:<Icon size={18} aria-hidden/>}{chip}</li>;
-    })}</ul>
-  </div>;
-}
-
-function Examples() {
-  return <section className={styles.examples}>
-    <p>EXAMPLE CONVERSATIONS</p><h2>What do your customers ask?</h2>
-    <div>{[["Ananya Rao","Bengaluru","Can I book a haircut for Saturday morning?","appointments","Booking"],["Kabir Shah","Ahmedabad","Is the blue kurta still available in medium?","inbox","Team inbox"],["Meera Nair","Kochi","Can I check when my parcel will arrive?","workflows","Chatbot"]].map(([name,city,quote,slug,label])=><article key={name}>
-      <small>Fictional example · {city}</small><strong>{name}</strong><p>“{quote}”</p><ProductFilmButton slug={slug} title={label} label={"Watch "+label.toLowerCase()}/>
-    </article>)}</div>
-    <p>MORE FROM NEXADLY</p>
-    <nav aria-label="Product family">{[["nexa-flow.png","Nexadly WhatsApp"],["callvani.svg","CallVani"],["chair-manage.svg","ChairManage"],["adgrowly.png","Adgrowly"],["swiftupi.svg","SwiftUPI"],["lipi-now.png","Lipi Now"]].map(([image,name])=><a key={name} href={`https://nexadly.com/products/${image.split(".")[0]}/#tour`}><img width={32} height={32} alt="" src={"/brand/products/"+image}/>{name}</a>)}</nav>
-  </section>;
-}
-
-/** One feature: a black card with an animated scene beside the copy. */
-function StorySection({ story, graphicFirst, tint }: { story: Story; graphicFirst: boolean; tint: boolean }) {
-  const detail = story.id === "calling" ? { href: "/features/calling", label: "Explore supported calling" } : STORY_PAGES[story.id];
-  return (
-    <section id={story.id} aria-labelledby={`${story.id}-title`}
-      className={`scroll-mt-20 px-4 py-20 sm:px-6 lg:px-8 lg:py-28 ${tint ? "bg-[#f1fbf5]" : "bg-white"}`}>
-      <div className="mx-auto grid max-w-7xl items-center gap-12 lg:grid-cols-2 lg:gap-20">
-        <div>
-          <Reveal>
-            <TwoTone id={`${story.id}-title`} lead={story.title} rest={story.highlight} tone="light" className="text-[clamp(2rem,3.6vw,3.25rem)]" />
-            <p className="mt-5 max-w-xl text-base leading-7 text-[#55555f]">{story.text}</p>
-          </Reveal>
-          <PointCards points={story.points} onTint={tint} />
-          <Chips label={story.chipsLabel} chips={story.chips} />
-          {detail && <div className="mt-5"><ProductFilmButton slug={detail.href.split("/").pop()} title={story.title} label="Watch walkthrough"/></div>}
-          {detail && (
-            <Link href={detail.href} className="mt-6 inline-flex min-h-11 items-center gap-2 rounded-lg text-sm font-bold text-[#166534] hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#166534]">
-              {detail.label}<ArrowRight aria-hidden="true" className="h-4 w-4" />
-            </Link>
-          )}
-        </div>
-        <Reveal className={graphicFirst ? "lg:order-first" : ""}>
-          <FeatureDemo compact slug={story.id === "calling" ? "calling" : ({ai:"ai-agents",chatbots:"workflows",campaigns:"campaigns",ads:"integrations",social:"social",pipeline:"contacts",bookings:"appointments",commerce:"commerce"} as Record<string,string>)[story.id] ?? "inbox"} />
-        </Reveal>
-      </div>
-    </section>
-  );
-}
-
-
 export function LandingPage() {
-  const [inbox, ...stories] = STORIES;
   return (
     <div className={`${styles.page} min-h-full`}>
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-3 focus:font-semibold">
@@ -137,87 +80,65 @@ export function LandingPage() {
       <LandingHeader light productName={PRODUCT_NAME} links={SITE_LINKS} signInHref={SIGN_IN} startHref={START} />
 
       <main id="main-content" tabIndex={-1}>
-        <section aria-labelledby="hero-title" className={`${experience.featureHero} ${styles.greenHero}`}>
-          <div className={experience.heroInner}>
-            <div className={experience.heroCopy}>
-              <p>WHATSAPP MARKETING & SUPPORT</p>
-              <h1 id="hero-title">Sell and support<br/><span>on WhatsApp.</span></h1>
-              <p>Answer order questions, route chats and follow up with opted-in shoppers. Connect Shopify or WooCommerce to your team’s shared inbox.</p>
-              <div className={experience.heroActions}><a href={START}>Start free <ArrowRight size={17}/></a><ProductFilmButton label="Watch product tour"/></div>
-              <div className={experience.trust}><span><CheckCircle2 size={16}/>Free plan</span><span><CheckCircle2 size={16}/>No card needed</span><span><CheckCircle2 size={16}/>WhatsApp Cloud API</span></div>
-            </div>
-            <div className={experience.heroVisual}><OrderInbox/></div>
-          </div>
-          <div className={experience.linkRow} style={{maxWidth:1200,margin:"45px auto 0"}}><a href="#all-features">Explore features</a><a href="#industries">Find your industry</a><a href="#journal">Read practical guides</a><a href="/product-tour#guided-tour">Try the guided tour ↗</a></div>
+        <section aria-labelledby="hero-title" className={stage.hero}>
+          <Link href="/features/lead-sources" className={stage.badge}><b>New</b>Send portal leads straight to WhatsApp</Link>
+          <h1 id="hero-title">Your <span className={stage.mark}>AI-ready</span> WhatsApp sales and support desk</h1>
+          <p className={stage.lead}>Answer questions, run campaigns, take bookings and collect payments in one shared inbox. AI helps with the busy work. Your team stays in charge.</p>
+          <div className={stage.actions}><a href={START} className={stage.start}>Start free<ArrowRight size={18} aria-hidden="true" /></a><Link href="/contact-us" className={stage.second}><CalendarClock size={18} aria-hidden="true" />Book a demo</Link></div>
+          <ul className={stage.trust}>{["Free plan", "No card needed", "Official WhatsApp Cloud API"].map((text) => <li key={text}><CheckCircle2 size={16} aria-hidden="true" />{text}</li>)}</ul>
+          <HeroStage />
         </section>
 
-        <WorldwideReach />
-        {/* Channels */}
-        <section aria-labelledby="channels-title" className="border-b border-[#ececf0] bg-white px-4 py-12 sm:px-6 lg:px-8">
-          <h2 id="channels-title" className="text-center text-[11px] font-bold uppercase tracking-[0.16em] text-[#8b8b94]">Channels your team works from</h2>
-          <ul className="mx-auto mt-8 grid max-w-5xl grid-cols-2 gap-x-6 gap-y-6 sm:grid-cols-4">
-            {CHANNEL_STRIP.map(({ label, glyph }) => (
-              <li key={label} className="flex items-center justify-center gap-2.5 text-center text-[15px] font-bold text-[#0a0a0b]">
-                <Glyph spec={glyph} className="h-5 w-5 shrink-0" />{label}
-              </li>
-            ))}
+        <section aria-labelledby="channels-title" className="bg-white px-4 py-12 sm:px-6 lg:px-8">
+          <h2 id="channels-title" className="text-center text-sm font-semibold text-[#4b5563]">Channels your team works from</h2>
+          <ul className="mx-auto mt-7 grid max-w-5xl grid-cols-2 gap-6 sm:grid-cols-4">
+            {CHANNEL_STRIP.map(({ label, glyph }) => <li key={label} className="flex items-center justify-center gap-2.5 text-center text-[15px] font-bold text-[#0a0a0b]"><Glyph spec={glyph} className="h-5 w-5 shrink-0" />{label}</li>)}
           </ul>
         </section>
 
+        <section aria-labelledby="reach-title" className={`${stage.dark} ${stage.band}`}>
+          <h2 id="reach-title"><s>Another unread email.</s>A chat they <em>already use.</em></h2>
+          <p>Your customers know how WhatsApp works. Give them one place to ask, choose, pay and come back.</p>
+          <dl className={stage.facts}>{[["3 billion+", "people use WhatsApp"], ["180+", "countries"], ["1", "shared inbox for your team"]].map(([value, label]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+          <a className={stage.source} href="https://about.fb.com/news/2025/09/introducing-message-translations-whatsapp/" target="_blank" rel="noreferrer">WhatsApp figures: Meta, September 2025</a>
+        </section>
+
+        <section aria-labelledby="broadcast-title" className={`${stage.section} ${stage.tint}`}>
+          <div className={`${stage.inner} ${stage.split}`}>
+            <div><h2 id="broadcast-title">Campaigns people <em>asked to receive</em></h2>
+              <p>Go from an idea to an approved WhatsApp message, without losing sight of consent.</p>
+              <div className={stage.points}>{BROADCAST.map(({ Icon, title, text }, index) => <details key={title} name="broadcast" open={index === 0}><summary><Icon size={20} aria-hidden="true" />{title}</summary><p>{text}</p></details>)}</div>
+              <div className="flex flex-wrap gap-3"><a href={START} className={stage.start}>Start free<ArrowRight size={18} aria-hidden="true" /></a><ProductFilmButton slug="campaigns" title="Campaigns" label="Watch walkthrough" /></div></div>
+            <Reveal><div className={stage.composer}><FeatureDemo compact slug="campaigns" /></div></Reveal>
+          </div>
+        </section>
+
+        <section id="features" aria-labelledby="features-title" className={`${stage.dark} ${stage.section} scroll-mt-20`}>
+          <div className={stage.inner}><Reveal><div className={stage.teamHead}><h2 id="features-title">Four helpers for <em>the work that repeats</em></h2><p>Set what each one may do. Review drafts, read every chat and step in whenever you like.</p></div></Reveal>
+            <ul className={stage.team}>{TEAM.map((helper, index) => <li key={helper.name}><Reveal delay={(index % 2) * 90}><div className={stage.scene}>{helper.scene.map((line) => <span key={line}>{line}</span>)}</div><h3>{helper.name}</h3><p>{helper.text}</p><Link href={helper.href}>{helper.link}<ArrowRight size={16} aria-hidden="true" /></Link></Reveal></li>)}</ul></div>
+        </section>
+
         <LandingFilm />
-        <LandingCommerce />
-        <ProductWalkthrough />
 
-        {/* Shared inbox, with the channel orbit */}
-        <section id="features" aria-labelledby="features-title" className="scroll-mt-20 overflow-hidden bg-[#f1fbf5] px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
-          <div className="mx-auto grid max-w-7xl items-center gap-12 lg:grid-cols-2 lg:gap-20">
-            <div>
-              <Reveal>
-                <TwoTone id="features-title" lead={inbox.title} rest={inbox.highlight} tone="light" className="text-[clamp(2.1rem,4vw,3.5rem)]" />
-                <p className="mt-5 max-w-xl text-base leading-7 text-[#55555f]">{inbox.text}</p>
-              </Reveal>
-              <PointCards points={inbox.points} onTint />
-              <Chips label={inbox.chipsLabel} chips={inbox.chips} /><ProductFilmButton slug="inbox" title={inbox.title} label="Watch inbox tour"/>
-            </div>
-            <Reveal>
-              <HubOrbit
-                outer={CHANNEL_STRIP.slice(0, 6)}
-                inner={ORBIT_INNER}
-                label="WhatsApp, Instagram, Messenger, Facebook, website chat, email, SMS, ads and campaigns around one business account"
-              />
-            </Reveal>
+        <section aria-labelledby="journey-title" className={`${stage.section} ${stage.tint}`}>
+          <div className={stage.inner}><div className={stage.head}><h2 id="journey-title">From first question to <em>next order</em></h2><p>Follow one customer through a single WhatsApp chat.</p></div><LandingTabs tall items={JOURNEY} label="Customer journey" /></div>
+        </section>
+
+        <section aria-labelledby="join-title" className={stage.section}>
+          <div className={`${stage.inner} ${stage.join}`}>
+            <div className={stage.head} style={{ margin: 0, textAlign: "start" }}><h2 id="join-title">Bring your number. <em>Start with one chat.</em></h2>
+              <ul>{["Connect through Meta’s own sign-in", "Import contacts and invite your team", "Try chatbots and AI before going live", "Pay Meta directly for WhatsApp messages"].map((text) => <li key={text}><CheckCircle2 size={19} aria-hidden="true" />{text}</li>)}</ul></div>
+            <div className={stage.joinCard}><ShieldCheck className="mx-auto text-[#15803d]" size={30} aria-hidden="true" /><h3>Create your free account</h3><p>No card needed. You can connect WhatsApp after you look around.</p><a href={START} className={stage.start}>Create account<ArrowRight size={18} aria-hidden="true" /></a><a href={SIGN_IN} className={stage.second}>Sign in</a></div>
           </div>
         </section>
 
-        {[CALLING, ...stories].map((story, i) => (
-          <StorySection key={story.id} story={story} graphicFirst={i % 2 === 0} tint={i % 2 === 1} />
-        ))}
+        <section id="all-features" aria-labelledby="tools-title" className={`${stage.section} ${stage.tint} scroll-mt-20`}>
+          <div className={stage.inner}><div className={stage.head}><h2 id="tools-title">The right tool <em>at each step</em></h2><p>Begin with one. Add the others when your team needs them.</p></div><LandingTabs items={TOOLS} label="Tools by stage" />
+            <p className="mt-8 text-center"><Link href="/features" className={stage.second}>See all features<ArrowRight size={16} aria-hidden="true" /></Link></p></div>
+        </section>
 
-        <LandingFeatureDirectory />
         <LandingIndustries />
-        <Examples/>
         <OwnedReels />
-        <LandingJournal />
-
-        {/* Everything else */}
-        <section aria-labelledby="grid-title" className="border-t border-[#ececf0] bg-white px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
-          <div className="mx-auto max-w-7xl">
-            <Reveal>
-              <TwoTone id="grid-title" lead={GRID_COPY.lead} rest={GRID_COPY.rest} tone="light" className="max-w-3xl text-[clamp(2rem,3.8vw,3.25rem)]" />
-              <p className="mt-5 max-w-2xl text-base leading-7 text-[#55555f]">{GRID_COPY.text}</p>
-            </Reveal>
-            <ul className="mt-12 grid gap-px overflow-hidden rounded-[26px] border border-[#ececf0] bg-[#ececf0] sm:grid-cols-2 lg:grid-cols-4">
-              {GRID.map(({ Icon, title, text }) => (
-                <li key={title} className="bg-white p-6 transition-colors hover:bg-[#fafafa]">
-                  <Icon aria-hidden="true" className="h-5 w-5 text-[#16a34a]" />
-                  <h3 className="mt-4 text-sm font-bold text-[#0a0a0b]">{title}</h3>
-                  <p className="mt-1.5 text-[13px] leading-5 text-[#6b6b75]">{text}</p>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
-
         {/* Pricing */}
         <section id="pricing" aria-labelledby="pricing-title" className="scroll-mt-20 overflow-hidden bg-[#f1fbf5] px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
           <div className="mx-auto max-w-7xl">
@@ -253,6 +174,8 @@ export function LandingPage() {
           </div>
         </section>
 
+        <LandingJournal />
+
         {/* Closing band */}
         <section aria-labelledby="closing-title" className={`${styles.closing} relative isolate overflow-hidden px-4 py-24 text-center text-white sm:px-6 lg:px-8 lg:py-32`}>
           <div className={styles.ctaHalo} aria-hidden="true" />
@@ -271,7 +194,6 @@ export function LandingPage() {
       <DirectMetaNotice />
       <SiteFooter />
       <SalesChatButton />
-
     </div>
   );
 }

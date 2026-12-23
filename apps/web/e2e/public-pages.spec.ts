@@ -28,7 +28,7 @@ test.describe("public pages render without auth", () => {
   test("landing page presents the shared inbox and free signup", async ({ page }) => {
     await page.goto("/");
     await expect(
-      page.getByRole("heading", { level: 1, name: /Sell and support\s*on WhatsApp/ }),
+      page.getByRole("heading", { level: 1, name: "Your AI-ready WhatsApp sales and support desk" }),
     ).toBeVisible();
     await expect(page.locator("#features").getByRole("heading", { level: 2 })).toBeVisible();
     await expect(page.locator("header").getByRole("link", { name: "Nexadly home", exact: true })).toHaveAttribute("href", "/");
@@ -142,9 +142,7 @@ test.describe("public pages render without auth", () => {
   });
 
   test("current landing features and every FAQ respond to pointer and keyboard", async ({ page }) => {
-    await page.goto("/");
-    await page.getByRole("link", { name: "Explore features", exact: true }).click();
-    await expect(page).toHaveURL(/\/#all-features$/);
+    await page.goto("/#all-features");
     await expect(page.locator("#all-features").getByRole("heading", { level: 2 })).toBeInViewport();
     const faq = page.locator("#faq");
     const questions = faq.getByRole("button");

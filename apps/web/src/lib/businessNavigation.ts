@@ -89,6 +89,7 @@ export const BUSINESS_NAV_GROUPS = [
       { href: "/integrations/shopify", label: "Shopify hub" },
       { href: "/retention", label: "Customer retention" },
       { href: "/dashboard/integrations", label: "Integrations" },
+      { href: "/lead-sources", label: "Lead sources" },
       { href: "/chat-widgets", label: "Growth tools" },
       { href: "/qr-codes", label: "Links & QR codes" },
     ],

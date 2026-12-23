@@ -84,6 +84,7 @@ enum DomainStatus {
 }
 
 model Tenant {
+  contactImports ContactImport[]
   whatsAppCallingPolicies WhatsAppCallingPolicy[]
   whatsAppCallRingPreferences WhatsAppCallRingPreference[]
   whatsAppCallSessions WhatsAppCallSession[]
@@ -7806,4 +7807,84 @@ model YouTubeLiveChatReceipt {
   @@index([tenantId, accountId, status, claimedAt])
   @@index([status, nextAttemptAt])
   @@index([expiresAt])
+}
+
+/// Private URL that receives leads from a portal, directory or form (ADR-107).
+model LeadSource {
+  id              String    @id @default(cuid())
+  tenantId        String
+  kind            String // see LEAD_SOURCE_KINDS
+  name            String
+  wabaNumberId    String? // null = the main number
+  enabled         Boolean   @default(true)
+  tokenHash       String    @unique
+  tokenEnc        String // encrypted, so an admin can copy the URL again
+  fieldPaths      Json      @default("{}")
+  actions         Json      @default("{}")
+  dedupeDays      Int       @default(7)
+  consent         Boolean   @default(false) // the form asks for WhatsApp consent
+  lastLeadAt      DateTime?
+  /// IndiaMART CRM key used to fetch leads the push missed.
+  pullKeyEnc      String?
+  pullKeyHint     String?
+  pullStatus      String?
+  pullCursorAt    DateTime?
+  pullNextAt      DateTime?
+  createdByUserId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  leads           LeadSourceEvent[]
+
+  @@index([tenantId])
+  @@index([pullNextAt])
+}
+
+model LeadSourceEvent {
+  id             String     @id @default(cuid())
+  tenantId       String
+  sourceId       String
+  source         LeadSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  status         String     @default("RECEIVED") // RECEIVED | PROCESSING | DONE | PARTIAL | DUPLICATE | UNUSABLE
+  isTest         Boolean    @default(false)
+  externalId     String?
+  phone          String?
+  name           String?
+  email          String?
+  fields         Json       @default("{}")
+  raw            Json? // as received; cleared after 30 days
+  results        Json       @default("[]")
+  detail         String?
+  contactId      String?
+  conversationId String?
+  agentId        String?
+  templateSentAt DateTime?
+  remindAt       DateTime?
+  startedAt      DateTime?
+  createdAt      DateTime   @default(now())
+
+  @@unique([sourceId, externalId])
+  @@index([tenantId, createdAt])
+  @@index([sourceId, phone, createdAt])
+  @@index([status, createdAt])
+  @@index([remindAt])
+}
+
+/// One contact import, sent in chunks that share an importKey. Counts only.
+model ContactImport {
+  id        String   @id @default(cuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  importKey String
+  label     String
+  total     Int
+  created   Int      @default(0)
+  skipped   Int      @default(0)
+  invalid   Int      @default(0)
+  error     String?
+  userId    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, importKey])
+  @@index([tenantId, createdAt])
 }

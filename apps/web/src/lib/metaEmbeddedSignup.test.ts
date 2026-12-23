@@ -62,6 +62,27 @@ describe("Meta Embedded Signup", () => {
     });
   });
 
+  it.each(["https://business.facebook.com", "https://m.facebook.com", "https://facebook.com"])("accepts the result from %s", async (origin) => {
+    const signup = startSignup();
+    signup.send(origin, assets);
+    signup.callback({ authResponse: { code: "oauth-code" } });
+    await expect(signup.result).resolves.toMatchObject({ phoneNumberId: "456" });
+  });
+
+  it("ignores lookalike and insecure origins", async () => {
+    const signup = startSignup();
+    for (const origin of ["https://evilfacebook.com", "https://facebook.com.evil.test", "http://www.facebook.com"]) signup.send(origin, { ...assets, data: { waba_id: "1", phone_number_id: "2" } });
+    signup.send("https://business.facebook.com", assets);
+    signup.callback({ authResponse: { code: "oauth-code" } });
+    await expect(signup.result).resolves.toMatchObject({ wabaId: "123", phoneNumberId: "456" });
+  });
+
+  it.each([["FINISH_ONLY_WABA", /without a phone number/], ["FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING", /WhatsApp Business app/]])("explains %s", async (event, message) => {
+    const signup = startSignup();
+    signup.send("https://www.facebook.com", { ...assets, event });
+    await expect(signup.result).rejects.toThrow(message);
+  });
+
   it("waits for the OAuth code when Meta returns the assets first", async () => {
     const signup = startSignup();
     signup.send("https://www.facebook.com", { ...assets, data: { ...assets.data, business_id: "789" } });

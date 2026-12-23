@@ -65,7 +65,8 @@ test("explicit Settings click waits for SDK then saves the selected Meta number 
   await connectButton(page).click();
   expect(await page.evaluate(()=>(window as MetaWindow).metaLogins.map(x=>x.activated))).toEqual([true]);expect(f.writes).toEqual([]);
   await finish(page);await expect(page.getByRole("status").filter({hasText:"connected"})).toBeVisible();
-  expect(f.writes).toEqual([{path:"/api/v1/whatsapp/embedded-signup",body:{code:"mock-code",wabaId:"123",phoneNumberId:"456"}}]);
+  // A connected account also starts a read-only billing check, which may or may not have begun yet.
+  expect(f.writes.filter(write=>write.path!=="/api/v1/whatsapp/config/meta-billing/recheck")).toEqual([{path:"/api/v1/whatsapp/embedded-signup",body:{code:"mock-code",wabaId:"123",phoneNumberId:"456"}}]);
 });
 test("no callback offers help; Cancel and provider cancel/error allow retry",async({page,baseURL})=>{
   const f=await fixture(page,baseURL!);await page.clock.install();await page.goto("/whatsapp-settings");

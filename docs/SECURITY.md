@@ -371,3 +371,10 @@ at the call site — the audit blob is queryable by SuperAdmin and partner staff
   isolation and the mobile build-tool exception/fix are the release gates.
 
 Each of these is tracked in `TASKS.md`.
+
+## Lead source URLs
+
+- The token in `/webhooks/leads/:token` is a credential. It is hashed for lookup, encrypted at rest and masked in request logs.
+- A wrong, rotated or disabled token returns the same 404. Requests are rate limited.
+- XML is read as flat text; entities and external references are never expanded.
+- Raw leads hold personal data and are deleted after 30 days.

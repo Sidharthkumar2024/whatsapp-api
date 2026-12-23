@@ -46,6 +46,8 @@ export function createContextLogger(context: Record<string, unknown>) {
 
 export function requestLogUrl(url: string): string {
   const path = url.split("?", 1)[0];
+  // The token in a lead URL is its credential, and the query can hold the lead.
+  if (/^\/webhooks\/leads\//i.test(path)) return "/webhooks/leads/:token";
   return /^(?:\/api\/v1\/auth\/google\/(?:start|callback)|\/api\/v1\/integrations\/oauth\/(?:google|shopify)\/callback|\/api\/v1\/social\/(?:meta|youtube)\/oauth\/callback|\/api\/v1\/(?:instagram|facebook)\/webhook|\/webhooks\/whatsapp)\/?$/i.test(path) ? path : url;
 }
 

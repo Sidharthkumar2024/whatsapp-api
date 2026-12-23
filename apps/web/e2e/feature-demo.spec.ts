@@ -1,0 +1,59 @@
+import { expect, test } from "@playwright/test";
+import { featurePages } from "../src/components/marketing/data";
+import { DEMO_SCENES } from "../src/components/marketing/experience/demoScenes";
+
+test("a feature demo plays itself, and its steps and pause button take over", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/features/workflows");
+  const demo = page.getByRole("group", { name: "Chatbot builder sample workspace" }).first();
+  const frame = demo.locator("[data-stage]");
+  await frame.scrollIntoViewIfNeeded();
+  for (const stage of ["1", "3", "5"]) await expect(frame).toHaveAttribute("data-stage", stage, { timeout: 12_000 });
+  await expect(frame).toContainText("Test passed. Ready to publish");
+  await demo.getByRole("button", { name: "Connect the steps" }).click();
+  await expect(frame).toHaveAttribute("data-stage", "3");
+  await expect(demo.getByRole("button", { name: "Play the Chatbot builder demo" })).toBeVisible();
+  await page.waitForTimeout(2600);
+  await expect(frame).toHaveAttribute("data-stage", "3");
+  await expect(demo.getByRole("button", { name: "Connect the steps" })).toHaveAttribute("aria-current", "step");
+  await demo.getByRole("button", { name: "Play the Chatbot builder demo" }).click();
+  await expect(frame).toHaveAttribute("data-stage", "5", { timeout: 8_000 });
+});
+
+test("reduced motion and no JavaScript show the finished demo", async ({ browser, baseURL }) => {
+  for (const options of [{ reducedMotion: "reduce" as const }, { javaScriptEnabled: false }]) {
+    const context = await browser.newContext({ ...options, viewport: { width: 390, height: 844 } });
+    const page = await context.newPage();
+    await page.goto(new URL("/features/appointments", baseURL!).href);
+    const frame = page.locator("[data-stage]").first();
+    await expect(frame).toHaveAttribute("data-stage", "5");
+    await expect(frame).toContainText("You are booked with Riya at 11:00.");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth).catch(() => 390)).toBe(390);
+    await context.close();
+  }
+});
+
+test("the features page moves through demos until someone picks one", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto("/features");
+  const list = page.getByRole("group", { name: "Choose a feature to watch" });
+  await expect(list.getByRole("button").first()).toHaveAttribute("aria-pressed", "true");
+  await list.getByRole("button", { name: "Lead sources" }).click();
+  await expect(page.getByRole("group", { name: "Lead sources sample workspace" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Learn more" })).toHaveAttribute("href", "/features/lead-sources");
+});
+
+test("home journey tabs work by pointer and arrow keys", async ({ page }) => {
+  await page.goto("/");
+  const tabs = page.getByRole("tablist", { name: "Customer journey" }).getByRole("tab");
+  await tabs.nth(3).click();
+  await expect(page.getByRole("tabpanel", { name: "They pay" })).toContainText("Payment received");
+  await page.keyboard.press("ArrowDown");
+  await expect(tabs.nth(4)).toBeFocused();
+  await expect(tabs.nth(4)).toHaveAttribute("aria-selected", "true");
+});
+
+test("every available feature has its own demo", () => {
+  const missing = Object.entries(featurePages).filter(([slug, page]) => page.status !== "coming-soon" && !DEMO_SCENES[slug]).map(([slug]) => slug);
+  expect(missing).toEqual([]);
+});

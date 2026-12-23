@@ -10,6 +10,7 @@ describe("request log URL redaction", () => {
     ["/api/v1/social/meta/oauth/callback?code=secret&state=secret", "/api/v1/social/meta/oauth/callback"],
     ["/api/v1/social/youtube/oauth/callback?code=secret&state=secret&error=secret", "/api/v1/social/youtube/oauth/callback"],
     ["/API/V1/SOCIAL/YOUTUBE/OAUTH/CALLBACK/?code=secret&state=secret", "/API/V1/SOCIAL/YOUTUBE/OAUTH/CALLBACK/"],
+    ["/webhooks/leads/secret?name=Asha&phone=secret", "/webhooks/leads/:token"],
     ["/webhooks/whatsapp?hub.verify_token=secret", "/webhooks/whatsapp"],
     ["/webhooks/whatsapp/?hub.verify_token=secret", "/webhooks/whatsapp/"],
     ["/api/v1/instagram/webhook?hub.mode=subscribe&hub.verify_token=secret&hub.challenge=secret", "/api/v1/instagram/webhook"],

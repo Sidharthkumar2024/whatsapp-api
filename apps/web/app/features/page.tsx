@@ -1,40 +1,33 @@
-import { publicPageMetadata } from "../../src/lib/publicSeo";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { MarketingPageShell } from "../../src/components/marketing/MarketingShell";
 import { featurePages } from "../../src/components/marketing/data";
+import { CustomerHub } from "../../src/components/marketing/experience/CustomerHub";
+import { FeatureExplorer } from "../../src/components/marketing/experience/FeatureExplorer";
+import { StoryCards, StorySignup } from "../../src/components/marketing/experience/FeatureStory";
+import stage from "../../src/components/marketing/v3/stage.module.css";
 import { customerPortalHref } from "../../src/lib/portalLinks";
+import { publicPageMetadata } from "../../src/lib/publicSeo";
 
 export const metadata: Metadata = publicPageMetadata("/features", "Platform features", "Explore Nexadly inbox, AI, automation, channels, campaigns, commerce, bookings and team tools.");
+
+const WATCH = ["workflows", "ai-agents", "campaigns", "inbox", "lead-sources", "forms", "commerce", "appointments", "analytics"] as const;
 
 export default function FeaturesPage() {
   return (
     <MarketingPageShell light>
-      <section className="px-4 py-16 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-7xl">
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-500">Nexadly platform</p>
-          <h1 className="mt-5 max-w-3xl text-4xl font-semibold tracking-tight sm:text-6xl">From the first message to the next customer.</h1>
-          <p className="mt-6 max-w-2xl text-lg leading-8 text-slate-600">Explore the tools your team uses to answer conversations, automate follow-ups, manage orders and keep work moving.</p>
-          <Link href={customerPortalHref("/signup")} className="mt-8 inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white">
-            Create your account <ArrowRight aria-hidden="true" className="h-4 w-4" />
-          </Link>
-        </div>
+      <section className={stage.hero} style={{ paddingTop: 64 }}>
+        <h1>Every WhatsApp tool, <span className={stage.mark}>working together</span></h1>
+        <p className={stage.lead}>Watch how your team can answer chats, automate follow-ups, take orders and keep work moving.</p>
+        <div className={stage.actions}><Link href={customerPortalHref("/signup")} className={stage.start}>Start free<ArrowRight aria-hidden="true" size={18} /></Link><Link href="/contact-us" className={stage.second}>Book a demo</Link></div>
+        <FeatureExplorer items={WATCH.map((slug) => ({ slug, title: featurePages[slug].title, text: featurePages[slug].intro }))} />
       </section>
-      <section aria-label="Platform feature directory" className="bg-slate-50 px-4 py-16 sm:px-6 lg:px-8">
-        <div className="mx-auto grid max-w-7xl gap-5 md:grid-cols-2 xl:grid-cols-3">
-          {Object.entries(featurePages).map(([slug, feature]) => (
-            <article key={slug} className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6">
-              <feature.icon aria-hidden="true" className="h-7 w-7 text-emerald-600" />
-              <h2 className="mt-5 text-xl font-semibold text-slate-950">{feature.title}{feature.status && <span className="block mt-2 text-xs text-emerald-800">{feature.status === "coming-soon" ? "Coming soon" : "Beta"}</span>}</h2>
-              <p className="mt-3 flex-1 text-sm leading-6 text-slate-600">{feature.intro}</p>
-              <Link href={`/features/${slug}`} className="mt-5 inline-flex min-h-11 items-center gap-2 self-start rounded-lg text-sm font-semibold text-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-4">
-                Explore {feature.title.toLowerCase()} <ArrowRight aria-hidden="true" className="h-4 w-4" />
-              </Link>
-            </article>
-          ))}
-        </div>
+      <section className={`${stage.section} ${stage.dark}`} aria-labelledby="hub-title">
+        <div className={stage.inner}><div className={stage.teamHead}><h2 id="hub-title">Every tool sees <em>the same customer</em></h2><p>Orders, answers, bookings and past chats stay with one contact.</p></div><CustomerHub /></div>
       </section>
+      <section aria-label="Platform feature directory" className={`${stage.section} ${stage.tint}`}><div className={stage.inner}><StoryCards slugs={Object.keys(featurePages)} heading="h2" /></div></section>
+      <section className={stage.section}><StorySignup title="Start small, add tools later" lines={["Begin with your inbox and one number", "Build a chatbot when questions repeat", "Send campaigns to people who opted in"]} /></section>
     </MarketingPageShell>
   );
 }

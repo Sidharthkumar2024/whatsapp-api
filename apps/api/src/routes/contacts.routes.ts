@@ -1,3 +1,4 @@
+import { listContactImports, recordImportChunk } from "../services/contactImport.service";
 import { enqueueBusinessWhatsAppAlert } from "../services/businessWhatsAppAlerts.service";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
@@ -115,6 +116,22 @@ const bulkImportSchema = z.object({
     .max(1000),
   /** Applied to every contact this import creates. */
   optIn: z.object({ source: optInSourceSchema, date: optInDateSchema }).optional(),
+  /** Groups the chunks of one file in the import history. */
+  batch: z.object({
+    key: z.string().uuid(),
+    label: z.string().trim().min(1).max(160),
+    total: z.number().int().min(1).max(1_000_000),
+    invalid: z.number().int().min(0).max(1_000_000),
+  }).optional(),
+});
+
+// GET /contacts/imports — recent imports and how far each one got
+router.get("/imports", requirePermission(Permissions.CONTACT_IMPORT), async (req: RequestWithAuth, res, next) => {
+  try {
+    res.json({ success: true, data: await listContactImports(req.tenantId!) });
+  } catch (err) {
+    next(err);
+  }
 });
 
 // GET /contacts
@@ -544,8 +561,12 @@ router.post(
   "/bulk-import",
   requirePermission(Permissions.CONTACT_IMPORT),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    let record = async (_outcome: { created: number; skipped: number; error?: string }) => {};
     try {
-      const { contacts, optIn } = bulkImportSchema.parse(req.body);
+      const { contacts, optIn, batch } = bulkImportSchema.parse(req.body);
+      // The history never decides whether contacts are saved.
+      if (batch) record = (outcome) => recordImportChunk(req.tenantId!, req.userId!, batch, outcome)
+        .catch((error) => console.warn("[contacts/bulk-import] history not saved:", (error as Error).message));
       const phoneNumbers = contacts.map((c) => c.phoneNumber);
       const existing = await prisma.contact.findMany({
         where: { tenantId: req.tenantId, phoneNumber: { in: phoneNumbers } },
@@ -555,6 +576,7 @@ router.post(
       const toCreate = contacts.filter((c) => !existingSet.has(c.phoneNumber));
 
       if (toCreate.length === 0) {
+        await record({ created: 0, skipped: contacts.length });
         res.json({
           success: true,
           data: { created: 0, skipped: contacts.length },
@@ -589,6 +611,7 @@ router.post(
         newValues: { count: result.count, source: "bulk-import" },
         ...extractRequestMeta(req),
       });
+      await record({ created: result.count, skipped: contacts.length - result.count });
 
       // Drip auto-enrollment. createMany doesn't return rows, so fetch the
       // freshly-inserted contacts back by phone number to feed into the
@@ -629,6 +652,7 @@ router.post(
         data: { created: result.count, skipped: contacts.length - result.count },
       });
     } catch (err) {
+      if (!res.headersSent) await record({ created: 0, skipped: 0, error: err instanceof ApiError ? err.message : "The import stopped. Try the remaining rows again." });
       next(err);
     }
   },

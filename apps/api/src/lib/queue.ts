@@ -30,6 +30,7 @@ export const QueueNames = {
   ANALYTICS_REPORTS: "analytics-reports",
   TEMPLATE_STATUS_SYNC: "template-status-sync",
   SHEET_ROW_SEND: "sheet-row-send",
+  LEAD_SOURCES: "lead-sources",
   SOCIAL_PUBLISH: "social-publish",
   SEARCH_INDEX: "search-index",
   DEMO_EXPIRY: "demo-expiry",
@@ -230,6 +231,11 @@ export function getWabaTokenExpiryQueue(): Queue<WabaTokenExpiryJobData> {
 
 export function getTemplateStatusSyncQueue(): Queue<TemplateStatusSyncJobData> {
   return makeQueue<TemplateStatusSyncJobData>(QueueNames.TEMPLATE_STATUS_SYNC);
+}
+
+/** Lead sources: leftovers, reminders and IndiaMART fetches (ADR-107). */
+export function getLeadSourceQueue(): Queue<{ kind: "sweep" }> {
+  return makeQueue<{ kind: "sweep" }>(QueueNames.LEAD_SOURCES);
 }
 
 /** Google Sheets "send a template for each new row" sweep (ADR-084). */

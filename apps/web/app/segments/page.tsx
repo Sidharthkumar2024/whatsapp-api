@@ -30,6 +30,7 @@ const SOURCE_LABELS: Record<string, string> = {
   META_ADS: "Meta Ads",
   INSTAGRAM_ADS: "Instagram Ads",
   WEBSITE_FORM: "Website Form",
+  LEAD_PORTAL: "Lead source",
   WEBSITE_CHATBOT: "Website Chatbot",
   AI_CALLING: "AI Calling",
   EMAIL_MARKETING: "Email Marketing",

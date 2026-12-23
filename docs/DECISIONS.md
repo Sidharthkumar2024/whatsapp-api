@@ -2981,3 +2981,34 @@ as part of the UI cleanup. Live-provider actions are excluded from local QA.
 The existing shared Chair Manage connector requires exact approved body-only template evidence and conditional, event-idempotent submission. Add a tenant/event-unique ApiTemplateSendAttempt ledger independent of key and Inbox-message deletion: HTTP logs cascade with API keys, and ordinary Message rows are created after acceptance, so neither can safely prevent resubmission after a lost response. Persist SENDING before external I/O and retain ACCEPTED/UNCERTAIN/CANCELLED outcomes; never automatically retry a claimed event. Raw keys and rendered variables are excluded from the ledger. Existing provider abstraction, direct-Meta billing, compliance, throttle and signed webhook pipeline remain authoritative. External Meta content is verified at the final boundary, with local authority rechecked afterward; this is point-in-time verification, not an atomic lock inside Meta.
 
 Use the existing serializable starter importer for distinct Salon and Restaurant/Café catalogs. Installation creates drafts and inactive/unpublished chatbots; it does not approve/publish Meta assets or write Chair Manage bookings/orders. Human WhatsApp Calling, device dialing and optional AI voice calling remain distinct. See docs/CHAIRMANAGE_CONNECTOR.md for the exact client-compatible contract, migration/rollback rules and remaining cross-product acceptance limits.
+
+## ADR-107 — Lead sources, import history and self-playing feature demos
+
+Property portals, directories and form tools can post an enquiry to a private
+URL (`/webhooks/leads/:token`). `LeadSource` holds the settings and
+`LeadSourceEvent` each lead. The token is the credential: it is stored hashed for
+lookup and encrypted for display, masked in request logs, and replaced on
+rotation. `tenantId` always comes from the stored source, never the payload.
+
+The endpoint stores the lead, answers 200 and then works through the actions
+(contact, private note, agent, template, tag, deal, chatbot, alerts). An advisory
+lock and the dedupe window keep repeats out, and a claim on the row means each
+action runs once. Interrupted leads are finished by the worker. Sends use the
+existing template path, so opt-out, quota, billing and throttling stay in one
+place. Marketing templates need the source's recorded consent, and that consent
+never clears an opt-out. Raw payloads are deleted after 30 days. IndiaMART can
+also be fetched with the customer's own key; both routes share the lead ID.
+
+`ContactImport` records counts per import, grouped by a key the browser sends
+with each chunk. It stores no rows, and failing to write it never blocks an
+import.
+
+Meta signup accepts its result from any HTTPS `facebook.com` host, names the two
+unsupported endings, and retries the idempotent message subscription once.
+
+Public feature pages share one demo engine (`FeatureDemo` with `demoScenes`).
+The server renders the finished state, so it reads without JavaScript and with
+reduced motion. Every scene uses sample data and must match a shipped feature.
+
+Not built: WhatsApp Business app coexistence and an MCP connector for AI apps.
+Both need their own design. Both migrations only add tables.

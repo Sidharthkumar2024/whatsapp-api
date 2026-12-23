@@ -30,10 +30,10 @@ declare global {
   }
 }
 
-const META_SIGNUP_ORIGINS = new Set([
-  "https://www.facebook.com",
-  "https://web.facebook.com",
-]);
+/** Meta posts the result from any facebook.com host (www, web, business, mobile). */
+function isMetaSignupOrigin(origin: string) {
+  return /^https:\/\/(?:[a-z0-9-]+\.)*facebook\.com$/.test(origin);
+}
 const SIGNUP_TIMEOUT_MS = 15 * 60 * 1000;
 let sdkLoad: Promise<FbSdk> | undefined;
 let initializedSdk: FbSdk | undefined;
@@ -132,7 +132,7 @@ export function launchMetaEmbeddedSignup(
     };
     const abort = () => fail(signal.reason);
     const onMessage = (event: MessageEvent) => {
-      if (!META_SIGNUP_ORIGINS.has(event.origin)) return;
+      if (!isMetaSignupOrigin(event.origin)) return;
       let message;
       try {
         message = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
@@ -162,8 +162,10 @@ export function launchMetaEmbeddedSignup(
           fail(new Error("Meta could not complete WhatsApp setup. Try again."));
           break;
         case "FINISH_ONLY_WABA":
+          fail(new Error("Meta saved the WhatsApp account without a phone number. Start again and finish the add phone number step."));
+          break;
         case "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING":
-          fail(new Error("Choose the new-number setup in Meta to connect a phone number here."));
+          fail(new Error("This number is still used in the WhatsApp Business app, which can't be connected here yet. Start again with a number that is not in that app."));
           break;
       }
     };

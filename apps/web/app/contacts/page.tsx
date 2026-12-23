@@ -103,6 +103,7 @@ const SOURCE_LABELS: Record<string, string> = {
   META_ADS: "Meta Ads",
   INSTAGRAM_ADS: "Instagram Ads",
   WEBSITE_FORM: "Website Form",
+  LEAD_PORTAL: "Lead source",
   WEBSITE_CHATBOT: "Website Chatbot",
   AI_CALLING: "AI Calling",
   EMAIL_MARKETING: "Email Marketing",
@@ -343,6 +344,7 @@ function ContactsWorkspace({ initialSearch }: { initialSearch: string }) {
           <button type="button" onClick={() => { setImportFile(null); setShowBulkImport(true); }} className={controlClass} aria-label="Bulk import">
             <Layers className="size-3.5" aria-hidden="true" /> Bulk
           </button>
+          <Link href="/contacts/imports" className={controlClass}>Import history</Link>
           <button type="button" onClick={() => setShowCreate((value) => !value)} className={primaryControlClass} aria-expanded={showCreate}>
             {showCreate ? <X className="size-3.5" aria-hidden="true" /> : <Plus className="size-3.5" aria-hidden="true" />}
             {showCreate ? "Cancel" : "New contact"}
@@ -1037,11 +1039,17 @@ function BulkImportDrawer({
     }
     setBusy(true);
     setErr(null);
+    let created = 0;
+    let skipped = 0;
     try {
       // Chunk at 500 rows per request — backend cap is 1000, this stays well under.
       const chunkSize = 500;
-      let created = 0;
-      let skipped = 0;
+      const batch = {
+        key: crypto.randomUUID(),
+        label: source === "file" ? (csvFile?.name ?? "CSV file").slice(0, 160) : source === "paste" ? "Pasted rows" : "Google Sheets",
+        total: parsed.length,
+        invalid,
+      };
       for (let i = 0; i < valid.length; i += chunkSize) {
         const chunk = valid.slice(i, i + chunkSize);
         const resp = await api.post<{ created: number; skipped: number }>(
@@ -1054,6 +1062,7 @@ function BulkImportDrawer({
               tags: r.tags.length ? r.tags : undefined,
             })),
             optIn: { source: importOptInSource, date: importOptInDate },
+            batch,
           },
         );
         created += resp.created;
@@ -1062,7 +1071,10 @@ function BulkImportDrawer({
       setResult({ created, skipped, invalid });
       setStep("done");
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Import failed.");
+      const reason = e instanceof ApiClientError ? e.message : "Import failed.";
+      setErr(created + skipped > 0
+        ? `${reason} ${created} contacts were added before it stopped. You can import the same file again; saved contacts are skipped.`
+        : reason);
     } finally {
       setBusy(false);
     }
@@ -1372,7 +1384,8 @@ function BulkImportDrawer({
                 </div>
               ))}
             </dl>
-            <div className="border-t border-[var(--nx-border)] pt-3">
+            <div className="flex flex-wrap justify-center gap-2 border-t border-[var(--nx-border)] pt-3">
+              <Link href="/contacts/imports" className={controlClass}>Import history</Link>
               <button
                 type="button"
                 onClick={closeDrawer}
