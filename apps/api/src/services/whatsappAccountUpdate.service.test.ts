@@ -13,7 +13,7 @@ const partner = (event = "PARTNER_REMOVED") => ({ event, waba_info: { waba_id: "
 
 beforeEach(() => {
   vi.resetAllMocks();
-  m.transaction.mockImplementation(work => work({ $executeRaw: m.lock, tenant: { findMany: m.tenants, updateMany: m.tenantUpdate }, wabaNumber: { updateMany: m.numberUpdate }, whatsAppAccountEvent: { findFirst: m.event, create: m.create } }));
+  m.transaction.mockImplementation(work => work({ $executeRaw: m.lock, tenant: { findMany: m.tenants, updateMany: m.tenantUpdate }, wabaNumber: { findMany: vi.fn().mockResolvedValue([]), updateMany: m.numberUpdate }, whatsAppAccountEvent: { findFirst: m.event, create: m.create } }));
   m.tenants.mockResolvedValue([tenant]);
   m.event.mockResolvedValue(null);
   m.tenantUpdate.mockResolvedValue({ count: 1 });

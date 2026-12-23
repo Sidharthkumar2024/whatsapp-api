@@ -37,6 +37,16 @@ export interface WabaNumberView {
   qualityRating: string | null;
   messagingLimitTier: string | null;
   createdAt: Date;
+  /** Present when the number is also used in the WhatsApp Business app (ADR-126). */
+  businessApp?: {
+    connectedAt: Date | null; disconnectedAt: Date | null; contactsAdded: number;
+    contactsRequested: boolean; historyRequested: boolean; historyProgress: number | null; historyDeclined: boolean;
+  };
+}
+
+interface BusinessAppColumns {
+  onBusinessApp?: boolean; appConnectedAt?: Date | null; appDisconnectedAt?: Date | null; appContactsAdded?: number;
+  appContactsRequestedAt?: Date | null; appHistoryRequestedAt?: Date | null; appHistoryProgress?: number | null; appHistoryDeclined?: boolean;
 }
 
 export interface WabaNumberHealth {
@@ -67,7 +77,7 @@ function toView(n: {
   qualityRating?: string | null;
   messagingLimitTier?: string | null;
   createdAt: Date;
-}): WabaNumberView {
+} & BusinessAppColumns): WabaNumberView {
   return {
     id: n.id,
     phoneNumberId: n.phoneNumberId,
@@ -80,6 +90,11 @@ function toView(n: {
     qualityRating: n.qualityRating ?? null,
     messagingLimitTier: n.messagingLimitTier ?? null,
     createdAt: n.createdAt,
+    ...(n.onBusinessApp ? { businessApp: {
+      connectedAt: n.appConnectedAt ?? null, disconnectedAt: n.appDisconnectedAt ?? null, contactsAdded: n.appContactsAdded ?? 0,
+      contactsRequested: Boolean(n.appContactsRequestedAt), historyRequested: Boolean(n.appHistoryRequestedAt),
+      historyProgress: n.appHistoryProgress ?? null, historyDeclined: Boolean(n.appHistoryDeclined),
+    } } : {}),
   };
 }
 

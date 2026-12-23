@@ -438,6 +438,16 @@ model WabaNumber {
   readReceiptsOnArrival Boolean @default(false)
   typingIndicatorEnabled Boolean @default(false)
 
+  // The number is also used in the WhatsApp Business app (ADR-126).
+  onBusinessApp          Boolean   @default(false)
+  appConnectedAt         DateTime?
+  appDisconnectedAt      DateTime?
+  appContactsRequestedAt DateTime?
+  appHistoryRequestedAt  DateTime?
+  appContactsAdded       Int       @default(0)
+  appHistoryProgress     Int?
+  appHistoryDeclined     Boolean   @default(false)
+
   conversations Conversation[]
   healthEvents  WabaNumberHealthEvent[]
 
@@ -2233,6 +2243,8 @@ model Message {
   inboxHumanReply Boolean?
   // Campaign message hidden from inbox threads (Campaign.showInInbox off, ADR-086).
   hiddenInInbox Boolean @default(false)
+  // Written on the phone in the WhatsApp Business app, not in this inbox (ADR-126).
+  sentFromApp   Boolean @default(false)
   aiModel     String? // "claude-3-sonnet", etc.
 
   readAt        DateTime?
@@ -2515,6 +2527,7 @@ enum WebhookEvent {
   MESSAGE_STATUS
   CONTACT_OPTED_IN
   CONTACT_OPTED_OUT
+  MESSAGE_ECHO
   REMINDER_SENT
   REMINDER_FAILED
   REMINDER_SKIPPED

@@ -7,6 +7,7 @@ import {
 import { META_GRAPH_BASE } from "../lib/metaGraph";
 import { decryptTokenIfNeeded, encryptToken } from "../lib/tokenCrypto";
 import { verifyMetaWhatsAppPhone } from "./whatsapp/metaPhoneAccess";
+import { findBusinessAppPhone, startBusinessApp } from "./businessAppNumber.service";
 import { addNumber, resolveNumberCredentials } from "./wabaNumber.service";
 import {
   getMetaAppCredentials,
@@ -35,8 +36,10 @@ export interface ExchangeInput {
   businessId?: string;
   /** WhatsApp Business Account id selected during signup. */
   wabaId: string;
-  /** Phone number id selected during signup. */
-  phoneNumberId: string;
+  /** Phone number id selected during signup. Meta may leave it out for a Business app number. */
+  phoneNumberId?: string;
+  /** The customer kept this number in the WhatsApp Business app. Confirmed with Meta before use. */
+  businessApp?: boolean;
   /** Redirect URI used to mint the code. Must match the FB app config. */
   redirectUri?: string;
 }
@@ -50,6 +53,8 @@ export interface ExchangeResult {
   /** ISO timestamp when the token expires, or null for never-expires. */
   tokenExpiresAt: string | null;
   webhookSubscribed: boolean;
+  /** True when the number stays in the WhatsApp Business app and needs no PIN registration. */
+  onBusinessApp: boolean;
 }
 
 interface OAuthTokenResponse {
@@ -164,7 +169,19 @@ async function subscribeOnce(args: { wabaId: string; accessToken: string }): Pro
   }
 }
 
-async function verifyEmbeddedSignupAssets(input: ExchangeInput, accessToken: string) {
+type ChosenPhone = ExchangeInput & { phoneNumberId: string };
+
+/** Fills in the phone for a Business app number and checks Meta agrees that it is one. */
+async function choosePhone(input: ExchangeInput, accessToken: string): Promise<{ input: ChosenPhone; onBusinessApp: boolean }> {
+  if (input.businessApp) {
+    const found = await findBusinessAppPhone({ wabaId: input.wabaId, accessToken, phoneNumberId: input.phoneNumberId });
+    return { input: { ...input, phoneNumberId: found.phoneNumberId }, onBusinessApp: found.onBusinessApp };
+  }
+  if (!input.phoneNumberId) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Meta did not return the phone number. Try again.");
+  return { input: { ...input, phoneNumberId: input.phoneNumberId }, onBusinessApp: false };
+}
+
+async function verifyEmbeddedSignupAssets(input: ChosenPhone, accessToken: string) {
   const wabaUrl = `${META_GRAPH_BASE}/${encodeURIComponent(input.wabaId)}`;
   const headers = { Authorization: `Bearer ${accessToken}` };
   const response = await fetch(`${wabaUrl}?fields=id,owner_business_info`, {
@@ -222,7 +239,7 @@ export async function completeEmbeddedSignup(args: {
   if (!tenant) {
     throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Tenant not found.");
   }
-  if (reconnecting && (tenant.wabaId !== args.input.wabaId || tenant.wabaPhoneNumber !== args.input.phoneNumberId)) {
+  if (reconnecting && (tenant.wabaId !== args.input.wabaId || (args.input.phoneNumberId && tenant.wabaPhoneNumber !== args.input.phoneNumberId))) {
     throw new ApiError(
       ErrorCodes.CONFLICT,
       409,
@@ -235,7 +252,9 @@ export async function completeEmbeddedSignup(args: {
     redirectUri: args.input.redirectUri,
   });
 
-  const { businessId, phone } = await verifyEmbeddedSignupAssets(args.input, accessToken);
+  const { input, onBusinessApp } = await choosePhone(
+    reconnecting ? { ...args.input, phoneNumberId: tenant.wabaPhoneNumber ?? undefined } : args.input, accessToken);
+  const { businessId, phone } = await verifyEmbeddedSignupAssets(input, accessToken);
   const savedOwner = reconnecting ? parseVerifiedMetaBusinessId(tenant.metaBusinessId) : null;
   if (savedOwner && savedOwner !== businessId) {
     throw new ApiError(ErrorCodes.CONFLICT, 409, "The verified Meta business owner changed. Check the account before reconnecting.");
@@ -318,6 +337,8 @@ export async function completeEmbeddedSignup(args: {
     });
   }
 
+  if (onBusinessApp) await startBusinessApp(args.tenantId, phone.id);
+
   // Best-effort business profile sync. Failure here doesn't undo the
   // onboarding — operator can refresh manually from /whatsapp-settings.
   if (!reconnecting) {
@@ -330,22 +351,24 @@ export async function completeEmbeddedSignup(args: {
     tenantId: args.tenantId,
     metaBusinessId: businessId,
     wabaId: args.input.wabaId,
-    phoneNumberId: args.input.phoneNumberId,
+    phoneNumberId: input.phoneNumberId,
     accessTokenPreview: tokenPreview(accessToken),
     tokenExpiresAt: expiresAt ? expiresAt.toISOString() : null,
     webhookSubscribed: subscribed,
+    onBusinessApp,
   };
 }
 
 /** Connect or refresh an extra number without replacing the workspace's primary. */
 export async function completeSecondaryEmbeddedSignup(args: { tenantId: string; input: ExchangeInput; numberId?: string }) {
-  const { tenantId, input, numberId } = args;
+  const { tenantId, numberId } = args;
   const saved = numberId ? await prisma.wabaNumber.findFirst({ where: { id: numberId, tenantId, isPrimary: false } }) : null;
   if (numberId && !saved) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Extra WhatsApp number not found.");
-  if (saved && (saved.phoneNumberId !== input.phoneNumberId || (saved.wabaId && saved.wabaId !== input.wabaId))) {
+  if (saved && ((args.input.phoneNumberId && saved.phoneNumberId !== args.input.phoneNumberId) || (saved.wabaId && saved.wabaId !== args.input.wabaId))) {
     throw new ApiError(ErrorCodes.CONFLICT, 409, "Choose the saved WhatsApp account and phone number to refresh this connection.");
   }
-  const { accessToken } = await exchangeMetaCodeForToken(input);
+  const { accessToken } = await exchangeMetaCodeForToken(args.input);
+  const { input, onBusinessApp } = await choosePhone(saved ? { ...args.input, phoneNumberId: saved.phoneNumberId } : args.input, accessToken);
   const { phone } = await verifyEmbeddedSignupAssets(input, accessToken);
   let id: string;
   if (saved) {
@@ -359,12 +382,10 @@ export async function completeSecondaryEmbeddedSignup(args: { tenantId: string; 
     const added = await addNumber(tenantId, { phoneNumberId: phone.id, wabaId: input.wabaId, accessToken });
     id = added.id;
   }
-  return {
-    id,
-    phoneNumberId: phone.id,
-    wabaId: input.wabaId,
-    webhookSubscribed: await subscribeWabaToApp({ wabaId: input.wabaId, accessToken }),
-  };
+  // Subscribe first: Meta sends the contacts and chats as webhooks.
+  const webhookSubscribed = await subscribeWabaToApp({ wabaId: input.wabaId, accessToken });
+  if (onBusinessApp) await startBusinessApp(tenantId, phone.id);
+  return { id, phoneNumberId: phone.id, wabaId: input.wabaId, webhookSubscribed, onBusinessApp };
 }
 
 export async function resubscribeNumberWebhook(tenantId: string, numberId: string) {

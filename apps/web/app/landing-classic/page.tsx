@@ -58,7 +58,7 @@ const quickAnswers = [
   },
   {
     q: "Can I keep using the WhatsApp Business app?",
-    a: "Meta calls this coexistence. Check the existing WhatsApp Business app option in WhatsApp Settings and contact support to review eligibility.",
+    a: "Yes. Choose the WhatsApp Business app option in WhatsApp Settings and confirm on your phone. Meta decides which numbers are eligible.",
   },
   {
     q: "What do I pay for?",

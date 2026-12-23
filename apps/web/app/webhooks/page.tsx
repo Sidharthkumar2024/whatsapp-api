@@ -34,7 +34,7 @@ interface WebhookLog {
 }
 
 const EVENT_GROUPS = [
-  { label: "Messaging", events: ["MESSAGE_SENT", "MESSAGE_RECEIVED", "MESSAGE_STATUS", "CONVERSATION_ASSIGNED"] },
+  { label: "Messaging", events: ["MESSAGE_SENT", "MESSAGE_RECEIVED", "MESSAGE_STATUS", "MESSAGE_ECHO", "CONVERSATION_ASSIGNED"] },
   { label: "Contacts and leads", events: ["LEAD_CREATED", "CONTACT_TAGGED", "CONTACT_OPTED_IN", "CONTACT_OPTED_OUT"] },
   { label: "Campaigns, appointments and forms", events: ["CAMPAIGN_COMPLETED", "APPOINTMENT_BOOKED", "FORM_SUBMITTED"] },
   { label: "Reminders", events: ["REMINDER_SENT", "REMINDER_FAILED", "REMINDER_SKIPPED"] },

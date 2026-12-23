@@ -21,7 +21,7 @@ Updated 20 December 2026. This record separates completed source work, release v
 
 ## P1 product follow-up
 
-5. Dedicated existing-WhatsApp-app coexistence and provider-migration signup flows require their own implementation and Meta eligibility acceptance.
+5. WhatsApp Business app coexistence is implemented locally (ADR-126) and needs a test with an approved Meta app and a real number. The provider-migration signup flow still needs its own implementation.
 6. Claude MCP and unavailable AI/social/ads feature previews need implementation, permission boundaries and end-to-end provider tests before being offered as live capabilities.
 7. Recurring broadcasts and optional 8-paise template delivery assessments are gated. Keep current rollout flags until separately configured and tested. Automatic INR settlement for template assessments remains pending.
 8. Upgrade the older Hindi reels and the six short product clips with approved natural narration. The current English walkthrough is a separate completed deliverable. Preserve original clips for rollback.

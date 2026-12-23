@@ -1,3 +1,4 @@
+import { assertNotOnBusinessApp, BUSINESS_APP_FIELDS, ingestBusinessAppChange, requestBusinessAppSync, runBusinessAppFollowUps } from "../services/businessAppNumber.service";
 import { assertManualConnectAllowed } from "../lib/manualConnect";
 import { enqueueBusinessWhatsAppAlert } from "../services/businessWhatsAppAlerts.service";
 import { raw, Router, Request, Response, NextFunction } from "express";
@@ -345,8 +346,11 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
   const accountUpdates = (body?.entry ?? []).flatMap(entry => (entry.changes ?? [])
     .filter(change => change.field === "account_update")
     .map(change => ({ entryId: entry.id, timestamp: entry.time, value: change.value, appId: credentials.appId })));
-  // Lifecycle facts never inherit the unsigned development-message bypass.
-  if (accountUpdates.length && !verifyMetaSignature(rawBody, sig, { secret: configuredSecret, nodeEnv: "production" })) {
+  const appChanges = body?.object === "whatsapp_business_account"
+    ? (body.entry ?? []).flatMap(entry => (entry.changes ?? []).filter(change => BUSINESS_APP_FIELDS.has(change.field)))
+    : [];
+  // Lifecycle facts and imported chats never inherit the unsigned development-message bypass.
+  if ((accountUpdates.length || appChanges.length) && !verifyMetaSignature(rawBody, sig, { secret: configuredSecret, nodeEnv: "production" })) {
     res.status(403).send("Forbidden"); return;
   }
   try {
@@ -396,6 +400,19 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
     }
   } catch (error) {
     console.error("[whatsapp:webhook] delivery status processing failed", error);
+    res.status(503).send("Temporarily unavailable");
+    return;
+  }
+
+  // Numbers that stay in the WhatsApp Business app: phone contacts, past chats
+  // and messages typed on the phone. Saved before the reply, like messages.
+  try {
+    const appFollowUps: Array<() => Promise<void>> = [];
+    for (const change of appChanges) appFollowUps.push(...await ingestBusinessAppChange(change.field, change.value));
+    if (appFollowUps.length) res.once("finish", () => { void runBusinessAppFollowUps(appFollowUps); });
+  } catch {
+    // Never log chats or phone numbers.
+    console.error("[whatsapp:webhook] business app sync failed");
     res.status(503).send("Temporarily unavailable");
     return;
   }
@@ -932,9 +949,11 @@ const embeddedSignupSchema = z.object({
   code: z.string().min(8).max(2000),
   businessId: z.string().trim().max(120).regex(/^\d+$/).optional(),
   wabaId: z.string().trim().max(120).regex(/^\d+$/),
-  phoneNumberId: z.string().trim().max(120).regex(/^\d+$/),
+  // Meta leaves the phone out for a number that stays in the WhatsApp Business app.
+  phoneNumberId: z.string().trim().max(120).regex(/^\d+$/).optional(),
+  businessApp: z.boolean().optional(),
   redirectUri: z.string().url().optional(),
-});
+}).refine(input => input.businessApp || input.phoneNumberId, { path: ["phoneNumberId"], message: "Phone number ID is required." });
 
 async function getTenantWabaConfig(tenantId: string) {
   const tenant = await prisma.tenant.findUnique({ where: { id: tenantId } });
@@ -1169,6 +1188,7 @@ function embeddedSignupHandler(mode: "connect" | "reconnect") {
           phoneNumberId: result.phoneNumberId,
           accessTokenPreview: result.accessTokenPreview,
           webhookSubscribed: result.webhookSubscribed,
+          onBusinessApp: result.onBusinessApp,
         },
         ...extractRequestMeta(req),
       });
@@ -1198,7 +1218,7 @@ router.post(["/numbers/embedded-signup", "/numbers/:id/embedded-signup"], requir
     const result = await completeSecondaryEmbeddedSignup({ tenantId: req.tenantId!, input, numberId: req.params.id });
     await logAudit({
       tenantId: req.tenantId!, userId: req.userId!, action: req.params.id ? "UPDATE" : "CREATE", resource: "WabaNumber", resourceId: result.id,
-      newValues: { source: "embedded-signup", phoneNumberId: result.phoneNumberId, wabaId: result.wabaId, webhookSubscribed: result.webhookSubscribed },
+      newValues: { source: "embedded-signup", phoneNumberId: result.phoneNumberId, wabaId: result.wabaId, webhookSubscribed: result.webhookSubscribed, onBusinessApp: result.onBusinessApp },
       ...extractRequestMeta(req),
     });
     res.set("Cache-Control", "no-store").status(req.params.id ? 200 : 201).json({ success: true, data: result });
@@ -1219,9 +1239,20 @@ router.post("/numbers/:id/resubscribe", requirePermission(Permissions.WABA_CONFI
   }
 });
 
+router.post("/numbers/:id/business-app/import", requirePermission(Permissions.WABA_CONFIGURE), async (req: RequestWithAuth, res, next) => {
+  try {
+    const { type } = z.object({ type: z.enum(["contacts", "history"]) }).strict().parse(req.body);
+    const data = await requestBusinessAppSync(req.tenantId!, req.params.id, type);
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "WabaNumber", resourceId: req.params.id,
+      newValues: { source: "business-app-import", type }, ...extractRequestMeta(req) });
+    res.json({ success: true, data });
+  } catch (error) { next(error); }
+});
+
 router.post("/numbers/:id/register", requirePermission(Permissions.WABA_CONFIGURE), async (req: RequestWithAuth, res, next) => {
   try {
     const { pin } = z.object({ pin: z.string().regex(/^\d{6}$/) }).strict().parse(req.body);
+    await assertNotOnBusinessApp(req.tenantId!, { id: req.params.id });
     const { registerSecondaryWhatsAppPhone } = await import("../services/metaSignup.service");
     const data = await registerSecondaryWhatsAppPhone(req.tenantId!, req.params.id, pin);
     await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "WabaNumber", resourceId: req.params.id,
@@ -1241,6 +1272,7 @@ router.post(
         phoneNumberId: z.string().max(120).regex(/^\d+$/),
         pin: z.string().length(6).regex(/^\d{6}$/),
       }).parse(req.body);
+      await assertNotOnBusinessApp(req.tenantId!, { phoneNumberId });
       const { registerTenantWhatsAppPhone } = await import("../services/metaSignup.service");
       const data = await registerTenantWhatsAppPhone(req.tenantId!, phoneNumberId, pin);
       await logAudit({
@@ -1412,6 +1444,7 @@ router.post("/numbers/:id/deregister", requirePermission(Permissions.WABA_CONFIG
       throw new ApiError(ErrorCodes.IMPERSONATION_BLOCKED, 403, "WhatsApp numbers cannot be deregistered during impersonation.");
     }
     const { phoneNumberId } = z.object({ phoneNumberId: z.string().max(120).regex(/^\d+$/) }).strict().parse(req.body);
+    await assertNotOnBusinessApp(req.tenantId!, { id: req.params.id });
     await deregisterNumberAtMeta(req.tenantId!, req.params.id, phoneNumberId);
     await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE",
       resource: "WabaNumberDeregistration", resourceId: req.params.id, ...extractRequestMeta(req) });

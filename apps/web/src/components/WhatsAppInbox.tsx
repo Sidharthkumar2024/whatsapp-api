@@ -101,6 +101,7 @@ interface ThreadMessage {
   status?: MessageStatus | null;
   aiGenerated?: boolean;
   inboxHumanReply?: boolean | null;
+  sentFromApp?: boolean;
   failureReason?: string | null;
   mediaUrl?: string | null;
   mediaType?: string | null;
@@ -2079,6 +2080,7 @@ export function WhatsAppInbox({
                                   : "text-[#667781] dark:text-[#8696a0]"
                               }`}
                             >
+                              {m.sentFromApp && <span>From phone ·</span>}
                               {fmtTime(m.createdAt)}
                               {out && <DeliveryIndicator status={m.status} unconfirmed={Boolean(nativeAutomationFailure && !nativeAutomationStopped)} />}
                             </div>

@@ -19,7 +19,7 @@ import { inboxDefaultNumberKey, readInboxDefaultNumber, saveInboxDefaultNumber }
 
 type Tab = "overview" | "profile" | "links" | "calling" | "connection" | "settings" | "move";
 interface Overview {
-  number: { id: string; label: string | null; displayPhoneNumber: string | null; phoneNumberId: string; wabaId: string | null; isPrimary: boolean; status: string; createdAt: string };
+  number: { id: string; label: string | null; displayPhoneNumber: string | null; phoneNumberId: string; wabaId: string | null; isPrimary: boolean; status: string; createdAt: string; onBusinessApp?: boolean; businessAppConnected?: boolean };
   health: { status: "available" | "unavailable"; checkedAt: string; qualityRating: string | null; messagingLimit: string | null; phoneStatus: string | null; nameStatus: string | null; verifiedName?: string; throughput?: string; businessPortfolioId?: string; verificationStatus: string | null; messagingStatus: string | null; reason: string | null; entities?: Array<{ type: "PHONE_NUMBER" | "WABA" | "BUSINESS" | "APP"; messagingStatus: string }> };
   businessVerification?: string | null;
   events: Array<{ id: string; kind: "quality" | "limit"; previous: string | null; current: string | null; createdAt: string }>;
@@ -564,9 +564,10 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
   const n = overview?.number;
   const h = overview?.health;
   const impersonating = isImpersonating(tokenStore.getAccess());
-  const canDeregister = !busy && !checking && !impersonating && n?.status === "ACTIVE" && Boolean(n.wabaId)
+  const canDeregister = !busy && !checking && !impersonating && !n?.businessAppConnected && n?.status === "ACTIVE" && Boolean(n.wabaId)
     && h?.status === "available" && h.phoneStatus?.toUpperCase() === "CONNECTED";
   const deregisterBlockedReason = impersonating ? "Deregistration is unavailable during a support session. Sign in as the workspace owner."
+    : n?.businessAppConnected ? "This number is managed in the WhatsApp Business app. Disconnect it there: Settings, Account, Business Platform."
     : !n || n.status !== "ACTIVE" || !n.wabaId ? "An active Meta connection is required before deregistration."
     : checking ? "Checking the current Meta phone status…"
     : !h ? "Meta phone status has not been checked. Check status before deregistering."
@@ -942,7 +943,7 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
             {connection && <div className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3 text-sm"><p className="font-medium">{connection.label}</p><p className="mt-1 text-[var(--nx-muted)]">{connection.detail}</p>{n.status === "ACTIVE" && h?.phoneStatus?.toUpperCase() === "PENDING" && <p className="mt-2">A saved Meta connection and verified phone do not complete Cloud API registration. {n.isPrimary ? <Link href="/whatsapp-settings#number-registration" className="font-semibold underline">Finish registration</Link> : "Finish the registration step below."} Meta determines when this number can send messages.</p>}<button type="button" onClick={() => setTab("overview")} className="nx-workspace-button mt-2 min-h-9">View health details</button></div>}
             <p className="text-sm text-[var(--nx-muted)]">Run Meta setup again for this number. Your chats, contacts and settings stay here.</p>
             {n.isPrimary ? <Link href="/whatsapp-settings#primary-connection" className="nx-workspace-button min-h-10">Reconnect primary number</Link> :
-              <SecondaryNumberSignup numberId={n.id} onConnected={({ webhookSubscribed }) => {
+              <SecondaryNumberSignup numberId={n.id} businessApp={n.onBusinessApp} onConnected={({ webhookSubscribed }) => {
                 setNotice(webhookSubscribed ? "Meta access refreshed and webhook subscription confirmed. Check registration and messaging readiness below." : "Meta access refreshed. Check registration and retry the webhook subscription below.");
                 void loadOverview();
               }} />}
@@ -972,7 +973,7 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
               <button type="button" className="nx-workspace-button" disabled={checking} onClick={() => void loadOverview()}>Check again</button>
               {!n.isPrimary && n.wabaId && <button type="button" className="nx-workspace-button" disabled={busy} onClick={() => void resubscribe()}>Retry webhook subscription</button>}
             </div>
-            {!n.isPrimary && n.status === "ACTIVE" && n.wabaId && (
+            {!n.isPrimary && !n.businessAppConnected && n.status === "ACTIVE" && n.wabaId && (
               <details id="register-number" open={h?.phoneStatus?.toUpperCase() === "PENDING"} className="mt-3 border-t border-[var(--nx-border)] pt-3">
                 <summary className="cursor-pointer font-semibold">Register this number at Meta</summary>
                 <p className="mt-3 text-sm text-[var(--nx-muted)]">Use this number’s existing six-digit Meta two-step PIN. If two-step verification is not enabled, choose a six-digit PIN here and keep it private. Registration is separate from the SMS ownership code and business verification.</p>

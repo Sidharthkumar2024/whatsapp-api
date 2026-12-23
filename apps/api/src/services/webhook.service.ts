@@ -42,6 +42,7 @@ export type WebhookEvent =
   | "MESSAGE_STATUS"
   | "CONTACT_OPTED_IN"
   | "CONTACT_OPTED_OUT"
+  | "MESSAGE_ECHO"
   | "REMINDER_SENT"
   | "REMINDER_FAILED"
   | "REMINDER_SKIPPED";

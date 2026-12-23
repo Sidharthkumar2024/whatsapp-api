@@ -2174,7 +2174,7 @@ Format:
     attempt, drops the queued automatic retry on success). Webhook edits and
     deletes are now audited. The API reference documents the v2 signature
     with a 5-minute check, the retry schedule and the events.
-  - **Not built: `message.echo`.** It reports messages sent from the
+  - **Not built then: `message.echo` (now `MESSAGE_ECHO`, ADR-126).** It reports messages sent from the
     WhatsApp Business app on a number shared with the API (coexistence).
     NexaFlow can't connect numbers that way yet, so the event could never
     fire; it belongs with coexistence onboarding.
@@ -3010,7 +3010,7 @@ Public feature pages share one demo engine (`FeatureDemo` with `demoScenes`).
 The server renders the finished state, so it reads without JavaScript and with
 reduced motion. Every scene uses sample data and must match a shipped feature.
 
-Not built: WhatsApp Business app coexistence and an MCP connector for AI apps.
+Not built then: WhatsApp Business app coexistence (now ADR-126) and an MCP connector for AI apps.
 Both need their own design. Both migrations only add tables.
 
 ## ADR-108 — Wallet entries queue on a row lock; race errors are not server faults
@@ -3090,7 +3090,7 @@ yes; the split and the tool annotations let the AI app ask.
 
 At deploy, the reverse proxy must pass `/mcp`, `/oauth/ai-apps/*` and
 `/.well-known/oauth-*` to the API, and the platform API and web URLs must be the
-public https ones. WhatsApp Business app coexistence is still not built.
+public https ones. WhatsApp Business app coexistence came later (ADR-126).
 ## ADR-113 — An API key can be read-only, and buttons share one height
 
 `ApiKey.readOnly` (default false, so existing keys are unchanged) refuses every
@@ -3307,3 +3307,34 @@ Those forms are gone; each channel has one "Connect now" button.
 - The step menu groups come from `NODE_CATEGORIES`: Ask, Messages, Media, Logic, AI,
   Sell, Team and Data. Triggers are grouped by source, and ones that can run after
   the 24-hour window tell the user to start with a template.
+
+## ADR-126 — One number in the WhatsApp Business app and here (2026-12-24)
+
+- Meta calls this coexistence. "Connect Business app number" opens Embedded Signup with
+  `featureType: whatsapp_business_app_onboarding`. Meta's popup may return no phone id, so
+  the server reads the account's phones and trusts only `is_on_biz_app` from Graph.
+  These numbers are already registered: the PIN step, deregistering and registering
+  are refused while the number is linked to the app.
+- After connecting, contacts and past chats are requested once each through
+  `smb_app_data`. Meta allows it for 24 hours. A failed request frees its claim so
+  the owner can retry from the number card.
+- Three webhook fields must be switched on in the Meta App dashboard, under WhatsApp,
+  Configuration: `smb_app_state_sync`, `history` and `smb_message_echoes`. They are saved
+  before Meta gets its answer, and saving is idempotent on the provider message id.
+- Imported data records the past. It starts no bot, sends no outbound webhook and
+  debits no wallet. Only messages typed on the phone after connecting send the
+  `MESSAGE_ECHO` developer webhook. Phone contacts get no consent (`optedInAt` stays empty) and stop at
+  the plan's contact limit. Imported chats never open the 24-hour reply window. A
+  STOP found in past chats is honoured unless the customer agreed again later.
+- Messages typed on the phone are saved as human replies (`Message.sentFromApp`).
+  Edits and deletions made on the phone are not mirrored yet.
+- `account_update` with `disconnection_info` marks the number disconnected.
+- Meta fixes these numbers at 20 messages a second. `SEND_PER_SECOND_LIMIT` is 20 by
+  default; raising it needs a separate cap for these numbers first.
+- Not tested against Meta: it needs an approved app and a real Business app number.
+- VPS releases read `production-migrations`. The migrations from 2026-12-23 on and
+  `20261213010000_exact_template_api_attempt` were only in the reference folder, so a
+  release would have failed its schema check. They are now in both. A fresh deploy
+  and an upgrade were rehearsed on disposable databases with no drift. If
+  `ApiTemplateSendAttempt` was created by hand on a server, mark that migration as
+  applied there first.

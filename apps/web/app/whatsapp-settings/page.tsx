@@ -112,6 +112,7 @@ export default function WhatsAppSettingsPage() {
   const signupAttempt = useRef<AbortController | null>(null);
   const [signupPhone, setSignupPhone] = useState<string | null>(null);
   const [connectionRevision, setConnectionRevision] = useState(0);
+  const [primaryOnApp, setPrimaryOnApp] = useState(false);
   const [registrationPin, setRegistrationPin] = useState("");
   const [registering, setRegistering] = useState(false);
   const [registeredConnection, setRegisteredConnection] = useState<string | null>(null);
@@ -150,7 +151,7 @@ export default function WhatsAppSettingsPage() {
     }
   }
 
-  async function startEmbeddedSignup(action: "connect" | "reconnect") {
+  async function startEmbeddedSignup(action: "connect" | "reconnect", keepApp = action === "reconnect" && primaryOnApp) {
     if (!signupSetup || !signupReady || signupAttempt.current) return;
     const reconnectPrimary = action === "reconnect" ? savedPrimary : null;
     if (action === "reconnect" && !reconnectPrimary) return;
@@ -170,6 +171,7 @@ export default function WhatsAppSettingsPage() {
         attempt.signal,
         window,
         () => setSignupWaiting(true),
+        keepApp,
       );
       if (attempt.signal.aborted) return;
       assertBrowserSessionCurrent(session);
@@ -177,12 +179,12 @@ export default function WhatsAppSettingsPage() {
       setSignupWaiting(false);
       if (reconnectPrimary && (
         authorization.wabaId !== reconnectPrimary.wabaId ||
-        authorization.phoneNumberId !== reconnectPrimary.phoneNumberId
+        (authorization.phoneNumberId && authorization.phoneNumberId !== reconnectPrimary.phoneNumberId)
       )) {
         setErr("Choose the saved primary WhatsApp account and phone number in Meta to reconnect.");
         return;
       }
-      const saved = await api.post<{ webhookSubscribed: boolean }>(
+      const saved = await api.post<{ webhookSubscribed: boolean; phoneNumberId: string; onBusinessApp?: boolean }>(
         action === "reconnect" ? "/api/v1/whatsapp/embedded-signup/reconnect" : "/api/v1/whatsapp/embedded-signup",
         authorization,
         { signal: attempt.signal },
@@ -193,11 +195,13 @@ export default function WhatsAppSettingsPage() {
           ? "Primary WhatsApp number reconnected. Meta confirmed the webhook subscription."
           : "Primary WhatsApp credentials refreshed. Use Re-subscribe webhook to retry incoming message setup.");
       } else {
-        setSignupPhone(authorization.phoneNumberId);
+        setSignupPhone(saved.onBusinessApp ? null : authorization.phoneNumberId ?? saved.phoneNumberId);
         setRegisteredConnection(null);
         setRegistrationPin("");
         setBillingCheck(null);
-        setNotice(saved.webhookSubscribed
+        setNotice(saved.webhookSubscribed && saved.onBusinessApp
+          ? "Your WhatsApp Business app number is connected. Keep using the app on your phone. Contacts and past chats are being brought in."
+          : saved.webhookSubscribed
           ? "WhatsApp account connected. Last step: register the number with a PIN below. It stays pending at Meta until then."
           : "WhatsApp account connected. Webhook subscription needs a retry. Use Re-subscribe webhook below.");
       }
@@ -557,15 +561,18 @@ export default function WhatsAppSettingsPage() {
               <article className={styles.optionCard}>
                 <div className={styles.optionTop}>
                   <span className={styles.optionIcon}><MessageCircle aria-hidden="true" size={20} /></span>
-                  <span className={styles.optionBadge}>Support assisted</span>
+                  <span className={styles.optionBadge}>Same number, both places</span>
                 </div>
                 <h4>Keep using the WhatsApp Business app</h4>
-                <p className={styles.optionDescription}>Keep your existing app number with Meta Coexistence. Self-serve setup is pending for this account.</p>
+                <p className={styles.optionDescription}>Use one number on your phone and here. Your contacts and up to six months of chats can come along.</p>
                 <details className={styles.optionDetails}>
                   <summary>How this works <ChevronDown aria-hidden="true" size={14} /></summary>
-                  <p>Eligible businesses confirm the connection from the WhatsApp Business app. Ask support to check eligibility and help you prepare.</p>
+                  <p>Update the WhatsApp Business app first (version 2.24.17 or newer). In the Meta window enter your number, then confirm on your phone and choose whether to share past chats.</p>
+                  <p>Messages you type on the phone also appear in the inbox and stay free. Group chats are not brought in. Meta unlinks your linked devices once; you can link them again.</p>
                 </details>
-                <div className={styles.optionFooter}><a href="/dashboard/support" className={actionButton}>Ask about Coexistence</a></div>
+                <div className={styles.optionFooter}>{savedPrimary
+                  ? <a href="#whatsapp-numbers" className={actionButton}>Add it under your numbers</a>
+                  : <button type="button" disabled={!signupReady} onClick={() => void startEmbeddedSignup("connect", true)} className={actionButton}>Connect Business app number</button>}</div>
               </article>
               <article className={styles.optionCard}>
                 <div className={styles.optionTop}>
@@ -589,7 +596,9 @@ export default function WhatsAppSettingsPage() {
         <div className="grid items-stretch gap-4 lg:grid-cols-2">
           <section id="number-registration" className={`${disclosureClass} scroll-mt-20`}>
             <h2 className="flex items-center gap-2 font-semibold text-slate-950"><ShieldCheck aria-hidden="true" className="h-4 w-4 text-[#34571b]" /> Register your number</h2>
-            {registrationConnection && registeredConnection === registrationConnection ? (
+            {primaryOnApp ? (
+              <p role="status" className="mt-2 text-xs leading-5 text-slate-700">This number stays in your WhatsApp Business app, so it needs no PIN here.</p>
+            ) : registrationConnection && registeredConnection === registrationConnection ? (
               <p role="status" className="mt-2 text-xs font-semibold text-emerald-800">Meta confirmed phone registration.</p>
             ) : metaPhoneStatus === "CONNECTED" ? (
               <p role="status" className="mt-2 text-xs font-semibold text-emerald-800">Meta reports this number is connected to Cloud API.</p>
@@ -664,6 +673,7 @@ export default function WhatsAppSettingsPage() {
         key={connectionRevision}
         primaryHealthTarget={registrationConnection && savedPrimary ? { ...savedPrimary, connection: registrationConnection } : null}
         onPrimaryHealthChange={onPrimaryHealthChange}
+        onPrimaryBusinessApp={setPrimaryOnApp}
       />
 
       <section aria-labelledby="advanced-whatsapp-heading" className={styles.advanced}>

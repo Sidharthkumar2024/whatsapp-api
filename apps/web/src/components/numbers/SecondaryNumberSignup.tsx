@@ -6,10 +6,12 @@ import { api, assertBrowserSessionCurrent, captureBrowserSession } from "../../l
 import { launchMetaEmbeddedSignup } from "../../lib/metaEmbeddedSignup";
 import { useMetaSignupSetup } from "../../hooks/useMetaSignupSetup";
 
-type SignupResult = { id: string; webhookSubscribed: boolean };
+type SignupResult = { id: string; webhookSubscribed: boolean; onBusinessApp?: boolean };
 type PhoneHealth = { status: "available" | "unavailable"; phoneStatus?: string | null };
 
-export function SecondaryNumberSignup({ numberId, onConnected, disabled = false, triggerLabel = "Connect extra number with Meta" }: {
+export function SecondaryNumberSignup({ numberId, onConnected, disabled = false, triggerLabel = "Connect extra number with Meta", businessApp = false }: {
+  /** The saved number stays in the WhatsApp Business app. */
+  businessApp?: boolean;
   numberId?: string;
   triggerLabel?: string;
   disabled?: boolean;
@@ -28,7 +30,7 @@ export function SecondaryNumberSignup({ numberId, onConnected, disabled = false,
 
   useEffect(() => () => attempt.current?.abort(), []);
 
-  async function connect() {
+  async function connect(keepApp = businessApp) {
     if (!setup || attempt.current || disabled) return;
     const controller = new AbortController();
     const session = captureBrowserSession();
@@ -37,7 +39,7 @@ export function SecondaryNumberSignup({ numberId, onConnected, disabled = false,
     setBusy(true);
     setWaiting(false); setAuthorizing(true);
     try {
-      const input = await launchMetaEmbeddedSignup(setup.sdk, setup.configId, controller.signal, window, () => setWaiting(true));
+      const input = await launchMetaEmbeddedSignup(setup.sdk, setup.configId, controller.signal, window, () => setWaiting(true), keepApp);
       if (controller.signal.aborted) return;
       assertBrowserSessionCurrent(session);
       setAuthorizing(false); setWaiting(false);
@@ -46,7 +48,8 @@ export function SecondaryNumberSignup({ numberId, onConnected, disabled = false,
       if (controller.signal.aborted) return;
       const health = await api.get<PhoneHealth>(`/api/v1/whatsapp/numbers/${encodeURIComponent(result.id)}/health`, { signal: controller.signal }).catch(() => null);
       if (controller.signal.aborted) return;
-      const registered = health?.status === "available" && health.phoneStatus?.toUpperCase() === "CONNECTED";
+      // A number that stays in the Business app is already registered.
+      const registered = result.onBusinessApp === true || health?.status === "available" && health.phoneStatus?.toUpperCase() === "CONNECTED";
       if (numberId || registered) { dialog.current?.close(); onConnected({ ...result, registered }); }
       else setUnregistered(result);
     } catch (cause) {
@@ -126,7 +129,8 @@ export function SecondaryNumberSignup({ numberId, onConnected, disabled = false,
           <button type="button" disabled={!setup || busy} className="nx-workspace-button nx-workspace-button-primary min-h-10" onClick={() => void connect()}>{busy ? authorizing ? "Connecting with Meta…" : "Saving number…" : "Connect now"}</button>
           {progress}{feedback}
         </section>
-        <section className="mt-4 space-y-2 border-t border-[var(--nx-border)] pt-4"><h3 className="font-semibold">Business app or another provider</h3><p className="text-sm leading-6 text-[var(--nx-muted)]">Coexistence and provider moves have separate prerequisites and guided support.</p><Link href="/whatsapp-settings#number-setup-options" aria-disabled={busy && !authorizing} onClick={event => { if (busy && !authorizing) event.preventDefault(); else closeChoice(); }} className="nx-workspace-button min-h-10">Review existing-number options</Link></section></>}
+        <section className="mt-4 space-y-2 border-t border-[var(--nx-border)] pt-4"><h3 className="font-semibold">Keep using the WhatsApp Business app</h3><p className="text-sm leading-6 text-[var(--nx-muted)]">Use the same number on your phone and here. Confirm it in the app when Meta asks. No PIN is needed.</p><button type="button" disabled={!setup || busy} className="nx-workspace-button min-h-10" onClick={() => void connect(true)}>Connect Business app number</button></section>
+        <section className="mt-4 space-y-2 border-t border-[var(--nx-border)] pt-4"><h3 className="font-semibold">Number with another provider</h3><p className="text-sm leading-6 text-[var(--nx-muted)]">Moving a number needs guided support.</p><Link href="/whatsapp-settings#number-setup-options" aria-disabled={busy && !authorizing} onClick={event => { if (busy && !authorizing) event.preventDefault(); else closeChoice(); }} className="nx-workspace-button min-h-10">Review existing-number options</Link></section></>}
       </dialog>}
     </div>
   );

@@ -112,6 +112,16 @@ export async function ingestWhatsAppAccountUpdate(input: {
       });
       applied ||= changed.count > 0;
     }
+    // A Business app number tells us why it left. Match it by its digits: this
+    // event can name one phone of an account that has several.
+    if (value.disconnection_info || value.event === "ACCOUNT_RECONNECTED") {
+      const numbers = await tx.wabaNumber.findMany({ where: { ...scope, onBusinessApp: true }, select: { id: true, displayPhoneNumber: true } });
+      const ids = numbers.filter(number => !value.phone_number || number.displayPhoneNumber?.replace(/\D/g, "") === value.phone_number).map(({ id }) => id);
+      if (ids.length) await tx.wabaNumber.updateMany({
+        where: { id: { in: ids }, ...scope, OR: [{ appConnectedAt: null }, { appConnectedAt: { lte: providerEventAt } }] },
+        data: { appDisconnectedAt: value.event === "ACCOUNT_RECONNECTED" ? null : providerEventAt },
+      });
+    }
     await tx.whatsAppAccountEvent.create({ data: {
       ...scope, eventKey, event: value.event, providerEventAt, phoneNumber: value.phone_number ?? null,
       facts: value as Prisma.InputJsonValue, healthStatus: warning?.status ?? null, applied,

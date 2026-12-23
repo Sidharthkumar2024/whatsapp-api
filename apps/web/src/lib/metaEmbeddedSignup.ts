@@ -6,7 +6,9 @@ export interface EmbeddedSignupConfig {
 interface EmbeddedSignupAssets {
   businessId?: string;
   wabaId: string;
-  phoneNumberId: string;
+  /** Missing when Meta reports only the account of a Business app number. */
+  phoneNumberId?: string;
+  businessApp?: true;
 }
 
 interface FbSdk {
@@ -18,7 +20,7 @@ interface FbSdk {
       auth_type: "rerequest";
       response_type: "code";
       override_default_response_type: true;
-      extras: { setup: Record<string, never> };
+      extras: { setup: Record<string, never>; featureType?: "whatsapp_business_app_onboarding"; sessionInfoVersion?: "3" };
     },
   ): void;
 }
@@ -115,6 +117,8 @@ export function launchMetaEmbeddedSignup(
   signal: AbortSignal,
   browser: Pick<Window, "addEventListener" | "removeEventListener" | "setTimeout" | "clearTimeout"> = window,
   onWaiting?: () => void,
+  /** Offer the steps that keep the number in the WhatsApp Business app. */
+  businessApp = false,
 ): Promise<EmbeddedSignupAssets & { code: string }> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) return reject(signal.reason);
@@ -164,9 +168,18 @@ export function launchMetaEmbeddedSignup(
         case "FINISH_ONLY_WABA":
           fail(new Error("Meta saved the WhatsApp account without a phone number. Start again and finish the add phone number step."));
           break;
-        case "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING":
-          fail(new Error("This number is still used in the WhatsApp Business app, which can't be connected here yet. Start again with a number that is not in that app."));
+        case "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING": {
+          const { business_id, waba_id, phone_number_id } = message.data ?? {};
+          if (typeof waba_id !== "string" || !waba_id) return fail(new Error("Meta did not return the WhatsApp account. Try again."));
+          assets = {
+            ...(typeof business_id === "string" && business_id ? { businessId: business_id } : {}),
+            wabaId: waba_id,
+            ...(typeof phone_number_id === "string" && phone_number_id ? { phoneNumberId: phone_number_id } : {}),
+            businessApp: true,
+          };
+          finish();
           break;
+        }
       }
     };
 
@@ -202,7 +215,9 @@ export function launchMetaEmbeddedSignup(
           auth_type: "rerequest",
           response_type: "code",
           override_default_response_type: true,
-          extras: { setup: {} },
+          extras: businessApp
+            ? { setup: {}, featureType: "whatsapp_business_app_onboarding", sessionInfoVersion: "3" }
+            : { setup: {} },
         },
       );
     } catch {

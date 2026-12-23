@@ -77,10 +77,17 @@ describe("Meta Embedded Signup", () => {
     await expect(signup.result).resolves.toMatchObject({ wabaId: "123", phoneNumberId: "456" });
   });
 
-  it.each([["FINISH_ONLY_WABA", /without a phone number/], ["FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING", /WhatsApp Business app/]])("explains %s", async (event, message) => {
+  it("explains an account without a phone number", async () => {
     const signup = startSignup();
-    signup.send("https://www.facebook.com", { ...assets, event });
-    await expect(signup.result).rejects.toThrow(message);
+    signup.send("https://www.facebook.com", { ...assets, event: "FINISH_ONLY_WABA" });
+    await expect(signup.result).rejects.toThrow(/without a phone number/);
+  });
+
+  it.each([[{ waba_id: "123" }, {}], [{ waba_id: "123", phone_number_id: "456" }, { phoneNumberId: "456" }]])("accepts a number kept in the Business app (%j)", async (data, phone) => {
+    const signup = startSignup();
+    signup.send("https://www.facebook.com", { ...assets, data, event: "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING" });
+    signup.callback({ authResponse: { code: "oauth-code" } });
+    await expect(signup.result).resolves.toEqual({ code: "oauth-code", wabaId: "123", businessApp: true, ...phone });
   });
 
   it("waits for the OAuth code when Meta returns the assets first", async () => {

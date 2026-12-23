@@ -36,6 +36,9 @@ vi.mock("@nexaflow/db", () => ({
   },
 }));
 
+const startBusinessApp = vi.hoisted(() => vi.fn());
+vi.mock("./businessAppNumber.service", async importOriginal => ({ ...await importOriginal<typeof import("./businessAppNumber.service")>(), startBusinessApp }));
+
 describe("metaSignup.service", () => {
   const originalFetch = global.fetch;
   const env = process.env;
@@ -93,8 +96,9 @@ describe("metaSignup.service", () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { success: false }));
     const { completeSecondaryEmbeddedSignup } = await import("./metaSignup.service");
     await expect(completeSecondaryEmbeddedSignup({ tenantId: "t_1", input: signupInput })).resolves.toEqual({
-      id: "extra", wabaId: "waba_2", phoneNumberId: "phone_3", webhookSubscribed: false,
+      id: "extra", wabaId: "waba_2", phoneNumberId: "phone_3", webhookSubscribed: false, onBusinessApp: false,
     });
+    expect(startBusinessApp).not.toHaveBeenCalled();
     expect(mocks.numberCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ tenantId: "t_1", isPrimary: false, accessToken: expect.stringMatching(/^v1:/) }) });
     expect(mocks.tenantUpdate).not.toHaveBeenCalled();
   });
@@ -134,6 +138,28 @@ describe("metaSignup.service", () => {
       headers: expect.objectContaining({ Authorization: "Bearer secondary-token" }),
       body: JSON.stringify({ messaging_product: "whatsapp", pin: "012345" }), redirect: "error",
     }));
+    expect(mocks.tenantUpdate).not.toHaveBeenCalled();
+  });
+
+  it.each([[true, 1], [false, 0]])("finds the Business app number itself and believes Meta, not the browser (on app: %s)", async (onApp, starts) => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { access_token: "fixture-token" }));
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { data: [{ id: "phone_3", is_on_biz_app: onApp }] }));
+    queueVerifiedAssets();
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { success: true }));
+    mocks.tenantFindUnique.mockResolvedValue({ id: "t_1" });
+    const { completeEmbeddedSignup } = await import("./metaSignup.service");
+    const input = { code: "code_xyz", wabaId: "waba_2", businessApp: true, ...(onApp ? {} : { phoneNumberId: "phone_3" }) };
+    await expect(completeEmbeddedSignup({ tenantId: "t_1", input })).resolves.toMatchObject({ phoneNumberId: "phone_3", onBusinessApp: onApp });
+    expect(startBusinessApp).toHaveBeenCalledTimes(starts);
+    if (onApp) expect(startBusinessApp).toHaveBeenCalledWith("t_1", "phone_3");
+  });
+
+  it("saves nothing when Meta lists no number on the Business app", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { access_token: "fixture-token" }));
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { data: [{ id: "phone_3", is_on_biz_app: false }] }));
+    mocks.tenantFindUnique.mockResolvedValue({ id: "t_1" });
+    const { completeEmbeddedSignup } = await import("./metaSignup.service");
+    await expect(completeEmbeddedSignup({ tenantId: "t_1", input: { code: "c", wabaId: "waba_2", businessApp: true } })).rejects.toMatchObject({ statusCode: 400 });
     expect(mocks.tenantUpdate).not.toHaveBeenCalled();
   });
 

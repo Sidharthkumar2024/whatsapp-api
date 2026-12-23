@@ -5,6 +5,7 @@ const primary = { wabaId: "10001", phoneNumberId: "20001" };
 const replacement = { wabaId: "10002", phoneNumberId: "20002" };
 
 interface MockMetaWindow extends Window {
+  metaExtras?: unknown;
   finishMockMetaSignup?: (response: { authResponse: { code: string } }) => void;
 }
 
@@ -18,6 +19,7 @@ async function mockSettings(page: Page, baseURL: string, options: {
   invalidHealth?: boolean;
   metaUnavailable?: boolean;
   rejectFirstPin?: boolean;
+  onBusinessApp?: boolean;
 } = {}) {
   const config = {
     wabaId: options.saved === false ? null : primary.wabaId,
@@ -33,6 +35,7 @@ async function mockSettings(page: Page, baseURL: string, options: {
   const primaryNumber = { ...primary, id: "primary-number", displayPhoneNumber: "+1 202 555 0101", label: "Primary line", isPrimary: true, status: "ACTIVE" };
   const extra = { ...replacement, id: "extra-number", displayPhoneNumber: "+1 202 555 0102", label: "Extra line", isPrimary: false, status: "ACTIVE", createdAt: "2026-11-12T12:00:00Z" };
   let extraAdded = false;
+  const appLink = { connectedAt: new Date().toISOString(), disconnectedAt: null, contactsAdded: 42, contactsRequested: true, historyRequested: false, historyProgress: null as number | null, historyDeclined: false };
   let extraStatus = "PENDING";
   let rejectPin = Boolean(options.rejectFirstPin);
   const pageOrigin = new URL(baseURL).origin;
@@ -42,8 +45,9 @@ async function mockSettings(page: Page, baseURL: string, options: {
     Object.defineProperty(window, "FB", {
       value: {
         init() {},
-        login(callback: MockMetaWindow["finishMockMetaSignup"]) {
+        login(callback: MockMetaWindow["finishMockMetaSignup"], login?: { extras?: unknown }) {
           (window as MockMetaWindow).finishMockMetaSignup = callback;
+          (window as MockMetaWindow).metaExtras = login?.extras;
         },
       },
     });
@@ -81,6 +85,7 @@ async function mockSettings(page: Page, baseURL: string, options: {
         if (options.primaryHealth) options.primaryHealth.connected = true;
         return success({ registered: true });
       case "/api/v1/whatsapp/numbers":
+        if (options.onBusinessApp) return success(config.phoneNumberId ? [{ ...primaryNumber, businessApp: appLink }] : []);
         return success(options.secondary || options.primaryHealth ? [primaryNumber, ...(extraAdded ? [extra] : [])] : []);
       case `${numbersPath}/${primaryNumber.id}/health`: {
         if (!options.primaryHealth) return success(null);
@@ -95,9 +100,13 @@ async function mockSettings(page: Page, baseURL: string, options: {
       case `${numbersPath}/${extra.id}/embedded-signup`:
         signupWrites.push({ path: pathname, body: request.postDataJSON() });
         extraAdded = true;
-        return success({ id: extra.id, webhookSubscribed: pathname.includes(extra.id) });
+        return success({ id: extra.id, webhookSubscribed: pathname.includes(extra.id) || !!options.onBusinessApp, onBusinessApp: options.onBusinessApp });
       case `${numbersPath}/${extra.id}/overview`:
         return success({ number: extra, health: { status: "unavailable", reason: "meta_unavailable", checkedAt: "2026-11-13T12:00:00Z" }, events: [], last30Days: { sent: 0, failed: 0, openChats: 0 } });
+      case `${numbersPath}/${primaryNumber.id}/business-app/import`:
+        signupWrites.push({ path: pathname, body: request.postDataJSON() });
+        Object.assign(appLink, { historyRequested: true, historyProgress: 30 });
+        return success({ requested: true });
       case `${numbersPath}/${extra.id}/register`:
         signupWrites.push({ path: pathname, body: request.postDataJSON() });
         if (rejectPin) {
@@ -118,11 +127,11 @@ async function mockSettings(page: Page, baseURL: string, options: {
           return route.fulfill({ headers, status: 409, json: { success: false, error: { code: "CONFLICT", message: "The saved primary number changed. Reload settings and try again." } } });
         }
         Object.assign(config, {
-          hasAccessToken: true, wabaId: body.wabaId, phoneNumberId: body.phoneNumberId,
+          hasAccessToken: true, wabaId: body.wabaId, phoneNumberId: body.phoneNumberId ?? primary.phoneNumberId,
           metaBillingDirect: pathname === signupPath || config.metaBillingDirect,
           tokenExpiryWarning: "ok", tokenExpiresAt: "2099-01-01T00:00:00Z",
         });
-        return success({ webhookSubscribed: true });
+        return success({ webhookSubscribed: true, phoneNumberId: config.phoneNumberId, onBusinessApp: options.onBusinessApp });
       }
       default:
         return route.fulfill({ headers, status: 404, json: { success: false, error: { message: "Outside this fixture." } } });
@@ -192,6 +201,42 @@ test("postponed registration stays visible on the number card", async ({ page, b
   await expect(card.getByText("Pending at Meta", { exact: true })).toBeVisible();
   await expect(card.getByRole("link", { name: "Finish registration" })).toHaveAttribute("href", "/whatsapp-numbers/extra-number?tab=connection#register-number");
   expect(writes).toHaveLength(1);
+});
+
+for (const theme of ["light", "dark"] as const) test(`a number kept in the Business app connects without a PIN and shows its import in ${theme}`, async ({ page, baseURL }) => {
+  await page.emulateMedia({ colorScheme: theme });
+  await page.addInitScript(value => localStorage.setItem("nx_theme", value), theme);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const writes = await mockSettings(page, baseURL!, { saved: false, onBusinessApp: true, primaryHealth: { calls: 0, connected: true } });
+  await page.getByRole("button", { name: "Connect Business app number" }).click();
+  await page.waitForFunction(() => Boolean((window as MockMetaWindow).finishMockMetaSignup));
+  expect(await page.evaluate(() => (window as MockMetaWindow).metaExtras)).toEqual({ setup: {}, featureType: "whatsapp_business_app_onboarding", sessionInfoVersion: "3" });
+  await page.evaluate(() => {
+    window.dispatchEvent(new MessageEvent("message", { origin: "https://www.facebook.com", data: { type: "WA_EMBEDDED_SIGNUP", event: "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING", data: { waba_id: "10001" } } }));
+    (window as MockMetaWindow).finishMockMetaSignup!({ authResponse: { code: "mock-meta-code" } });
+  });
+  await expect(page.getByText(/Your WhatsApp Business app number is connected/)).toBeVisible();
+  await expect(page.getByLabel("Meta two-step PIN")).toHaveCount(0);
+  const status = page.getByRole("region", { name: "WhatsApp Business app", exact: true });
+  await expect(status.getByText("42 new contacts added")).toBeVisible();
+  await status.getByRole("button", { name: "Import past chats" }).click();
+  await expect(status.getByText("Importing, 30% done")).toBeVisible();
+  await status.scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await page.screenshot({ path: test.info().outputPath(`business-app-${theme}.png`) });
+  expect(writes).toEqual([
+    { path: signupPath, body: { code: "mock-meta-code", wabaId: "10001", businessApp: true } },
+    { path: "/api/v1/whatsapp/numbers/primary-number/business-app/import", body: { type: "history" } },
+  ]);
+});
+
+test("adding a Business app number skips registration", async ({ page, baseURL }) => {
+  await mockSettings(page, baseURL!, { secondary: true, onBusinessApp: true });
+  await page.getByRole("button", { name: "Add number", exact: true }).click();
+  await page.getByRole("button", { name: "Connect Business app number" }).click();
+  await completeMetaPopup(page, replacement);
+  await expect(page.getByRole("dialog", { name: "Last step: register your number" })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Choose how to add another number" })).toBeHidden();
 });
 
 async function completeMetaPopup(page: Page, selection: typeof primary | null) {
@@ -267,18 +312,17 @@ test("reconnect is available without a token and rejects a different account, nu
   expect(writes).toEqual([{ path: `${signupPath}/reconnect`, body: { code: "mock-meta-code", ...primary } }]);
 });
 
-test("existing-app and provider-move choices offer guidance without opening standard Meta signup", async ({ page, baseURL }) => {
+test("existing-app and provider-move choices are clear before Meta opens", async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const writes = await mockSettings(page, baseURL!, { saved: false });
   const choices = page.getByRole("region", { name: "Choose how to connect" });
   await expect(choices.getByRole("heading", { name: "Connect a new number" })).toBeVisible();
   await expect(choices.getByRole("button", { name: "Connect now" })).toBeEnabled();
 
-  const coexistenceSupport = choices.getByRole("link", { name: "Ask about Coexistence" });
-  await expect(coexistenceSupport).toBeVisible();
+  await expect(choices.getByRole("button", { name: "Connect Business app number" })).toBeEnabled();
   await expect(choices.getByRole("heading", { name: "Keep using the WhatsApp Business app", exact: true })).toBeVisible();
-  await expect(choices.getByText(/Self-serve setup is pending/)).toBeVisible();
-  await expect(coexistenceSupport).toHaveAttribute("href", "/dashboard/support");
+  await choices.getByText("How this works", { exact: true }).click();
+  await expect(choices.getByText(/confirm on your phone/)).toBeVisible();
 
   await choices.getByText("Before you move", { exact: true }).click();
   await expect(choices.getByText(/Keep your current connection active/)).toBeVisible();

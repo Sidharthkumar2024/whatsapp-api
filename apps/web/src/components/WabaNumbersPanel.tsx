@@ -6,6 +6,7 @@ import { api, ApiClientError } from "../lib/api";
 import { platformAppHref } from "../lib/platformOrigins";
 import { isWorkspaceNumberId, numberHealthReportParam } from "../lib/whatsappNumberSupport";
 import { SecondaryNumberSignup } from "./numbers/SecondaryNumberSignup";
+import { BusinessAppStatus, type BusinessAppLink } from "./numbers/BusinessAppStatus";
 import styles from "./numbers/whatsappSetup.module.css";
 
 interface WabaNumber {
@@ -17,6 +18,7 @@ interface WabaNumber {
   isPrimary: boolean;
   status: string;
   hasOwnToken: boolean;
+  businessApp?: BusinessAppLink;
 }
 
 interface NumberCapacity {
@@ -125,7 +127,8 @@ export function HealthResult({ check }: { check: HealthCheck }) {
   );
 }
 
-export function WabaNumbersPanel({ primaryHealthTarget, onPrimaryHealthChange }: {
+export function WabaNumbersPanel({ primaryHealthTarget, onPrimaryHealthChange, onPrimaryBusinessApp }: {
+  onPrimaryBusinessApp?: (onApp: boolean) => void;
   primaryHealthTarget: PrimaryHealthTarget | null;
   onPrimaryHealthChange: (connection: string, check: HealthCheck | undefined) => void;
 }) {
@@ -159,6 +162,7 @@ export function WabaNumbersPanel({ primaryHealthTarget, onPrimaryHealthChange }:
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => { if (numbers) onPrimaryBusinessApp?.(numbers.some(number => number.isPrimary && !!number.businessApp)); }, [numbers, onPrimaryBusinessApp]);
 
   async function updateNumber(number: WabaNumber, patch: { label: string | null } | { status: "ACTIVE" | "DISABLED" }) {
     if (busy) return;
@@ -350,6 +354,7 @@ export function WabaNumbersPanel({ primaryHealthTarget, onPrimaryHealthChange }:
                       disabled={busy || editingLabel} className={buttonClass}>Rename</button>
                   </div>
                 </div>
+                {number.businessApp && <BusinessAppStatus numberId={number.id} link={number.businessApp} onChanged={() => void load()} />}
                 {editingLabel && rename && (
                   <form onSubmit={(e) => { e.preventDefault(); void updateNumber(number, { label: rename.label.trim() || null }); }}
                     className="mt-3 flex flex-wrap items-end gap-2 rounded-lg bg-slate-50 p-3">

@@ -180,6 +180,7 @@ export async function getNumberOverview(tenantId: string, id: string) {
     number: {
       id: number.id, label: number.label, displayPhoneNumber: number.displayPhoneNumber, phoneNumberId: number.phoneNumberId,
       wabaId: number.wabaId, isPrimary: number.isPrimary, status: number.status, createdAt: number.createdAt,
+      ...(number.onBusinessApp ? { onBusinessApp: true, businessAppConnected: !number.appDisconnectedAt } : {}),
     },
     health,
     businessVerification,
