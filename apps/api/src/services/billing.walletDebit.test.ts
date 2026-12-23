@@ -144,6 +144,7 @@ describe("debitMessage", () => {
         amountCredits: 1,
         referenceType: "Message",
         referenceId: "wamid.abc",
+        allowNegativeBalance: true,
       }),
     );
   });

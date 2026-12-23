@@ -1,7 +1,8 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@nexaflow/db";
 import { WalletTransactionDirection, WalletTransactionType, WalletType } from "@nexaflow/shared";
 import { adjustWallet, adjustWalletIdempotent, ensureWallet, transferWalletCredits } from "./wallet.service";
+import { assertCanAffordMessage, debitMessage } from "./billing.service";
 import { approveRechargeRequest, rejectRechargeRequest } from "./rechargeRequest.service";
 
 // Needs a local Postgres with the current schema: LEAD_SOURCE_TEST_DATABASE_URL = DATABASE_URL.
@@ -24,6 +25,8 @@ const wallet = (tenantId: string) => prisma.wallet.findUniqueOrThrow({
 
 describe.skipIf(!enabled)("wallet entries that arrive together", () => {
   afterAll(async () => { await prisma.tenant.deleteMany({ where: { id: { in: tenants } } }); await prisma.$disconnect(); });
+
+  afterEach(() => { vi.unstubAllEnvs(); });
 
   it("records every one of 40 simultaneous debits", async () => {
     const id = await workspace(100);
@@ -49,6 +52,24 @@ describe.skipIf(!enabled)("wallet entries that arrive together", () => {
     const results = await Promise.allSettled(Array.from({ length: 10 }, (_, i) => debit(id, `${id}-${i}`)));
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(4);
     expect((await wallet(id)).balanceCredits).toBe(0);
+  }, 30_000);
+
+  it("charges every sent message even when the balance runs out, then stops the next send", async () => {
+    vi.stubEnv("WALLET_BILLING_ENABLED", "true");
+    const id = await workspace(5);
+    await Promise.all(Array.from({ length: 8 }, (_, i) => debitMessage(id, `${id}-sent-${i}`)));
+    await debitMessage(id, `${id}-sent-0`); // a repeat is not charged again
+    const after = await wallet(id);
+    const charged = after.transactions.filter((t) => t.type === WalletTransactionType.MESSAGE_DEBIT);
+    const cost = charged[0].amountCredits;
+    expect(charged).toHaveLength(8);
+    expect(after.balanceCredits).toBe(5 - 8 * cost);
+    expect(after.balanceCredits).toBeLessThan(0);
+    expect(Math.min(...charged.map((t) => t.balanceAfterCredits))).toBe(after.balanceCredits);
+    await expect(assertCanAffordMessage(id)).rejects.toMatchObject({ statusCode: 402 });
+    await adjustWallet({ tenantId: id, type: WalletTransactionType.CREDIT_ALLOCATION, direction: WalletTransactionDirection.CREDIT, amountCredits: 8 * cost, reason: "top up" });
+    expect((await wallet(id)).balanceCredits).toBe(5);
+    await expect(assertCanAffordMessage(id)).resolves.toBeUndefined();
   }, 30_000);
 
   it("keeps the total when two workspaces transfer to each other", async () => {

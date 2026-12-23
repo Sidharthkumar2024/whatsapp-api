@@ -3027,10 +3027,22 @@ reference and the ledger row are unchanged. A wallet's first creation uses
 `ON CONFLICT DO NOTHING`, because a failed insert aborts the transaction.
 Approving a recharge request commits the decision and its credit together.
 
-A debit can still be refused after a send when a prepaid balance runs out
-between the check and the charge. Letting that go negative is a billing policy
-choice and is not changed here.
+A debit could still be refused after a send when a prepaid balance ran out
+between the check and the charge; ADR-109 changes that.
 
 Races (P2002, P2003, P2025, P2034) answer 404 or 409 and are still captured.
 Unreadable or oversized bodies answer 400 or 413. The WhatsApp webhook accepts
 4 MB, because Meta sends batches of up to 3 MB.
+
+## ADR-109 — A sent WhatsApp message is always charged
+
+Owner decision, 2026-12-23. `debitMessage` runs after the message has gone out,
+so it now passes `allowNegativeBalance`: if other sends used the last credits
+between the check and the charge, the balance goes below zero (or past a
+postpaid credit line) instead of the message going uncharged. The ledger row and
+the once-per-message reference are unchanged, and the next top-up clears the debt.
+
+Every sender calls `assertCanAffordMessage` before each message, so an empty
+wallet still stops new sends and the debt is limited to messages in flight.
+Reservations, AI and workflow charges keep the balance limit. A wallet suspended
+between send and charge still refuses the entry, which is logged.

@@ -206,6 +206,9 @@ export async function debitMessage(
       reason: opts.reason ?? "WhatsApp message sent",
       referenceType: "Message",
       referenceId: metaMessageId,
+      // Already sent, so it is always charged, even if other sends emptied the
+      // wallet after the check. assertCanAffordMessage stops the next send.
+      allowNegativeBalance: true,
     });
   } catch (err) {
     // The message is already on the wire. Log and continue; reconciliation
