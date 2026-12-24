@@ -101,6 +101,11 @@ jobs:
             echo "::error::Configure the production VPS_HOST before deployment."
             exit 1
           fi
+          # The previous server keeps an old database and a stopped worker.
+          if [[ "$VPS_HOST" == 129.121.171.118 ]]; then
+            echo "::error::VPS_HOST is the retired server. Set it to the current one."
+            exit 1
+          fi
       - name: Upload and deploy exact commit
         env:
           RELEASE_COMMIT: ${{ github.sha }}
