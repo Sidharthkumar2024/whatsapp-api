@@ -404,3 +404,15 @@ crash or lost queue acknowledgement. Exact inbound evidence is metadata only
 and commits within the existing Message/STOP transaction; replay checks the
 saved message, original number/key/event and recipient hash. Legacy unbound
 inbound handling is unchanged, and replay never submits a WhatsApp message.
+
+## Release hardening, 24 December 2026
+
+- Web pages send `Content-Security-Policy: frame-ancestors 'self' https://*.nexadly.com`, so other
+  websites cannot place the login or workspace pages in a hidden frame. `X-Powered-By` is off.
+- Realtime packages (`engine.io`, `socket.io-adapter`, `socket.io-parser`, `ws`) are pinned to releases
+  without the known denial-of-service faults. `parse5` 8 reads outside web pages for the knowledge base.
+- The VPS runs fail2ban for SSH: 5 wrong passwords in 10 minutes block the address for 1 hour
+  (`/etc/fail2ban/jail.d/nexadly-sshd.local`).
+- Still open: root sign-in over SSH accepts a password; the remaining `npm audit` findings are in
+  Firebase, the Android app's build tools and `exceljs` (its unzip fault needs extraction to disk,
+  which the API does not do).

@@ -54,18 +54,19 @@
     "@expo/cli": {
       "form-data": "3.0.5"
     },
-    "engine.io": "6.6.11",
-    "engine.io-client": "6.6.6",
+    "engine.io": "6.6.13",
+    "engine.io-client": "6.6.9",
     "openai": {
-      "ws": "8.21.3"
+      "ws": "8.23.4"
     },
     "react-native-gesture-handler": "2.32.0",
     "react-native-reanimated": "4.5.1",
     "react-native-safe-area-context": "5.7.0",
     "react-native-screens": "4.26.2",
     "react-native-worklets": "0.10.1",
-    "socket.io-adapter": "2.5.8",
-    "socket.io-parser": "4.2.7",
+    "socket.io-adapter": "2.5.9",
+    "websocket-driver": "0.8.3",
+    "socket.io-parser": "4.2.8",
     "nanoid": "3.3.18",
     "postcss": "8.5.26",
     "fast-uri": "3.1.5",

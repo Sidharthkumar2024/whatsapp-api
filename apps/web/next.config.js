@@ -3,6 +3,7 @@ const path = require("path");
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  poweredByHeader: false,
   // Dev only: lets http://127.0.0.1:3000 load dev assets, so a partner
   // custom domain can be tried locally by pointing a Domain row at 127.0.0.1.
   allowedDevOrigins: ["127.0.0.1"],
@@ -46,6 +47,17 @@ const nextConfig = {
       return [];
     }
     return [
+      {
+        // Other websites must not show our pages inside a hidden frame
+        // (clickjacking). Our own portals preview each other, so they may.
+        source: "/:path*",
+        headers: [
+          {
+            key: "Content-Security-Policy",
+            value: "frame-ancestors 'self' https://*.nexadly.com",
+          },
+        ],
+      },
       {
         source: "/_next/static/:path*",
         headers: [
