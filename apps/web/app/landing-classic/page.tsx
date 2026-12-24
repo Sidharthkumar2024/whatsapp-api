@@ -88,7 +88,7 @@ const everything = [
   { title: "Chatbot triggers", text: "Keywords, first message, away hours, no reply, dates, tags, deal changes, payments and more.", Icon: Workflow },
   { title: "WhatsApp forms", text: "Lead forms, bookings and surveys customers fill without leaving the chat.", Icon: ClipboardList },
   { title: "Catalog and orders", text: "Share products from your Meta catalog and receive cart orders in the inbox.", Icon: ShoppingBag },
-  { title: "Payment links in chat", text: "Send a Razorpay link; the customer pays by UPI or card and the chatbot carries on.", Icon: CreditCard },
+  { title: "Payment links in chat", text: "Send a link from your own gateway; the customer pays by UPI or card and the chatbot carries on.", Icon: CreditCard },
   { title: "Integrations", text: "Shopify, WooCommerce, Google Sheets and webhooks in and out.", Icon: Plug },
   { title: "Team analytics", text: "Sent, read and replied by number, campaign and agent, with response times and CSAT.", Icon: BarChart3 },
   { title: "Contacts and segments", text: "Import from CSV, tag, add your own fields and save segments for campaigns.", Icon: Users },

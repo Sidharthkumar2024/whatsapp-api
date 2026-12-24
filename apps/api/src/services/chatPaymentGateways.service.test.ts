@@ -96,6 +96,13 @@ describe("links", () => {
     mocks.fetch.mockResolvedValueOnce(reply({ access_token: "tok" })).mockResolvedValueOnce(reply({ status: 0, result: { invoiceNumber: "pu_ord1", totalAmount: 1499.5, totalAmountCollected: 1499.5, active: false } }));
     expect(await readGatewayLink(account("PAYU"), "pu_ord1")).toMatchObject({ status: "paid" });
   });
+  it("PayU: may read links, takes its http links as https, and never calls a closed link unpaid without a figure", async () => {
+    mocks.fetch.mockResolvedValueOnce(reply({ access_token: "tok" })).mockResolvedValueOnce(reply({ status: 0, result: { paymentLink: "http://pp72.pmny.in/a" } }));
+    expect(await createGatewayLink(account("PAYU"), link)).toEqual({ id: "pu_ord1", url: "https://pp72.pmny.in/a" });
+    expect(String(sent().init.body)).toContain("read_payment_links");
+    mocks.fetch.mockResolvedValueOnce(reply({ access_token: "tok" })).mockResolvedValueOnce(reply({ status: 0, result: { invoiceNumber: "pu_ord1", totalAmount: 1499.5, active: false } }));
+    expect(await readGatewayLink(account("PAYU"), "pu_ord1")).toMatchObject({ status: "open", amountPaid: 0 });
+  });
   it("Stripe: one checkout per order, any currency", async () => {
     mocks.fetch.mockResolvedValueOnce(reply({ id: "cs_test_1", url: "https://checkout.stripe.com/c/1" }));
     expect(await createGatewayLink(account("STRIPE"), { ...link, currency: "USD" })).toEqual({ id: "cs_test_1", url: "https://checkout.stripe.com/c/1" });

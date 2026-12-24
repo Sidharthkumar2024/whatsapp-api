@@ -9,6 +9,7 @@ import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { AgentShell } from "../../src/components/AgentShell";
 import { api, ApiClientError } from "../../src/lib/api";
+import { Permissions } from "@nexaflow/shared";
 
 const STATUSES = ["TODO", "IN_PROGRESS", "DONE"] as const;
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH"] as const;
@@ -28,8 +29,8 @@ interface Member { id: string; name: string; email?: string; role: string; statu
 const failure = (error: unknown, fallback: string) => error instanceof ApiClientError ? error.message : fallback;
 
 export default function AgentTasksPage() {
-  const { user, features, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "TEAM_LEAD", "AGENT"] });
-  const canManage = !!user && user.role !== "AGENT";
+  const { user, access, features, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "TEAM_LEAD", "AGENT"] });
+  const canManage = !!user && user.role !== "AGENT" && (!access || access.permissions.includes(Permissions.WORKFORCE_MANAGE));
   const [tasks, setTasks] = useState<Task[]>([]);
   const [agents, setAgents] = useState<Member[]>([]);
   const [filter, setFilter] = useState<"ALL" | Status>("ALL");

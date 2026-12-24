@@ -494,7 +494,7 @@ export default function IntegrationsPage() {
               <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
                 {CATEGORY_LABELS[category] ?? category}
               </h2>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div className={`grid gap-4 sm:grid-cols-2 lg:grid-cols-3 ${category === "ecommerce" ? "items-start" : ""}`}>
                 {items.map((connector) => {
                   const connected = integrationsFor(connector.provider);
                   const commerceSetup = COMMERCE_SETUP[connector.provider];
@@ -522,7 +522,7 @@ export default function IntegrationsPage() {
                       </div>
                       <p className="mt-2 text-sm text-[var(--nx-muted)]">
                         {connector.provider === "SHOPIFY"
-                          ? "Use signed order events to start a chatbot flow for a consenting customer."
+                          ? "Start a chatbot when a customer who agreed to messages orders, pays or cancels."
                           : connector.description}
                       </p>
                       {connector.provider === "SHOPIFY" && <Link href="/integrations/shopify" className="nx-workspace-button mt-3 min-h-10 self-start">Open Shopify hub <ArrowUpRight size={14} aria-hidden="true" /></Link>}
@@ -571,7 +571,7 @@ export default function IntegrationsPage() {
                       <div className="mt-3 flex flex-wrap gap-1.5">
                         {!isAutomation(connector) && connector.supportedDirections.map((direction) => (
                           <span key={direction} className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                            {direction.toLowerCase()}
+                            {direction === "IMPORT" ? "Brings data in" : "Sends data out"}
                           </span>
                         ))}
                         {!connector.codeComplete && (
@@ -698,7 +698,7 @@ export default function IntegrationsPage() {
 
                       <div className="mt-auto pt-4">
                         {connector.provider === "ZAPIER" ? (
-                          <Link href="/integrations/zapier" className="nx-workspace-button nx-workspace-button-primary min-h-8 rounded-xl px-3 text-xs">
+                          <Link href="/integrations/zapier" className="nx-workspace-button nx-workspace-button-primary min-h-10">
                             Set up Zapier
                           </Link>
                         ) : <button
@@ -707,9 +707,9 @@ export default function IntegrationsPage() {
                             openConnectForm(connector.provider);
                           }}
                           disabled={!connector.codeComplete && connected.length === 0}
-                          className="nx-workspace-button nx-workspace-button-primary min-h-9"
+                          className="nx-workspace-button nx-workspace-button-primary min-h-10"
                         >
-                          {!connector.codeComplete ? "Adapter unavailable" : connected.length > 0 ? "Add another connection" : "Connect"}
+                          {!connector.codeComplete ? "Adapter unavailable" : connected.length > 0 ? "Add another connection" : "Connect"}<span className="sr-only"> {connected.length > 0 ? "for " : ""}{connector.name}</span>
                         </button>}
                       </div>
                     </section>

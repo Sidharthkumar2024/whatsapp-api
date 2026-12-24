@@ -4,7 +4,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  vaultFindFirst: vi.fn(),
   vaultFindMany: vi.fn(),
   findRun: vi.fn(),
   conversationFindFirst: vi.fn(),
@@ -27,7 +26,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@nexaflow/db", () => ({
   prisma: {
-    secretVaultEntry: { findFirst: mocks.vaultFindFirst, findMany: mocks.vaultFindMany },
+    secretVaultEntry: { findMany: mocks.vaultFindMany },
     flowRun: { findFirst: mocks.findRun },
     conversation: { findFirst: mocks.conversationFindFirst },
     order: { update: mocks.orderUpdate },
@@ -59,12 +58,11 @@ import {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.vaultFindMany.mockResolvedValue([]);
   mocks.findRun.mockResolvedValue(null);
-  mocks.vaultFindFirst.mockResolvedValue({
+  mocks.vaultFindMany.mockResolvedValue([{ provider: "RAZORPAY",
     ciphertext: "v1:blob",
     metadata: JSON.stringify({ keyId: "rzp_test_123" }),
-  });
+  }]);
   mocks.decryptToken.mockReturnValue("secret_xyz");
   mocks.conversationFindFirst.mockResolvedValue({
     id: "conv-1",
@@ -97,23 +95,31 @@ describe("getTenantRazorpayCreds", () => {
   it("resolves keyId from metadata and decrypts the secret", async () => {
     const creds = await getTenantRazorpayCreds("t1");
     expect(creds).toEqual({ keyId: "rzp_test_123", keySecret: "secret_xyz" });
-    expect(mocks.vaultFindFirst).toHaveBeenCalledWith(expect.objectContaining({
+    expect(mocks.vaultFindMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { tenantId: "t1", scope: "CUSTOMER", provider: "RAZORPAY", status: "ACTIVE" },
     }));
   });
 
+  it("uses the newest entry that has a key id", async () => {
+    mocks.vaultFindMany.mockResolvedValue([
+      { ciphertext: "v1:other", metadata: null }, { ciphertext: "v1:blob", metadata: JSON.stringify({ keyId: "rzp_live_9" }) },
+    ]);
+    expect((await getTenantRazorpayCreds("t1")).keyId).toBe("rzp_live_9");
+    expect(mocks.decryptToken).toHaveBeenCalledWith("v1:blob");
+  });
+
   it("400s with setup guidance when no vault entry exists", async () => {
-    mocks.vaultFindFirst.mockResolvedValue(null);
+    mocks.vaultFindMany.mockResolvedValue([]);
     await expect(getTenantRazorpayCreds("t1")).rejects.toMatchObject({
       statusCode: 400,
     });
   });
 
   it("400s when the vault entry lacks a keyId", async () => {
-    mocks.vaultFindFirst.mockResolvedValue({
+    mocks.vaultFindMany.mockResolvedValue([{ provider: "RAZORPAY",
       ciphertext: "v1:blob",
       metadata: null,
-    });
+    }]);
     await expect(getTenantRazorpayCreds("t1")).rejects.toMatchObject({
       statusCode: 400,
     });
@@ -174,6 +180,13 @@ describe("requestPaymentInConversation", () => {
     expect(mocks.createLink).not.toHaveBeenCalled();
   });
 
+  it("closes the unused order and says so plainly when the gateway fails", async () => {
+    mocks.createLink.mockRejectedValue(new Error("Razorpay /payment_links failed (401): key_secret"));
+    await expect(requestPaymentInConversation(args)).rejects.toMatchObject({ statusCode: 502, message: expect.not.stringContaining("key_secret") });
+    expect(mocks.orderUpdate).toHaveBeenCalledWith({ where: { id: "order-1", tenantId: "t1" }, data: { status: "CANCELLED" } });
+    expect(mocks.sendReply).not.toHaveBeenCalled();
+  });
+
   it("404s on a conversation outside the tenant", async () => {
     mocks.conversationFindFirst.mockResolvedValue(null);
     await expect(requestPaymentInConversation(args)).rejects.toMatchObject({
@@ -185,7 +198,7 @@ describe("requestPaymentInConversation", () => {
     mocks.checkReply.mockRejectedValueOnce(Object.assign(new Error("The reply window has expired."), { statusCode: 400 }));
     await expect(requestPaymentInConversation(args)).rejects.toMatchObject({ statusCode: 400 });
     expect(mocks.checkReply).toHaveBeenCalledWith(args.tenantId, expect.objectContaining({ id: args.conversationId }));
-    expect(mocks.vaultFindFirst).not.toHaveBeenCalled();
+    expect(mocks.vaultFindMany).not.toHaveBeenCalled();
     expect(mocks.createOrder).not.toHaveBeenCalled();
     expect(mocks.createLink).not.toHaveBeenCalled();
   });
@@ -207,10 +220,16 @@ describe("refreshPaymentStatus", () => {
     mocks.getLink.mockResolvedValue(paidLink);
   });
 
+  it("reports a gateway that cannot be reached without changing the order", async () => {
+    mocks.getLink.mockRejectedValue(new Error("timeout"));
+    await expect(refreshPaymentStatus(args)).rejects.toMatchObject({ statusCode: 502 });
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
   function useLiveKeys() {
-    mocks.vaultFindFirst.mockResolvedValue({
+    mocks.vaultFindMany.mockResolvedValue([{ provider: "RAZORPAY",
       ciphertext: "v1:blob", metadata: JSON.stringify({ keyId: "rzp_live_fixture" }),
-    });
+    }]);
   }
 
   it("reconciles a fully captured live payment and durably queues its tenant's published flows in the same transaction", async () => {

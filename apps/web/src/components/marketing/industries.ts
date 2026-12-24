@@ -43,7 +43,7 @@ export const INDUSTRIES: readonly IndustryPage[] = [
     reminders: ["Payment due", "No reply", "After-visit feedback"],
     questions: [
       { q: "Do I need Shopify?", a: "No. Shopify and WooCommerce connectors are available when their required credentials, permissions and webhook setup are ready. Other systems can send supported events through incoming webhooks or the API." },
-      { q: "Can customers pay in the chat?", a: "Yes. Send a Razorpay payment link; when it is paid the chatbot carries on and the order is updated." },
+      { q: "Can customers pay in the chat?", a: "Yes. Send a payment link from your own Razorpay, Cashfree, PhonePe, PayU or Stripe account; when it is paid the chatbot carries on and the order is updated." },
     ],
   },
   {

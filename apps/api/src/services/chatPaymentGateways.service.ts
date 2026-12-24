@@ -154,7 +154,7 @@ async function bearer(account: GatewayAccount): Promise<string> {
     : account.live ? "https://accounts.payu.in/oauth/token" : "https://uat-accounts.payu.in/oauth/token";
   const body = await call(account, url, form({
     client_id: account.keyId, client_secret: account.secret, grant_type: "client_credentials",
-    ...(phonePe ? { client_version: account.clientVersion ?? "1" } : { scope: "create_payment_links" }),
+    ...(phonePe ? { client_version: account.clientVersion ?? "1" } : { scope: "create_payment_links read_payment_links" }),
   }));
   const token = text(body.access_token);
   if (!token) throw new GatewayHttpError(502, `${NAMES[account.gateway]} did not return an access token.`);
@@ -170,6 +170,9 @@ const minor = (value: unknown) => {
 };
 const whole = (value: unknown) => (Number.isSafeInteger(Number(value)) && Number(value) >= 0 ? Number(value) : 0);
 const istDate = (at: Date) => new Date(at.getTime() + 330 * 60_000).toISOString().slice(0, 19).replace("T", " ");
+
+/** PayU still writes some links as http; the same address works over https. */
+const payuUrl = (value: unknown) => (typeof value === "string" ? value.replace(/^http:/i, "https:") : value);
 
 function httpsUrl(value: unknown): string | null {
   try {
@@ -224,7 +227,7 @@ export async function createGatewayLink(account: GatewayAccount, input: NewLink)
     }));
     const result = body.result as Record<string, unknown> | null;
     if (body.status !== 0 || !result) throw new GatewayHttpError(502, `PayU did not create the link: ${text(body.message) ?? "no details"}`);
-    made = { id, url: result.paymentLink };
+    made = { id, url: payuUrl(result.paymentLink) };
   } else {
     const body = await call(account, "https://api.stripe.com/v1/checkout/sessions", form({
       mode: "payment", client_reference_id: input.orderId, success_url: back,
@@ -269,8 +272,10 @@ export async function readGatewayLink(account: GatewayAccount, id: string): Prom
     if (body.status !== 0 || !result) throw new GatewayHttpError(502, "PayU did not return the payment link.");
     const amount = minor(result.totalAmount), amountPaid = minor(result.totalAmountCollected);
     return {
-      id: String(result.invoiceNumber), referenceId: ownReference, url: httpsUrl(result.paymentLink), currency: text(result.currency) ?? "INR", amount, amountPaid,
-      status: amount > 0 && amountPaid >= amount ? "paid" : result.active === false ? "expired" : "open",
+      id: String(result.invoiceNumber), referenceId: ownReference, url: httpsUrl(payuUrl(result.paymentLink)), currency: text(result.currency) ?? "INR", amount, amountPaid,
+      // A paid link also turns inactive, so it only counts as expired when PayU says nothing was collected.
+      status: amount > 0 && amountPaid >= amount ? "paid"
+        : result.active === false && result.totalAmountCollected != null && amountPaid === 0 ? "expired" : "open",
       conversationId: null,
     };
   }

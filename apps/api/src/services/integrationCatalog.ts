@@ -21,16 +21,16 @@ export interface Connector {
 
 /** Static catalog of available integrations (pure). */
 export const CONNECTOR_CATALOG: Connector[] = [
-  { provider: "SHOPIFY", name: "Shopify", category: "ecommerce", authType: "oauth", description: "OAuth connection with signed order and customer event imports.", supportedDirections: ["IMPORT"], codeComplete: true },
+  { provider: "SHOPIFY", name: "Shopify", category: "ecommerce", authType: "oauth", description: "Orders, payments and customers come in as they happen.", supportedDirections: ["IMPORT"], codeComplete: true },
   { provider: "WOOCOMMERCE", name: "WooCommerce", category: "ecommerce", authType: "oauth", description: "Approve access in your store and order updates are set up for you.", supportedDirections: ["IMPORT"], codeComplete: true },
-  { provider: "SHIPROCKET", name: "Shiprocket", category: "ecommerce", authType: "webhook", description: "Receive signed shipment tracking updates from Shiprocket.", supportedDirections: ["IMPORT"], codeComplete: true },
-  { provider: "GOOGLE_SHEETS", name: "Google Sheets", category: "productivity", authType: "oauth", description: "OAuth-backed bidirectional contact sync.", supportedDirections: ["IMPORT", "EXPORT"], codeComplete: true },
-  { provider: "GOOGLE_CALENDAR", name: "Google Calendar", category: "productivity", authType: "oauth", description: "OAuth-backed appointment event export and linked-event refresh.", supportedDirections: ["IMPORT", "EXPORT"], codeComplete: true },
+  { provider: "SHIPROCKET", name: "Shiprocket", category: "ecommerce", authType: "webhook", description: "Get shipment tracking updates from Shiprocket.", supportedDirections: ["IMPORT"], codeComplete: true },
+  { provider: "GOOGLE_SHEETS", name: "Google Sheets", category: "productivity", authType: "oauth", description: "Keep contacts in step between a sheet and Nexadly.", supportedDirections: ["IMPORT", "EXPORT"], codeComplete: true },
+  { provider: "GOOGLE_CALENDAR", name: "Google Calendar", category: "productivity", authType: "oauth", description: "Bookings appear in your calendar, and changes there come back.", supportedDirections: ["IMPORT", "EXPORT"], codeComplete: true },
   { provider: "CALENDLY", name: "Calendly", category: "productivity", authType: "oauth", description: "Start a chatbot when someone books or cancels in Calendly.", supportedDirections: ["IMPORT"], codeComplete: true },
   { provider: "SLACK", name: "Slack", category: "automation", authType: "oauth", description: "Post new leads, bookings and other events to a Slack channel.", supportedDirections: ["EXPORT"], codeComplete: true },
-  { provider: "ZAPIER", name: "Zapier", category: "automation", authType: "webhook", description: "Trigger Zaps from Nexadly events.", supportedDirections: ["EXPORT"], codeComplete: true },
-  { provider: "MAKE", name: "Make", category: "automation", authType: "webhook", description: "Trigger Make scenarios from events.", supportedDirections: ["EXPORT"], codeComplete: true },
-  { provider: "N8N", name: "n8n", category: "automation", authType: "webhook", description: "Trigger n8n workflows from events.", supportedDirections: ["EXPORT"], codeComplete: true },
+  { provider: "ZAPIER", name: "Zapier", category: "automation", authType: "webhook", description: "Start Zaps from chat, lead and booking events.", supportedDirections: ["EXPORT"], codeComplete: true },
+  { provider: "MAKE", name: "Make", category: "automation", authType: "webhook", description: "Start Make scenarios from chat, lead and booking events.", supportedDirections: ["EXPORT"], codeComplete: true },
+  { provider: "N8N", name: "n8n", category: "automation", authType: "webhook", description: "Start n8n workflows from chat, lead and booking events.", supportedDirections: ["EXPORT"], codeComplete: true },
   { provider: "PABBLY", name: "Pabbly Connect", category: "automation", authType: "webhook", description: "Start Pabbly workflows from chat, lead and booking events.", supportedDirections: ["EXPORT"], codeComplete: true },
   { provider: "INTEGRATELY", name: "Integrately", category: "automation", authType: "webhook", description: "Start one-click automations from chat events.", supportedDirections: ["EXPORT"], codeComplete: true },
   { provider: "VIASOCKET", name: "viaSocket", category: "automation", authType: "webhook", description: "Start viaSocket flows from chat events.", supportedDirections: ["EXPORT"], codeComplete: true },

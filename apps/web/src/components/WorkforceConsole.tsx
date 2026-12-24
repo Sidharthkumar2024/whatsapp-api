@@ -157,8 +157,10 @@ function formatInTimezone(value: string, timezone: string): string {
 
 export function WorkforceConsole({
   currentUserRole,
+  canEdit,
 }: {
   currentUserRole: "BUSINESS_ADMIN" | "TEAM_LEAD";
+  canEdit: boolean;
 }) {
   const [members, setMembers] = useState<WorkforceMember[]>([]);
   const [loading, setLoading] = useState(true);
@@ -204,7 +206,7 @@ export function WorkforceConsole({
   );
 
   function canManage(member: WorkforceMember): boolean {
-    return currentUserRole === "BUSINESS_ADMIN" || member.role === "AGENT";
+    return canEdit && (currentUserRole === "BUSINESS_ADMIN" || member.role === "AGENT");
   }
 
   async function patchMember(

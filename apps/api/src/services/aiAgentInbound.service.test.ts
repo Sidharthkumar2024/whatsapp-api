@@ -225,6 +225,13 @@ describe("maybeRunDefaultAgentReply — gates", () => {
     expect(mocks.handOff).toHaveBeenCalledWith(baseInput.tenantId, baseInput.conversationId, "agent_escalated");
   });
 
+  it("still gives the chat to the team when the last reply cannot be sent", async () => {
+    mocks.runAgent.mockResolvedValue({ reply: "A teammate will help you.", toolCalls: [{ tool: "TRANSFER_TO_HUMAN", arguments: {} }], citations: [], escalated: false, escalationBehavior: null, modelUsed: "m", providerUsed: "anthropic", reason: "ok" });
+    mocks.assertCanAffordMessage.mockRejectedValueOnce(new Error("database is down"));
+    await expect(maybeRunDefaultAgentReply(baseInput)).rejects.toThrow("database is down");
+    expect(mocks.handOff).toHaveBeenCalledWith(baseInput.tenantId, baseInput.conversationId, "agent_escalated");
+  });
+
   it("skips when the agent escalates instead of replying", async () => {
     mocks.runAgent.mockResolvedValue({
       reply: null,

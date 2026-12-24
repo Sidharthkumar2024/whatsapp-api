@@ -3451,6 +3451,7 @@ Those forms are gone; each channel has one "Connect now" button.
 - **Keys.** Tested with the gateway, then stored encrypted in the Secret Vault (`metadata.chatPayments`). Other saved secrets are never used for links. Only `INTEGRATION_MANAGE` can change them, and changes are audited.
 - **Which account.** `Order.paymentRef` starts with the gateway's prefix, so an open link is read from the account that made it after the choice changes.
 - **Status.** We ask the gateway every minute for links under two hours old and every 15 minutes up to eight days. No webhook to set up. ID, order, currency and full amount must match before an order is paid. Razorpay keeps its signed webhook.
+- **Failures.** If the gateway cannot make the link, the order is cancelled and the person sees a plain 502 message; the gateway's own words go to the log only. PayU needs the `read_payment_links` scope to check a link.
 - **Limits.** PhonePe checkouts close after one hour. Cashfree, PhonePe and PayU take rupees only.
 
 ## ADR-137 — Hand-over and role fixes (2026-12-24)
@@ -3458,5 +3459,5 @@ Those forms are gone; each channel has one "Connect now" button.
 - A WhatsApp AI agent now follows its fallback setting: hand over (pause the bot, alert the team), send an approved template's text and hand over, or stay silent. It also pauses after it transfers a chat.
 - Suspending a member returns their open chats to Unassigned. Seats are checked in the same transaction as the change.
 - A chat is given only to a member whose custom role can open it, by hand, by rule, by chatbot or by routing.
-- Team and task changes need `WORKFORCE_MANAGE`, so a custom role without it is read-only there.
+- Team and task changes need `WORKFORCE_MANAGE`, so a custom role without it is read-only there, and the pages hide those controls.
 - The billing page shows contacts, agents and campaigns used against each limit.

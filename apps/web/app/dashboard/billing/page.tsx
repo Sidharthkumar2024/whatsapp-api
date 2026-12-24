@@ -716,18 +716,18 @@ export default function DashboardBillingPage() {
                   </select>
                 </div>
               )}
-              <div role="group" aria-label="Billing period" className="flex gap-2">
+              {billing.plans.some(plan => plan.priceInPaisa > 0) && <div role="group" aria-label="Billing period" className="flex gap-2">
                 {(["month", "quarter", "year"] as const).map(period => (
                   <button type="button" key={period} disabled={requesting} aria-pressed={cycle === period} onClick={() => setCycle(period)}
                     className={`nx-workspace-button min-h-11 px-4 ${cycle === period ? "nx-workspace-button-primary" : ""}`}>
                     {period === "month" ? "Monthly" : period === "quarter" ? "Quarterly" : "Yearly"}
                   </button>
                 ))}
-              </div>
+              </div>}
             </div>
           </div>
           {!visiblePlans.some(plan => plan.priceInPaisa > 0) &&
-            <p className="mb-4 text-sm text-[var(--nx-muted)]">No paid {cycle === "month" ? "monthly" : cycle === "quarter" ? "quarterly" : "yearly"} plans are available.</p>}
+            <p className="mb-4 text-sm text-[var(--nx-muted)]">No paid {billing.plans.some(plan => plan.priceInPaisa > 0) ? `${cycle === "month" ? "monthly" : cycle === "quarter" ? "quarterly" : "yearly"} ` : ""}plans are available.</p>}
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Available plans">
             {visiblePlans.map((plan) => {
               const isCurrent = currentPlanId === plan.id;

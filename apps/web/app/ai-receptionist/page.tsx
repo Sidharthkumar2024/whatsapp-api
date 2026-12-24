@@ -42,7 +42,7 @@ const CAPABILITIES = [
     key: "payments" as const,
     icon: CreditCard,
     title: "Collect payment",
-    desc: "Send a Razorpay payment link when an order is confirmed.",
+    desc: "Send a payment link from your own gateway when an order is confirmed.",
   },
   {
     key: "reviewRequest" as const,

@@ -195,9 +195,12 @@ export async function maybeRunDefaultAgentReply(
     await toTeam();
     return { fired: false, reason: runResult.escalated ? "skipped_agent_escalated" : "skipped_agent_empty_reply", agentId: agent.id };
   }
-  const result = await sendAgentReply(input, { reply, agent, sender, phoneNumber: contact.phoneNumber, aiGenerated: !runResult.escalated });
-  await toTeam();
-  return result;
+  try {
+    return await sendAgentReply(input, { reply, agent, sender, phoneNumber: contact.phoneNumber, aiGenerated: !runResult.escalated });
+  } finally {
+    // Even when the send fails, the team must still get the chat.
+    await toTeam();
+  }
 }
 
 async function sendAgentReply(

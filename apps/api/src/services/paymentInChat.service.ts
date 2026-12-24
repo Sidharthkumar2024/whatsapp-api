@@ -3,15 +3,15 @@
 // WhatsApp" parity).
 //
 // An agent (or bot) requests money inside a conversation. We:
-//   1. resolve the TENANT's own Razorpay credentials from the Secret
-//      Vault (scope CUSTOMER, provider RAZORPAY) — the customer's money
-//      settles in the tenant's Razorpay account, never the platform's;
+//   1. resolve the TENANT's own gateway account from the Secret Vault
+//      (Razorpay here, the others in chatPaymentGateways.service) — the
+//      money settles in the tenant's account, never the platform's;
 //   2. create a commerce Order row for the amount (the operator's audit
 //      trail + the reconciliation anchor via reference_id);
-//   3. create a Razorpay Payment Link and deliver it as a normal
+//   3. create a payment link and deliver it as a normal
 //      conversation reply — which routes through the full send pipeline
 //      (opt-out, compliance, throttle, wallet debit);
-//   4. later, refresh the link's status from Razorpay and flip the
+//   4. later, read the link's status from the gateway and flip the
 //      Order to PAID.
 //
 // Vault convention for RAZORPAY entries: the ciphertext is the KEY
@@ -40,6 +40,22 @@ interface TenantRazorpayCreds {
   keySecret: string;
 }
 
+function razorpayKeyId(metadata: string | null): string | null {
+  try {
+    const keyId: unknown = metadata ? JSON.parse(metadata)?.keyId : null;
+    return typeof keyId === "string" && keyId ? keyId : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The gateway's own words go to the log; people get something they can act on. */
+function gatewayFailure(gateway: ChatGateway, error: unknown, message: string): ApiError {
+  if (error instanceof ApiError) return error;
+  console.error(`[payments] ${gateway} request failed:`, error instanceof Error ? error.message : "Unknown error");
+  return new ApiError(ErrorCodes.INTERNAL_SERVER_ERROR, 502, message);
+}
+
 /**
  * Resolve the tenant's own Razorpay credentials from the Secret Vault.
  * Throws a 400 with setup guidance when not configured.
@@ -47,16 +63,13 @@ interface TenantRazorpayCreds {
 export async function getTenantRazorpayCreds(
   tenantId: string,
 ): Promise<TenantRazorpayCreds> {
-  const entry = await prisma.secretVaultEntry.findFirst({
-    where: {
-      tenantId,
-      scope: "CUSTOMER",
-      provider: "RAZORPAY",
-      status: "ACTIVE",
-    },
+  const entries = await prisma.secretVaultEntry.findMany({
+    where: { tenantId, scope: "CUSTOMER", provider: "RAZORPAY", status: "ACTIVE" },
     orderBy: { updatedAt: "desc" },
     select: { ciphertext: true, metadata: true },
   });
+  // The newest entry with a key id, the same one the Payments page shows.
+  const entry = entries.find((row) => razorpayKeyId(row.metadata)) ?? entries[0];
   if (!entry) {
     throw new ApiError(
       ErrorCodes.BAD_REQUEST,
@@ -64,18 +77,12 @@ export async function getTenantRazorpayCreds(
       "No payment gateway is connected. Open Payments and connect Razorpay, Cashfree, PhonePe, PayU or Stripe.",
     );
   }
-  let keyId: string | null = null;
-  try {
-    const meta = entry.metadata ? JSON.parse(entry.metadata) : null;
-    keyId = typeof meta?.keyId === "string" ? meta.keyId : null;
-  } catch {
-    keyId = null;
-  }
+  const keyId = razorpayKeyId(entry.metadata);
   if (!keyId) {
     throw new ApiError(
       ErrorCodes.BAD_REQUEST,
       400,
-      "Razorpay vault entry is missing the key id — set metadata {\"keyId\": \"rzp_...\"} on the secret.",
+      "Your Razorpay key id is missing. Open Payments and connect Razorpay again.",
     );
   }
   const keySecret = decryptToken(entry.ciphertext);
@@ -83,7 +90,7 @@ export async function getTenantRazorpayCreds(
     throw new ApiError(
       ErrorCodes.BAD_REQUEST,
       400,
-      "Razorpay vault secret could not be decrypted — rotate the secret.",
+      "Your saved Razorpay key could not be read. Open Payments and connect Razorpay again.",
     );
   }
   return { keyId, keySecret };
@@ -138,8 +145,8 @@ export async function requestPaymentInConversation(args: {
   const creds = gateway === "RAZORPAY" ? await getTenantRazorpayCreds(args.tenantId) : null;
   const account = gateway === "RAZORPAY" ? null : await getGatewayAccount(args.tenantId, gateway);
 
-  // Order first: it's the reference_id Razorpay echoes back, so even if
-  // the send fails the operator sees an unpaid order they can retry.
+  // Order first: its id is the reference the gateway sends back, so even if
+  // the message fails the operator sees an unpaid order they can retry.
   const order = await createOrder(args.tenantId, {
     contactId: conversation.contact.id,
     currency,
@@ -147,10 +154,10 @@ export async function requestPaymentInConversation(args: {
     items: [{ title: description.slice(0, 200), unitPrice: args.amount, quantity: 1 }],
   });
 
-  const link = account ? await createGatewayLink(account, {
+  const link = await (account ? createGatewayLink(account, {
     orderId: order.id, conversationId: conversation.id, amount: args.amount, currency, description,
     customerName: conversation.contact.name || undefined, customerPhone: conversation.contact.phoneNumber || undefined,
-  }).then(({ id, url }) => ({ id, short_url: url })) : await createRazorpayPaymentLink({
+  }).then(({ id, url }) => ({ id, short_url: url })) : createRazorpayPaymentLink({
     keyId: creds!.keyId,
     keySecret: creds!.keySecret,
     amount: args.amount,
@@ -160,6 +167,11 @@ export async function requestPaymentInConversation(args: {
     conversationId: conversation.id,
     customerName: conversation.contact.name || undefined,
     customerContact: conversation.contact.phoneNumber || undefined,
+  })).catch(async (error: unknown) => {
+    // No link was sent, so nobody can pay this order. Close it instead of leaving it open.
+    await prisma.order.update({ where: { id: order.id, tenantId: args.tenantId }, data: { status: "CANCELLED" } })
+      .catch((cancelError) => console.error("[payments] could not close the unused order", cancelError));
+    throw gatewayFailure(gateway, error, "The payment link could not be made. Check your gateway under Payments, then try again.");
   });
 
   await prisma.order.update({
@@ -329,6 +341,8 @@ export async function refreshPaymentStatus(args: {
     expectedConversationId: args.conversationId,
     actorUserId: args.actorUserId,
     source: "razorpay_refresh",
+  }).catch((error: unknown) => {
+    throw gatewayFailure(gatewayOfRef(order.paymentRef!) ?? "RAZORPAY", error, "The payment status could not be checked. Try again in a minute.");
   });
 }
 

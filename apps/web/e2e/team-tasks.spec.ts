@@ -156,6 +156,18 @@ test("Task and team failures can retry and deleting requires confirmation", asyn
   expect(state.writes).toEqual([{ path: `${base}/callback`, method: "DELETE", body: null }]);
 });
 
+test("A team lead whose role cannot manage the team sees tasks but no create or delete", async ({ page, baseURL }) => {
+  await fixture(page, baseURL!, "TEAM_LEAD");
+  await page.route("**/api/v1/auth/me", route => route.fulfill({
+    headers: { "Access-Control-Allow-Origin": new URL(baseURL!).origin, "Access-Control-Allow-Headers": "Authorization, Content-Type" },
+    json: { success: true, data: { user: { id: "manager", tenantId: "workspace", role: "TEAM_LEAD", name: "Task reviewer", email: "reviewer@example.test" }, access: { permissions: ["conversation:read"] } } },
+  }));
+  await page.goto("/agent-tasks");
+  await expect(page.getByRole("heading", { name: "Call back" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "New task" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Delete / })).toHaveCount(0);
+});
+
 test("Agents progress their own tasks without create, delete or team-list access", async ({ page, baseURL }) => {
   const state = await fixture(page, baseURL!, "AGENT");
   await page.goto("/agent-tasks", { waitUntil: "domcontentloaded" });

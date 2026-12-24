@@ -19,6 +19,7 @@ import Link from "next/link";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../../src/lib/api";
+import { Permissions } from "@nexaflow/shared";
 import { WorkforceConsole } from "../../../src/components/WorkforceConsole";
 
 type MemberRole = "TEAM_LEAD" | "AGENT";
@@ -122,7 +123,7 @@ function formatLastSeen(value: string | null): string {
 }
 
 export default function TeamsSettingsPage() {
-  const { user, features, products, loading, signOut } = useAuth({
+  const { user, access, features, products, loading, signOut } = useAuth({
     required: true,
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
   });
@@ -150,10 +151,11 @@ export default function TeamsSettingsPage() {
   const [connectedNumbers, setConnectedNumbers] = useState<ConnectedNumber[] | null>(null);
   const [rolesError, setRolesError] = useState(false);
 
+  // A team lead whose custom role drops "Manage team" can look but not change.
+  const canManage = !access || access.permissions.includes(Permissions.WORKFORCE_MANAGE);
   const canManageMember = useCallback(
-    (member: Member) =>
-      user?.role === "BUSINESS_ADMIN" || member.role === "AGENT",
-    [user?.role],
+    (member: Member) => canManage && (user?.role === "BUSINESS_ADMIN" || member.role === "AGENT"),
+    [canManage, user?.role],
   );
 
   const refresh = useCallback(async () => {
@@ -432,7 +434,7 @@ export default function TeamsSettingsPage() {
               Invite staff, assign a primary team, control access, and keep agent seats within plan limits.
             </p>
           </div>
-          <button
+          {canManage && <button
             type="button"
             onClick={() => {
               setShowInvite(true);
@@ -442,7 +444,7 @@ export default function TeamsSettingsPage() {
           >
             <UserPlus className="h-4 w-4" aria-hidden="true" />
             Add agent
-          </button>
+          </button>}
         </header>
 
         <section className="mb-6 grid grid-cols-2 gap-3 xl:grid-cols-4">
@@ -730,14 +732,14 @@ export default function TeamsSettingsPage() {
                 <h2 className="font-semibold">Routing teams</h2>
                 <p className="text-sm text-[var(--nx-muted)]">Group members for ownership and round-robin conversation routing.</p>
               </div>
-              <button
+              {canManage && <button
                 type="button"
                 onClick={() => (showTeamForm ? resetTeamForm() : setShowTeamForm(true))}
                 className="nx-workspace-button min-h-10 gap-2 px-4 font-semibold"
               >
                 <Users className="h-4 w-4" aria-hidden="true" />
                 {showTeamForm ? "Cancel" : "Create team"}
-              </button>
+              </button>}
             </div>
 
             {showTeamForm && (
@@ -792,14 +794,14 @@ export default function TeamsSettingsPage() {
                       <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
                         <ShieldCheck className="h-5 w-5" aria-hidden="true" />
                       </span>
-                      <button
+                      {canManage && <button
                         type="button"
                         onClick={() => editTeam(team)}
                         className="nx-workspace-button min-h-9"
                         aria-label={`Edit ${team.name}`}
                       >
                         <Pencil className="h-4 w-4" aria-hidden="true" />
-                      </button>
+                      </button>}
                     </div>
                     <h3 className="mt-4 font-semibold">{team.name}</h3>
                     <p className="mt-1 min-h-10 text-sm text-[var(--nx-muted)]">{team.description || "No description yet."}</p>
@@ -809,21 +811,21 @@ export default function TeamsSettingsPage() {
                         {team.allowAutoAssign ? "Auto-assign on" : "Manual routing"}
                       </span>
                     </div>
-                    <button
+                    {canManage && <button
                       type="button"
                       onClick={() => void deleteTeam(team)}
                       disabled={busyKey === team.id}
                       className="mt-4 text-xs font-semibold text-rose-600 hover:text-rose-800 disabled:opacity-40"
                     >
                       Delete team
-                    </button>
+                    </button>}
                   </article>
                 ))}
               </div>
             )}
           </section>
         ) : (
-          <WorkforceConsole currentUserRole={user.role as "BUSINESS_ADMIN" | "TEAM_LEAD"} />
+          <WorkforceConsole canEdit={canManage} currentUserRole={user.role as "BUSINESS_ADMIN" | "TEAM_LEAD"} />
         )}
         </div>
       </div>
