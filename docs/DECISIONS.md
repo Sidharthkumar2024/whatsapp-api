@@ -3358,3 +3358,24 @@ Those forms are gone; each channel has one "Connect now" button.
   Appearance moves into the menu.
 - The portal's brand colour is green in light and dark. Blue marks a middle status
   (scheduled, verified, sent) so it never looks the same as a finished one.
+
+## ADR-128 — Shared settings, consent and demos (2026-12-24)
+
+- Currency and default language belong to the workspace, so only its admins change
+  them. Agents and team leads still pick the language of their own browser.
+- The five AI helpers in a chat cost money and need the reply permission. They never
+  read campaign messages that are hidden from the inbox.
+- Editing a contact cannot clear an opt-out. Only `POST /contacts/:id/opt-in` can,
+  because it asks for the customer's consent and records it. The developer API keeps
+  its documented `optedOut` field; that caller vouches for consent.
+- A deleted customer no longer appears in, or counts towards, a partner's portal.
+  Past invoices and commissions keep it.
+- Renewing an expired demo reopens it. Neither renewing nor converting a demo lifts a
+  suspension placed by the platform (`tenantSuspension.service.ts`).
+- Answering a closed chat reopens it, whichever way the reply is sent.
+- A call menu can use only an assistant from its own workspace, and a new customer can
+  be placed only under an existing partner.
+- Changes to call menus, services, products, follow-up tasks, AI visibility and report
+  schedules, and platform ticket replies, are now in the audit log.
+- Direct Meta billing is unchanged: the customer pays Meta and
+  `WALLET_BILLING_ENABLED` stays off.

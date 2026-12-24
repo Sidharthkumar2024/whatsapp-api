@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { getWebUrl } from "./platformSettings.service";
+import { suspendedByPlatform } from "./tenantSuspension.service";
 import { prisma } from "@nexaflow/db";
 import {
   ApiError,
@@ -231,13 +232,21 @@ export async function renewDemoTenant(
   const newExpiresAt = new Date();
   newExpiresAt.setDate(newExpiresAt.getDate() + expiryDays);
 
-  const updated = await prisma.demoTenant.update({
-    where: { id: demoTenantId },
-    data: {
-      expiresAt: newExpiresAt,
-      renewalCount: { increment: 1 },
-      lastRenewedAt: new Date(),
-    },
+  const updated = await prisma.$transaction(async (tx) => {
+    // The count is rechecked in the write, so two clicks cannot exceed the limit.
+    const renewed = await tx.demoTenant.updateMany({
+      where: { id: demoTenantId, renewalCount: demoTenant.renewalCount },
+      data: { expiresAt: newExpiresAt, renewalCount: { increment: 1 }, lastRenewedAt: new Date() },
+    });
+    if (!renewed.count) throw new ApiError(ErrorCodes.CONFLICT, 409, "This demo was just renewed. Refresh and check its expiry date.");
+    // Expiry suspends the workspace; a renewed demo has to open again.
+    if (!(await suspendedByPlatform(tx, demoTenant.tenantId))) {
+      await tx.tenant.updateMany({
+        where: { id: demoTenant.tenantId, status: TenantStatus.SUSPENDED },
+        data: { status: TenantStatus.ACTIVE },
+      });
+    }
+    return { expiresAt: newExpiresAt, renewalCount: demoTenant.renewalCount + 1 };
   });
 
   return {
@@ -375,13 +384,16 @@ export async function convertDemoToPaid(
 ): Promise<ConvertDemoResult> {
   const demo = await prisma.demoTenant.findUnique({
     where: { id: demoTenantId },
-    select: { id: true, tenantId: true },
+    select: { id: true, tenantId: true, tenant: { select: { status: true } } },
   });
   if (!demo) {
     throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Demo not found.");
   }
 
   const tenant = await prisma.$transaction(async (tx) => {
+    if (demo.tenant.status === TenantStatus.SUSPENDED && (await suspendedByPlatform(tx, demo.tenantId))) {
+      throw new ApiError(ErrorCodes.FORBIDDEN, 403, "The platform team suspended this workspace. Contact support to restore access.");
+    }
     await tx.demoTenant.delete({ where: { id: demo.id } });
     return tx.tenant.update({
       where: { id: demo.tenantId },

@@ -14,6 +14,7 @@ import { usePartnerTickets, type Status, type Priority } from "./usePartnerTicke
 
 type StatusFilter = "ALL" | Status;
 
+const priorityLabel = (value: string) => value[0] + value.slice(1).toLowerCase();
 const STATUS_LABEL: Record<Status, string> = {
   NEW: "New",
   OPEN: "Open",
@@ -129,7 +130,7 @@ export default function PartnerTicketsPage() {
 
       <section aria-label="Partner ticket filters" className="mb-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,12rem)_auto]">
         <label className="grid gap-1 text-sm text-[var(--nx-text)]">Search tickets<input type="search" value={search} onChange={event => setSearch(event.target.value)} className="nx-workspace-field min-h-10 w-full" placeholder="Subject or customer workspace" /></label>
-        <label className="grid gap-1 text-sm text-[var(--nx-text)]">Priority<select aria-label="Filter ticket priority" value={priorityFilter} onChange={event => setPriorityFilter(event.target.value as typeof priorityFilter)} className="nx-workspace-field nx-workspace-select min-h-10">{["ALL", "LOW", "MEDIUM", "HIGH", "URGENT"].map(value => <option key={value} value={value}>{value === "ALL" ? "All priorities" : value}</option>)}</select></label>
+        <label className="grid gap-1 text-sm text-[var(--nx-text)]">Priority<select aria-label="Filter ticket priority" value={priorityFilter} onChange={event => setPriorityFilter(event.target.value as typeof priorityFilter)} className="nx-workspace-field nx-workspace-select min-h-10">{["ALL", "LOW", "MEDIUM", "HIGH", "URGENT"].map(value => <option key={value} value={value}>{value === "ALL" ? "All priorities" : priorityLabel(value)}</option>)}</select></label>
         <button type="button" disabled={!search && filter === "ALL" && priorityFilter === "ALL"} onClick={() => { setSearch(""); setFilter("ALL"); setPriorityFilter("ALL"); }} className="nx-workspace-button min-h-10 self-end px-3">Clear filters</button>
       </section>
       {/* Filter pills */}
@@ -176,7 +177,7 @@ export default function PartnerTicketsPage() {
                   <span
                     className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${priorityColor(t.priority)}`}
                   >
-                    {t.priority}
+                    {priorityLabel(t.priority)}
                   </span>
                   <span
                     className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${statusColor(t.status)}`}
@@ -248,7 +249,7 @@ export default function PartnerTicketsPage() {
                       {(["LOW", "MEDIUM", "HIGH", "URGENT"] as const).map(
                         (p) => (
                           <option key={p} value={p}>
-                            {p}
+                            {priorityLabel(p)}
                           </option>
                         ),
                       )}

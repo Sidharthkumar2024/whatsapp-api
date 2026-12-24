@@ -118,7 +118,7 @@ beforeAll(async () => {
       userRole: req.get("x-test-role") ?? UserRole.AGENT,
       customRole: req.get("x-test-scope") ? {
         chatScope: req.get("x-test-scope"),
-        permissions: ["conversation:read", "conversation:reply"],
+        permissions: req.get("x-test-read-only") ? ["conversation:read"] : ["conversation:read", "conversation:reply"],
         maskPhone: req.get("x-test-mask") === "true",
         allowExport: true,
         signReplies: req.get("x-test-signature") === "required",
@@ -139,6 +139,13 @@ beforeAll(async () => {
 });
 
 afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+it.each(["ai-summary", "ai-reply-suggest", "ai-sentiment", "ai-extract-lead", "ai-route-agent"])("keeps paid %s away from read-only members", async (path) => {
+  const response = await fetch(`${base}/owned/${path}`, {
+    method: "POST", headers: { "content-type": "application/json", "x-test-scope": "ALL", "x-test-read-only": "1" }, body: "{}",
+  });
+  expect(response.status).toBe(403);
+});
 
 describe("Inbox approved-template availability diagnostics", () => {
   it.each([

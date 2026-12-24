@@ -91,12 +91,20 @@ function assertValidGraph(nodes: CallNode[]): void {
   }
 }
 
+async function assertOwnAssistant(tenantId: string, assistantId?: string | null): Promise<void> {
+  if (!assistantId) return;
+  if (!(await prisma.callAssistant.findFirst({ where: { id: assistantId, tenantId }, select: { id: true } }))) {
+    throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Call assistant not found.");
+  }
+}
+
 export async function createCallFlow(
   tenantId: string,
   input: { name: string; description?: string | null; assistantId?: string | null; nodes?: CallNode[] },
 ): Promise<CallFlowDetail> {
   const nodes = input.nodes && input.nodes.length > 0 ? input.nodes : buildStarterCallFlow().nodes;
   assertValidGraph(nodes);
+  await assertOwnAssistant(tenantId, input.assistantId);
   const row = await prisma.callFlow.create({
     data: {
       tenantId,
@@ -116,6 +124,7 @@ export async function updateCallFlow(
   input: CallFlowInput,
 ): Promise<CallFlowDetail> {
   await findScoped(tenantId, id);
+  await assertOwnAssistant(tenantId, input.assistantId);
   const data: Record<string, unknown> = {};
   if (input.name !== undefined) data.name = input.name.trim();
   if (input.description !== undefined) data.description = input.description?.trim() || null;
@@ -125,11 +134,11 @@ export async function updateCallFlow(
     assertValidGraph(input.nodes);
     data.nodes = JSON.stringify(input.nodes);
   }
-  const row = await prisma.callFlow.update({ where: { id }, data });
+  const row = await prisma.callFlow.update({ where: { id, tenantId }, data });
   return { ...summarize(row as CallFlowRow), nodes: parseNodes((row as CallFlowRow).nodes) };
 }
 
 export async function deleteCallFlow(tenantId: string, id: string): Promise<void> {
   await findScoped(tenantId, id);
-  await prisma.callFlow.delete({ where: { id } });
+  await prisma.callFlow.delete({ where: { id, tenantId } });
 }

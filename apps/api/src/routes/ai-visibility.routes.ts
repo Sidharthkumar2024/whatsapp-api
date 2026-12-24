@@ -3,6 +3,7 @@
 // check, and read the report summary. Gated by the aiStudio feature.
 // ============================================================================
 
+import { auditAfter } from "../middleware/auditAfter";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { prisma } from "@nexaflow/db";
@@ -80,6 +81,7 @@ const createSchema = z.object({
 
 router.post(
   "/",
+  auditAfter("CREATE", "AiVisibilityQuery"),
   requirePermission(Permissions.CAMPAIGN_CREATE),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
@@ -106,6 +108,7 @@ router.post(
 
 router.delete(
   "/:id",
+  auditAfter("DELETE", "AiVisibilityQuery"),
   requirePermission(Permissions.CAMPAIGN_CREATE),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {

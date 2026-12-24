@@ -121,7 +121,7 @@ router.post(
 
 // Import products from the linked Meta catalog (creds-gated: needs a Meta connection).
 router.post(
-  "/catalogs/:id/sync",
+  "/catalogs/:id/sync", auditAfter("UPDATE", "CommerceCatalog"),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const metaCatalogId = await requireMetaCatalogId(req.tenantId!, req.params.id);
@@ -147,7 +147,7 @@ router.get(
 );
 
 router.post(
-  "/catalogs/:id/products",
+  "/catalogs/:id/products", auditAfter("CREATE", "CatalogProduct"),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = productSchema.parse(req.body);

@@ -8,6 +8,7 @@ import {
   RequestWithAuth,
 } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
+import { auditAfter } from "../middleware/auditAfter";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
   deleteCall,
@@ -501,7 +502,7 @@ router.post("/flows", async (req: RequestWithAuth, res: Response, next: NextFunc
   }
 });
 
-router.patch("/flows/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.patch("/flows/:id", auditAfter("UPDATE", "CallFlow"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = updateFlowSchema.parse(req.body);
     res.json({ success: true, data: await updateCallFlow(req.tenantId!, req.params.id, body) });
@@ -510,7 +511,7 @@ router.patch("/flows/:id", async (req: RequestWithAuth, res: Response, next: Nex
   }
 });
 
-router.delete("/flows/:id", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+router.delete("/flows/:id", auditAfter("DELETE", "CallFlow"), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     await deleteCallFlow(req.tenantId!, req.params.id);
     res.json({ success: true });

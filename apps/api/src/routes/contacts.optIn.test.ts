@@ -189,13 +189,13 @@ describe("operator-confirmed contact opt-in", () => {
     expect(mocks.dispatchFlowTriggers).not.toHaveBeenCalled();
   });
 
-  it("does not emit opt-in for a legacy contact PATCH", async () => {
+  it("does not let a contact edit clear an opt-out", async () => {
     expect((await fetch(base, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ optedOut: false }),
-    })).status).toBe(200);
-    expect(contact.optedOut).toBe(false);
+    })).status).toBe(409);
+    expect(contact.optedOut).toBe(true);
     expect(mocks.dispatchFlowTriggers).not.toHaveBeenCalled();
   });
 });

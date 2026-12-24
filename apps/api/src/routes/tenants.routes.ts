@@ -187,6 +187,12 @@ router.post("/", async (req: RequestWithAuth, res: Response, next: NextFunction)
       }
     }
 
+    if (body.parentTenantId && !(await prisma.tenant.findFirst({
+      where: { id: body.parentTenantId, type: TenantType.WHITE_LABEL, status: { not: TenantStatus.DELETED } }, select: { id: true },
+    }))) {
+      throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Partner not found.");
+    }
+
     const passwordHash = await authService.hashPassword(body.adminPassword);
     const isPartner = body.type === TenantType.WHITE_LABEL;
     const adminRole = isPartner

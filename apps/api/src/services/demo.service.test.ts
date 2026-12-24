@@ -33,6 +33,7 @@ vi.mock("./auth.service", () => ({
 
 import {
   cleanupExpiredDemos,
+  convertDemoToPaid,
   createDemoTenant,
   deleteDemoTenant,
   getDemoTenant,
@@ -97,16 +98,33 @@ describe("renewDemoTenant", () => {
     await expect(renewDemoTenant("d1")).rejects.toThrow(/maximum renewal/i);
   });
 
-  it("extends expiry and increments the renewal count", async () => {
-    mocks.demoFindUnique.mockResolvedValue({ id: "d1", renewalCount: 1 });
-    mocks.demoUpdate.mockResolvedValue({
-      expiresAt: new Date("2026-12-01T00:00:00.000Z"),
-      renewalCount: 2,
-    });
-    const res = await renewDemoTenant("d1");
-    expect(res.renewalCount).toBe(2);
-    expect(mocks.demoUpdate).toHaveBeenCalledOnce();
+  it("extends expiry, reopens an expired demo, and respects a platform suspension", async () => {
+    mocks.demoFindUnique.mockResolvedValue({ id: "d1", tenantId: "t1", renewalCount: 1 });
+    const tenantUpdate = vi.fn();
+    const suspension = vi.fn().mockResolvedValue(null);
+    const renew = vi.fn().mockResolvedValue({ count: 1 });
+    mocks.transaction.mockImplementation(async (work: (t: unknown) => unknown) => work({
+      demoTenant: { updateMany: renew }, tenant: { updateMany: tenantUpdate }, auditLog: { findFirst: suspension },
+    }));
+    expect((await renewDemoTenant("d1")).renewalCount).toBe(2);
+    expect(tenantUpdate).toHaveBeenCalledWith({ where: { id: "t1", status: "SUSPENDED" }, data: { status: "ACTIVE" } });
+    tenantUpdate.mockClear();
+    suspension.mockResolvedValue({ resource: "Tenant" });
+    await renewDemoTenant("d1");
+    expect(tenantUpdate).not.toHaveBeenCalled();
+    renew.mockResolvedValue({ count: 0 });
+    await expect(renewDemoTenant("d1")).rejects.toThrow("just renewed");
   });
+});
+
+it("does not convert a demo that the platform suspended", async () => {
+  mocks.demoFindUnique.mockResolvedValue({ id: "d1", tenantId: "t1", tenant: { status: "SUSPENDED" } });
+  const remove = vi.fn();
+  mocks.transaction.mockImplementation(async (work: (t: unknown) => unknown) => work({
+    demoTenant: { delete: remove }, auditLog: { findFirst: async () => ({ resource: "ComplianceEscalation" }) },
+  }));
+  await expect(convertDemoToPaid("d1")).rejects.toThrow("platform team");
+  expect(remove).not.toHaveBeenCalled();
 });
 
 describe("deleteDemoTenant", () => {

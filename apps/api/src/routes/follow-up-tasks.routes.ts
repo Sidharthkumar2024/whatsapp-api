@@ -11,6 +11,7 @@
 // role-agnostic and accepts an explicit assigneeId pin from the route.
 // ============================================================================
 
+import { auditAfter } from "../middleware/auditAfter";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
@@ -162,6 +163,7 @@ router.get(
 
 router.patch(
   "/:id",
+  auditAfter("UPDATE", "follow_up_task"),
   requirePermission(Permissions.CONVERSATION_REPLY),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
@@ -199,6 +201,7 @@ router.patch(
 
 router.post(
   "/:id/complete",
+  auditAfter("UPDATE", "follow_up_task"),
   requirePermission(Permissions.CONVERSATION_REPLY),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
@@ -217,6 +220,7 @@ router.post(
 
 router.post(
   "/:id/cancel",
+  auditAfter("UPDATE", "follow_up_task"),
   requirePermission(Permissions.CONVERSATION_REPLY),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {

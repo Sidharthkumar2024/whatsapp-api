@@ -221,6 +221,11 @@ describe("partner customer provisioning", () => {
     expect((await write(`${base}/customer-1/status`, "PATCH", { status: "ACTIVE" })).status).toBe(200);
   });
 
+  it("leaves deleted customers out of the list", async () => {
+    expect((await fetch(base)).status).toBe(200);
+    expect(mocks.customerList).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ status: { not: "DELETED" } }) }));
+  });
+
   it("never revives a deleted customer", async () => {
     mocks.customerLookup.mockResolvedValue({ ...customer, status: "DELETED" });
     expect((await write(`${base}/customer-1/status`, "PATCH", { status: "ACTIVE" })).status).toBe(404);

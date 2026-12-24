@@ -1239,6 +1239,7 @@ router.post(
         data: {
           agentId: conversation.agentId ?? req.userId,
           lastMessageAt: now,
+          isActive: true,
           ...answeredFields(conversation, now),
         },
         include: {
@@ -1320,6 +1321,7 @@ router.post(
         data: {
           agentId: conversation.agentId ?? req.userId,
           lastMessageAt: now,
+          isActive: true,
           ...answeredFields(conversation, now),
         },
         include: { contact: true, agent: { select: { id: true, name: true } } },
@@ -1402,6 +1404,7 @@ const aiSummarySchema = z.object({
 
 router.post(
   "/:id/ai-summary",
+  requirePermission(Permissions.CONVERSATION_REPLY),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const { focus } = aiSummarySchema.parse(req.body ?? {});
@@ -1426,7 +1429,7 @@ router.post(
       // 40 internally but we cap here too so the prismaRead read stays
       // bounded regardless of conversation length.
       const recent = await prismaRead.message.findMany({
-        where: { conversationId: conversation.id },
+        where: { conversationId: conversation.id, hiddenInInbox: false },
         orderBy: { createdAt: "desc" },
         take: 40,
         select: { content: true, direction: true, createdAt: true },
@@ -1482,7 +1485,7 @@ async function loadConversationForAi(args: {
   });
   if (!convo) return null;
   const recent = await prismaRead.message.findMany({
-    where: { conversationId: convo.id },
+    where: { conversationId: convo.id, hiddenInInbox: false },
     orderBy: { createdAt: "desc" },
     take: 40,
     select: { content: true, direction: true },
@@ -1501,6 +1504,7 @@ const replySuggestSchema = z.object({
 
 router.post(
   "/:id/ai-reply-suggest",
+  requirePermission(Permissions.CONVERSATION_REPLY),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const { languageHint } = replySuggestSchema.parse(req.body ?? {});
@@ -1529,6 +1533,7 @@ router.post(
 
 router.post(
   "/:id/ai-sentiment",
+  requirePermission(Permissions.CONVERSATION_REPLY),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const loaded = await loadConversationForAi({
@@ -1565,6 +1570,7 @@ const extractLeadSchema = z.object({
 
 router.post(
   "/:id/ai-extract-lead",
+  requirePermission(Permissions.CONVERSATION_REPLY),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const { fields } = extractLeadSchema.parse(req.body ?? {});
@@ -1609,6 +1615,7 @@ router.post(
  */
 router.post(
   "/:id/ai-route-agent",
+  requirePermission(Permissions.CONVERSATION_REPLY),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       if (req.userRole !== "BUSINESS_ADMIN" && req.userRole !== "TEAM_LEAD") {

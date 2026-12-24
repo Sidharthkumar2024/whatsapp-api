@@ -1,3 +1,4 @@
+import { auditAfter } from "../middleware/auditAfter";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { ApiError, ErrorCodes, Permissions, RolePermissions, UserRole } from "@nexaflow/shared";
@@ -128,6 +129,7 @@ router.get(
 
 router.put(
   "/report-schedule",
+  auditAfter("UPDATE", "ReportSchedule"),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = reportScheduleSchema.parse(req.body);

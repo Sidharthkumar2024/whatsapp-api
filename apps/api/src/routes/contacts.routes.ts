@@ -424,6 +424,11 @@ router.patch(
       if (!existing) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Contact not found.");
       }
+      // Clearing an opt-out needs the customer's consent, which only the
+      // opt-in route asks for and records.
+      if (body.optedOut === false && existing.optedOut) {
+        throw new ApiError(ErrorCodes.CONFLICT, 409, "This contact opted out. Confirm their consent to subscribe them again.");
+      }
       const updated = await prisma.contact.update({
         where: { id: existing.id },
         data: {
@@ -432,11 +437,7 @@ router.patch(
             : body.optedInAt === null ? null : new Date(body.optedInAt),
           customFields: body.customFields ? JSON.stringify(body.customFields) : undefined,
           optedOutAt:
-            body.optedOut === true
-              ? new Date()
-              : body.optedOut === false
-                ? null
-                : undefined,
+            body.optedOut === true && !existing.optedOut ? new Date() : undefined,
         },
       });
       await logAudit({

@@ -8,6 +8,7 @@ import {
   RequestWithAuth,
 } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
+import { auditAfter } from "../middleware/auditAfter";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { requireFeature } from "../services/features.service";
 
@@ -101,7 +102,7 @@ router.patch(
 
 router.delete(
   "/:id",
-  requirePermission(Permissions.CONTACT_DELETE),
+  requirePermission(Permissions.CONTACT_DELETE), auditAfter("DELETE", "Service"),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const existing = await prisma.service.findFirst({

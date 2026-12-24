@@ -2087,9 +2087,12 @@ function AppShellContent({
   const languageLocked = languageSettings
     ? !languageSettings.setting.canUpdatePreference
     : false;
-  const currencyLocked = currencySettings
+  // Currency and the default language belong to the whole workspace. Other
+  // members can still pick a language for their own browser.
+  const canSetWorkspaceDefaults = ["BUSINESS_ADMIN", "WHITE_LABEL_ADMIN", "SUPER_ADMIN"].includes(user.role);
+  const currencyLocked = !canSetWorkspaceDefaults || (currencySettings
     ? !currencySettings.setting.canUpdatePreference
-    : false;
+    : false);
 
   useEffect(() => {
     if (!user.tenantId) return;
@@ -2182,7 +2185,7 @@ function AppShellContent({
 
   const handleLocaleChange = useCallback(
     (locale: string) => {
-      if (!languageSettings?.setting.canUpdatePreference) return;
+      if (!canSetWorkspaceDefaults || !languageSettings?.setting.canUpdatePreference) return;
       void updateLanguagePreference(locale, locale === "en" ? "en-IN" : locale)
         .then((settings) => {
           setLanguageSettings(settings);
@@ -2197,7 +2200,7 @@ function AppShellContent({
           // to the last saved tenant preference if the save could not complete.
         });
     },
-    [configureLanguages, languageSettings?.setting.canUpdatePreference],
+    [canSetWorkspaceDefaults, configureLanguages, languageSettings?.setting.canUpdatePreference],
   );
 
   const handleCurrencyChange = useCallback(

@@ -15,6 +15,7 @@ import { CustomerToolAvailabilityEditor } from "../../src/components/CustomerToo
 import { CUSTOMER_TOOL_POLICY_SLUG, isCustomerToolPolicySlug } from "../../src/lib/customerToolPresentation";
 import { plainWords } from "../../src/lib/utils";
 
+const TYPE_LABEL: Record<string, string> = { PAGE: "Page", BLOG: "Blog post", FAQ: "FAQ", TESTIMONIAL: "Testimonial", LEGAL: "Legal page", SEO_META: "SEO details" };
 const TYPES = ["PAGE", "BLOG", "FAQ", "TESTIMONIAL", "LEGAL", "SEO_META"] as const;
 const STATUSES = ["DRAFT", "PUBLISHED", "ARCHIVED"] as const;
 
@@ -349,7 +350,7 @@ function CmsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
           <label className="mt-3 block text-sm font-medium text-slate-700">
             Type
             <select disabled={Boolean(editingId)} value={type} onChange={(e) => setType(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-2 py-1.5 text-sm disabled:bg-slate-100">
-              {TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+              {TYPES.map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
             </select>
           </label>
           {type === "TESTIMONIAL" && <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
@@ -407,7 +408,7 @@ function CmsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
             <label className="text-sm font-medium text-slate-700">Filter type</label>
             <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className="rounded-xl border border-slate-300 px-2 py-1.5 text-sm">
               <option value="">All</option>
-              {TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+              {TYPES.map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
             </select>
           </div>
           <div className="space-y-3">
@@ -417,7 +418,7 @@ function CmsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
                 <div className="flex items-center justify-between">
                   <div>
                     <span className="text-sm font-medium text-slate-800">{c.title}</span>
-                    <span className="ml-2 text-xs text-slate-400">{c.type} · /{c.slug} · {c.locale}</span>
+                    <span className="ml-2 text-xs text-slate-400">{TYPE_LABEL[c.type] ?? c.type} · /{c.slug} · {c.locale}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${STATUS_STYLES[c.status]}`}>{plainWords(c.status)}</span>

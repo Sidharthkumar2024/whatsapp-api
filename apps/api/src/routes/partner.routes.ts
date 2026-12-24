@@ -1,3 +1,4 @@
+import { suspendedByPlatform } from "../services/tenantSuspension.service";
 import { queryBoolean } from "../lib/queryBoolean";
 import { planPeriodEnd } from "../lib/planPeriod";
 import { getPartnerPricingCatalog } from "../services/partnerPricingCatalog.service";
@@ -156,6 +157,11 @@ function childTenantWhere(partnerTenantId: string) {
     parentTenantId: partnerTenantId,
     type: TenantType.BUSINESS,
   };
+}
+
+/** Customers the partner can still see and manage: a deleted one is gone. */
+function currentCustomerWhere(partnerTenantId: string) {
+  return { ...childTenantWhere(partnerTenantId), status: { not: TenantStatus.DELETED } };
 }
 
 const customerTenantSelect = {
@@ -396,7 +402,7 @@ router.get(
         pendingTasks,
         activeSubscriptions,
       ] = await Promise.all([
-        prisma.tenant.count({ where: childTenantWhere(partner.id) }),
+        prisma.tenant.count({ where: currentCustomerWhere(partner.id) }),
         prisma.tenant.count({
           where: {
             ...childTenantWhere(partner.id),
@@ -425,6 +431,7 @@ router.get(
               where: {
                 tenantId: { in: childIds },
                 status: SubscriptionStatus.ACTIVE,
+                tenant: { status: { not: TenantStatus.DELETED } },
               },
               orderBy: { updatedAt: "desc" },
               select: {
@@ -500,7 +507,7 @@ router.get(
         .parse(req.query);
 
       const where = {
-        ...childTenantWhere(partner.id),
+        ...currentCustomerWhere(partner.id),
         ...(q.search
           ? {
               OR: [
@@ -1132,7 +1139,7 @@ router.patch(
       const start = new Date();
       const updated = await prisma.$transaction(async (tx) => {
         await lockTenantPlans(tx, req.params.customerId);
-        const customerWhere = { id: req.params.customerId, ...childTenantWhere(partner.id) };
+        const customerWhere = { id: req.params.customerId, ...currentCustomerWhere(partner.id) };
         const customer = await tx.tenant.findFirst({
           where: customerWhere,
           select: customerPortfolioSelect,
@@ -1251,16 +1258,7 @@ router.patch(
         if (customer.status === TenantStatus.DELETED) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Customer not found.");
         if (body.status === TenantStatus.ACTIVE && customer.status === TenantStatus.SUSPENDED && !customer.partnerActivationSuspendedAt) {
           // A suspension by the platform can only be lifted by the platform.
-          const suspension = await tx.auditLog.findFirst({
-            where: {
-              resourceId: customer.id,
-              resource: { in: ["Tenant", "ComplianceEscalation", "PartnerCustomerStatus"] },
-              OR: [{ newValues: { contains: '"status":"SUSPENDED"' } }, { newValues: { contains: '"stage":"SUSPEND"' } }],
-            },
-            orderBy: { createdAt: "desc" },
-            select: { resource: true },
-          });
-          if (suspension && suspension.resource !== "PartnerCustomerStatus") {
+          if (await suspendedByPlatform(tx, customer.id)) {
             throw new ApiError(ErrorCodes.FORBIDDEN, 403, "The platform team suspended this customer. Contact support to restore access.");
           }
         }
@@ -1325,7 +1323,7 @@ router.post(
       const customer = await prisma.tenant.findFirst({
         where: {
           id: req.params.customerId,
-          ...childTenantWhere(partner.id),
+          ...currentCustomerWhere(partner.id),
         },
         select: {
           id: true,
@@ -1690,7 +1688,7 @@ router.get(
       const partner = await assertPartnerTenant(req.tenantId!);
       const childIds = (
         await prisma.tenant.findMany({
-          where: childTenantWhere(partner.id),
+          where: currentCustomerWhere(partner.id),
           select: { id: true },
         })
       ).map((t) => t.id);
@@ -1920,7 +1918,7 @@ router.get(
           },
         }),
         prisma.tenant.findMany({
-          where: childTenantWhere(partner.id),
+          where: currentCustomerWhere(partner.id),
           orderBy: { name: "asc" },
           select: { id: true, name: true, status: true },
         }),
@@ -2099,7 +2097,7 @@ router.get(
     try {
       const partner = await assertPartnerTenant(req.tenantId!);
       const children = await prisma.tenant.findMany({
-        where: childTenantWhere(partner.id),
+        where: currentCustomerWhere(partner.id),
         select: { id: true, name: true },
       });
       const childIds = children.map((c) => c.id);

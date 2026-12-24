@@ -5,6 +5,8 @@
 
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
+import { UserRole } from "@nexaflow/shared";
+import { requireRole } from "../middleware/rbac";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 import {
@@ -32,7 +34,8 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
 });
 
 // PATCH /api/v1/language-settings
-router.patch("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+// The choice applies to everyone in the workspace, so only its admins change it.
+router.patch("/", requireRole(UserRole.BUSINESS_ADMIN, UserRole.WHITE_LABEL_ADMIN, UserRole.SUPER_ADMIN), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = preferenceSchema.parse(req.body);
     const row = await setTenantLanguagePreference({

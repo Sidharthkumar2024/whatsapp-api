@@ -92,12 +92,17 @@ router.post(
         content: body.content,
         internalNote: body.internalNote,
       });
+      const ticket = await getPlatformTicket(req.params.id);
+      await logAudit({
+        tenantId: ticket?.tenantId ?? null, userId: req.userId!, action: body.internalNote ? "ANNOTATE" : "REPLY",
+        resource: "SupportTicket", resourceId: req.params.id,
+        newValues: { messageId: message.id, internalNote: body.internalNote ?? false }, ...extractRequestMeta(req),
+      });
       res.status(201).json({ success: true, data: message });
       // Fire-and-forget: a customer-visible reply notifies the ticket tenant's
       // admins. Never blocks or fails the reply (already sent above).
       if (!body.internalNote) {
         void (async () => {
-          const ticket = await getPlatformTicket(req.params.id);
           if (!ticket) return;
           await notifyTenantRoles({
             tenantId: ticket.tenantId,
