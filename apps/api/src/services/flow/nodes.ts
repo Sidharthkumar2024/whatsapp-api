@@ -500,7 +500,7 @@ const agentTransferHandler: NodeHandler = {
     if (!ctx.conversationId) {
       return { nextNodeId: node.next ?? null, trail: { skipped: "no conversation" } };
     }
-    const agentId = await pickNextAgent(ctx.tenantId);
+    const agentId = await pickNextAgent(ctx.tenantId, { conversationId: ctx.conversationId });
     if (!agentId) {
       return { nextNodeId: node.next ?? null, trail: { skipped: "no eligible agent" } };
     }

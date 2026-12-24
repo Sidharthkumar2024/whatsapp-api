@@ -13,9 +13,9 @@ import { useTurns } from "./useTurns";
 
 const ICONS: Record<string, LucideIcon> = { "property-portals": Building2, indiamart: Store, "website-forms": FileInput };
 const RINGS = [
-  { reach: .345, seconds: 80, items: INTEGRATION_PAGES.slice(0, 3) },
-  { reach: .67, seconds: -110, items: INTEGRATION_PAGES.slice(3, 9) },
-  { reach: 1, seconds: 140, items: INTEGRATION_PAGES.slice(9) },
+  { reach: .345, seconds: 80, items: INTEGRATION_PAGES.slice(0, 4) },
+  { reach: .67, seconds: -110, items: INTEGRATION_PAGES.slice(4, 13) },
+  { reach: 1, seconds: 140, items: INTEGRATION_PAGES.slice(13) },
 ];
 const BADGES = RINGS.flatMap(({ reach, seconds, items }, ring) => items.map((item, index) => ({ item, reach, seconds, angle: Math.PI * 2 * index / items.length + ring * .44 })));
 const place = (angle: number) => [Math.cos(angle).toFixed(4), Math.sin(angle).toFixed(4)];

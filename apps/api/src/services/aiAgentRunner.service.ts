@@ -16,6 +16,7 @@ import {
 } from "./knowledgeBaseEmbedding.service";
 import { assertCanAffordAi, debitAi } from "./billing.service";
 import { assertAiSpendAllowed } from "./aiLimits.service";
+import { CLAUDE_FAST_MODEL, claudeLimits, claudeText, currentClaudeModel, modelPrice } from "./claudeModels";
 
 // T-052 slice 2: AI Agent runtime.
 //
@@ -39,24 +40,6 @@ import { assertAiSpendAllowed } from "./aiLimits.service";
 const MAX_HISTORY_MESSAGES = 12;
 const MAX_KB_RESULTS = 8;
 const MAX_KB_SNIPPET_CHARS = 600;
-
-// Pricing (USD per token) — used purely for AiUsage cost tracking, not for
-// blocking; the wallet debit happens via `debitAi`.
-const PRICING: Record<string, { input: number; output: number }> = {
-  // Claude 3.5 / 3 family
-  "claude-3-5-sonnet-latest": { input: 3 / 1_000_000, output: 15 / 1_000_000 },
-  "claude-3-5-haiku-latest": { input: 0.8 / 1_000_000, output: 4 / 1_000_000 },
-  "claude-3-opus-latest": { input: 15 / 1_000_000, output: 75 / 1_000_000 },
-  // OpenAI
-  "gpt-4o": { input: 2.5 / 1_000_000, output: 10 / 1_000_000 },
-  "gpt-4o-mini": { input: 0.15 / 1_000_000, output: 0.6 / 1_000_000 },
-  "gpt-4-turbo": { input: 10 / 1_000_000, output: 30 / 1_000_000 },
-  "gpt-3.5-turbo": { input: 0.5 / 1_000_000, output: 1.5 / 1_000_000 },
-};
-
-function priceOf(model: string): { input: number; output: number } {
-  return PRICING[model] ?? { input: 0, output: 0 };
-}
 
 let anthropicClient: Anthropic | null = null;
 let openaiClient: OpenAI | null = null;
@@ -280,14 +263,15 @@ async function callLlm(args: LlmCallArgs): Promise<LlmCallResult> {
     if (!client) throw new Error("anthropic_unavailable");
     const response = await client.messages.create({
       model: args.model,
-      max_tokens: args.maxTokens,
-      temperature: args.temperature,
+      ...claudeLimits(args.model, args.maxTokens, args.temperature),
       system: args.system,
       messages: args.history.map((m) => ({ role: m.role, content: m.content })),
     });
-    const textBlock = response.content.find((c) => c.type === "text");
+    const reply = claudeText(response);
+    // A declined or cut-off answer goes to the agent's fallback, uncharged.
+    if (!reply.trim()) throw new Error(`claude_no_answer:${response.stop_reason}`);
     return {
-      reply: textBlock?.type === "text" ? textBlock.text : "",
+      reply,
       inputTokens: response.usage.input_tokens,
       outputTokens: response.usage.output_tokens,
     };
@@ -319,12 +303,12 @@ function pickProvider(
   const desired = agent.provider as "anthropic" | "openai";
   const desiredOk =
     desired === "anthropic" ? getAnthropic() !== null : getOpenAi() !== null;
-  if (desiredOk) return { provider: desired, model: agent.model };
+  if (desiredOk) return { provider: desired, model: desired === "anthropic" ? currentClaudeModel(agent.model) : agent.model };
 
   // Fall back to whichever provider IS configured. We can't honor the
   // exact model, so pick a sensible default for the fallback provider.
   if (desired === "openai" && getAnthropic()) {
-    return { provider: "anthropic", model: "claude-3-5-haiku-latest" };
+    return { provider: "anthropic", model: CLAUDE_FAST_MODEL };
   }
   if (desired === "anthropic" && getOpenAi()) {
     return { provider: "openai", model: "gpt-4o-mini" };
@@ -492,7 +476,7 @@ export async function runAgent(input: RunAgentInput): Promise<AgentRunResult> {
   // are debited from AI credits. Best-effort — a logging failure must not
   // suppress the reply that the LLM already produced.
   try {
-    const pricing = priceOf(used.model);
+    const pricing = modelPrice(used.model) ?? { input: 0, output: 0 };
     const costInCents = Math.ceil(
       (llmResult!.inputTokens * pricing.input +
         llmResult!.outputTokens * pricing.output) *

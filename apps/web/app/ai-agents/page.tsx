@@ -90,12 +90,12 @@ const MODEL_PRESETS: Record<
   anthropic: [
     {
       label: "Fast support",
-      model: "claude-3-5-haiku-latest",
+      model: "claude-haiku-5-5",
       hint: "Quick, concise WhatsApp responses.",
     },
     {
       label: "High reasoning",
-      model: "claude-3-5-sonnet-latest",
+      model: "claude-sonnet-5-6",
       hint: "Richer reasoning with KB grounding.",
     },
   ],
@@ -139,8 +139,8 @@ const FALLBACK_LABEL: Record<Fallback, string> = {
   SILENT: "Stay silent",
 };
 const FALLBACK_HELP: Record<Fallback, string> = {
-  ESCALATE_TO_HUMAN: "Transfer unresolved conversations to an agent.",
-  SEND_TEMPLATE: "Return a named template id for a downstream template send.",
+  ESCALATE_TO_HUMAN: "Pause the bot in this chat and alert your team.",
+  SEND_TEMPLATE: "Send the text of an approved template, then hand the chat to your team.",
   SILENT: "Do nothing if the model cannot answer safely.",
 };
 const AGENT_STATUS_LABELS: Record<AgentStatus, string> = {
@@ -165,8 +165,8 @@ function emptyDraft() {
     name: "",
     description: "",
     persona: "You are a helpful assistant for our business. Be concise and friendly.",
-    provider: "openai" as Provider,
-    model: "gpt-4o-mini",
+    provider: "anthropic" as Provider,
+    model: "claude-haiku-5-5",
     temperature: 0.7,
     maxTokens: 800,
     knowledgeBaseId: "",
@@ -177,6 +177,32 @@ function emptyDraft() {
     fallbackBehavior: "ESCALATE_TO_HUMAN" as Fallback,
     fallbackTemplateId: "",
   };
+}
+
+interface FallbackTemplate { id: string; name: string; language: string; bodyText: string }
+
+function FallbackTemplateSelect({ value, onChange }: { value: string; onChange: (id: string) => void }) {
+  const [rows, setRows] = useState<FallbackTemplate[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let current = true;
+    api.get<FallbackTemplate[]>("/api/v1/ai-agents/fallback-templates")
+      .then((data) => { if (current) setRows(data); })
+      .catch(() => { if (current) setFailed(true); });
+    return () => { current = false; };
+  }, []);
+  const chosen = rows?.find((row) => row.id === value);
+  return <>
+    <select required value={chosen || !rows ? value : ""} onChange={(event) => onChange(event.target.value)} className="nx-workspace-field nx-workspace-select mt-2 min-h-11 w-full rounded-lg">
+      <option value="">{rows || failed ? "Choose a template" : "Loading templates…"}</option>
+      {!rows && value && <option value={value}>Saved template</option>}
+      {rows?.map((row) => <option key={row.id} value={row.id}>{row.name} ({row.language})</option>)}
+    </select>
+    <span className="mt-1 block text-xs font-normal text-[var(--nx-muted)]">
+      {failed ? "Templates could not be loaded. Reopen this form to try again."
+        : chosen ? chosen.bodyText : rows && !rows.length ? "You have no approved text template without variables yet." : "Approved text templates without variables."}
+    </span>
+  </>;
 }
 
 function providerForModel(model: string): Provider {
@@ -396,7 +422,7 @@ export default function AiAgentsPage() {
       return "Knowledge Top K must be between 1 and 20.";
     }
     if (body.fallbackBehavior === "SEND_TEMPLATE" && !body.fallbackTemplateId) {
-      return "Fallback template id is required when fallback is SEND_TEMPLATE.";
+      return "Choose the template to send when the bot cannot answer.";
     }
     return null;
   }
@@ -805,6 +831,7 @@ export default function AiAgentsPage() {
                   step="any"
                   min="0"
                   max="2"
+                  disabled={/^claude-\w+-5/.test(draft.model)}
                   value={draft.temperature}
                   onChange={(e) =>
                     setDraft((d) => ({
@@ -814,6 +841,7 @@ export default function AiAgentsPage() {
                   }
                   className="nx-workspace-field mt-2 min-h-11 w-full rounded-lg"
                 />
+                {/^claude-\w+-5/.test(draft.model) && <span className="mt-1 block text-xs text-[var(--nx-muted)]">This Claude model sets it for itself.</span>}
               </label>
               <label className="block min-w-0 text-sm font-medium text-[var(--nx-text)]">
                 Max tokens
@@ -1030,19 +1058,8 @@ export default function AiAgentsPage() {
               </label>
               {draft.fallbackBehavior === "SEND_TEMPLATE" && (
                 <label className="block min-w-0 text-sm font-medium text-[var(--nx-text)]">
-                  Fallback template id
-                  <input
-                    value={draft.fallbackTemplateId}
-                    onChange={(e) =>
-                      setDraft((d) => ({
-                        ...d,
-                        fallbackTemplateId: e.target.value,
-                      }))
-                    }
-                    className="nx-workspace-field mt-2 min-h-11 w-full rounded-lg"
-                    placeholder="tmpl_..."
-                    required
-                  />
+                  Template to send
+                  <FallbackTemplateSelect value={draft.fallbackTemplateId} onChange={(fallbackTemplateId) => setDraft((d) => ({ ...d, fallbackTemplateId }))} />
                 </label>
               )}
             </div>

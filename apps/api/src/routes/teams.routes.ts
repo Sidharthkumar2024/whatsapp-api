@@ -6,10 +6,10 @@
 
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
-import { UserRole } from "@nexaflow/shared";
+import { Permissions, UserRole } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
 import { redisRateLimit } from "../middleware/redisRateLimit";
-import { requireRole } from "../middleware/rbac";
+import { requirePermission, requireRole } from "../middleware/rbac";
 import {
   createTeam,
   deleteTeam,
@@ -70,6 +70,10 @@ const updateMemberSchema = z
   .refine((body) => Object.keys(body).length > 0, {
     message: "At least one member field is required.",
   });
+
+// A team lead whose custom role drops "Manage team" can look but not change (ADR-073).
+const manageTeam = requirePermission(Permissions.WORKFORCE_MANAGE);
+router.use((req: RequestWithAuth, res: Response, next: NextFunction) => (req.method === "GET" ? next() : manageTeam(req, res, next)));
 
 // Business workspace member lifecycle. These routes intentionally live under
 // /teams so one settings screen can manage seats and primary team assignment.

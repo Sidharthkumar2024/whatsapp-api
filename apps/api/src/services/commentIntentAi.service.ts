@@ -1,20 +1,9 @@
 import { AiProviderKind, prisma, SecretScope } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { hasConfiguredAiClient, runTenantLlmJson } from "./ai.service";
+import { modelPrice } from "./claudeModels";
 
 const FEATURE = "comment_intent";
-
-// Keep the existing AI-agent usage estimates for known models. Other
-// tenant-supplied models still record tokens and requests, with no made-up cost.
-const PRICING: Record<string, { input: number; output: number }> = {
-  "claude-3-5-sonnet-latest": { input: 3 / 1_000_000, output: 15 / 1_000_000 },
-  "claude-3-5-haiku-latest": { input: 0.8 / 1_000_000, output: 4 / 1_000_000 },
-  "claude-3-opus-latest": { input: 15 / 1_000_000, output: 75 / 1_000_000 },
-  "gpt-4o": { input: 2.5 / 1_000_000, output: 10 / 1_000_000 },
-  "gpt-4o-mini": { input: 0.15 / 1_000_000, output: 0.6 / 1_000_000 },
-  "gpt-4-turbo": { input: 10 / 1_000_000, output: 30 / 1_000_000 },
-  "gpt-3.5-turbo": { input: 0.5 / 1_000_000, output: 1.5 / 1_000_000 },
-};
 
 function parseAnswer(text: string): unknown {
   const start = text.indexOf("{");
@@ -48,7 +37,7 @@ export async function runCommentIntentJson(input: { tenantId: string; system: st
       // Never log provider errors here: they may contain request credentials.
     }
     if (result) {
-      const pricing = PRICING[result.model] ?? { input: 0, output: 0 };
+      const pricing = modelPrice(result.model) ?? { input: 0, output: 0 };
       await prisma.aiUsage.create({
         data: {
           tenantId: input.tenantId,

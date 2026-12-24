@@ -16,7 +16,7 @@ import { api, ApiClientError } from "../../src/lib/api";
 
 const PROVIDERS = [
   "META", "OPENAI", "ANTHROPIC", "GEMINI", "DEEPSEEK", "GROK", "REPLICATE",
-  "RAZORPAY", "STRIPE", "PAYPAL", "PAYU", "SMTP", "CUSTOM",
+  "RAZORPAY", "STRIPE", "PAYPAL", "PAYU", "CASHFREE", "PHONEPE", "SMTP", "CUSTOM",
 ] as const;
 
 interface Secret {

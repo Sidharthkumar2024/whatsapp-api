@@ -22,6 +22,7 @@ import {
   setDefaultAgent,
   updateAgent,
 } from "../services/aiAgent.service";
+import { listApprovedTextTemplates } from "../services/conversationTemplate.service";
 import { runAgent } from "../services/aiAgentRunner.service";
 import { listNativeChannelOptions, listNativeChannelBindings, replaceNativeChannelBindings, NATIVE_AI_CHANNELS } from "../services/aiAgentChannelBinding.service";
 
@@ -88,6 +89,14 @@ router.put("/:id/channel-bindings", async (req: RequestWithAuth, res, next) => {
       newValues: { bindings: data.bindings }, ...extractRequestMeta(req) });
     res.json({ success: true, data });
   } catch (error) { next(error); }
+});
+
+// Approved templates whose text can go out by itself when the bot can't answer.
+router.get("/fallback-templates", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const templates = await listApprovedTextTemplates(req.tenantId!);
+    res.json({ success: true, data: templates.filter((row) => row.bodyParamsCount === 0).map(({ id, name, language, bodyText }) => ({ id, name, language, bodyText })) });
+  } catch (err) { next(err); }
 });
 
 // GET /api/v1/ai-agents/settings — tenant-level AI agent settings.

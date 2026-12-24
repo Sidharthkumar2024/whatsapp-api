@@ -212,7 +212,7 @@ async function transferToHuman(
   if (!ctx.conversationId) {
     return fail("TRANSFER_TO_HUMAN", "No conversation in context.");
   }
-  const agentId = await pickNextAgent(ctx.tenantId);
+  const agentId = await pickNextAgent(ctx.tenantId, { conversationId: ctx.conversationId });
   if (!agentId) {
     return fail("TRANSFER_TO_HUMAN", "No eligible human agent available.");
   }

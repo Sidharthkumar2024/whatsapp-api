@@ -5,6 +5,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   vaultFindFirst: vi.fn(),
+  vaultFindMany: vi.fn(),
+  findRun: vi.fn(),
   conversationFindFirst: vi.fn(),
   orderUpdate: vi.fn(),
   orderUpdateMany: vi.fn(),
@@ -25,14 +27,16 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@nexaflow/db", () => ({
   prisma: {
-    secretVaultEntry: { findFirst: mocks.vaultFindFirst },
+    secretVaultEntry: { findFirst: mocks.vaultFindFirst, findMany: mocks.vaultFindMany },
+    flowRun: { findFirst: mocks.findRun },
     conversation: { findFirst: mocks.conversationFindFirst },
     order: { update: mocks.orderUpdate },
     auditLog: { findFirst: mocks.findAudit },
     $transaction: mocks.transaction,
   },
 }));
-vi.mock("../lib/tokenCrypto", () => ({ decryptToken: mocks.decryptToken }));
+vi.mock("../lib/tokenCrypto", () => ({ decryptToken: mocks.decryptToken, encryptToken: (value: string) => `v1:${value}` }));
+vi.mock("./platformSettings.service", () => ({ getWebUrl: async () => "https://app.example.com" }));
 vi.mock("../lib/razorpay", () => ({
   createRazorpayPaymentLink: mocks.createLink,
   getRazorpayPaymentLink: mocks.getLink,
@@ -55,6 +59,8 @@ import {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.vaultFindMany.mockResolvedValue([]);
+  mocks.findRun.mockResolvedValue(null);
   mocks.vaultFindFirst.mockResolvedValue({
     ciphertext: "v1:blob",
     metadata: JSON.stringify({ keyId: "rzp_test_123" }),
@@ -324,5 +330,27 @@ describe("refreshPaymentStatus", () => {
     });
     expect(mocks.getLink).not.toHaveBeenCalled();
     expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("other gateways", () => {
+  const cashfree = { id: "v1", provider: "CASHFREE", last4: "1234", ciphertext: "v1:blob", metadata: JSON.stringify({ chatPayments: true, default: true, keyId: "app", live: true }) };
+  const answer = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+
+  it("creates the link with the chosen gateway, not Razorpay", async () => {
+    mocks.vaultFindMany.mockResolvedValue([cashfree]);
+    const fetchMock = vi.fn().mockResolvedValue(answer({ link_url: "https://payments.cashfree.com/links/a" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await requestPaymentInConversation({ tenantId: "t1", conversationId: "conv-1", amount: 49900, description: "Haircut", actorUserId: "u1" });
+    expect(result.paymentLinkId).toBe("cf_order-1");
+    expect(mocks.createLink).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls[0][0]).toBe("https://api.cashfree.com/pg/links");
+    vi.unstubAllGlobals();
+  });
+
+  it("refuses a currency the gateway can't take before making an order", async () => {
+    mocks.vaultFindMany.mockResolvedValue([cashfree]);
+    await expect(requestPaymentInConversation({ tenantId: "t1", conversationId: "conv-1", amount: 49900, currency: "USD", description: "Haircut", actorUserId: "u1" })).rejects.toMatchObject({ statusCode: 400 });
+    expect(mocks.createOrder).not.toHaveBeenCalled();
   });
 });

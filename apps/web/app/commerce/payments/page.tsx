@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import { PortalLoading } from "../../../src/components/PortalLoading";
 import Link from "next/link";
 
@@ -9,6 +8,8 @@ import { useEffect, useState } from "react";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api } from "../../../src/lib/api";
+import { IntegrationLogo } from "../../../src/components/IntegrationLogo";
+import { ChatGateways } from "./ChatGateways";
 import { CommerceTabs } from "../CommerceTabs";
 
 type Provider = "razorpay" | "payu";
@@ -126,10 +127,7 @@ function PaymentSetup() {
           return (
             <section key={id} aria-labelledby={`payment-provider-${id}`} className="nx-card flex flex-col p-5 sm:p-6">
               <h2 id={`payment-provider-${id}`} className="flex items-center gap-3 text-xl font-semibold">
-                <span className="flex h-10 w-16 shrink-0 items-center justify-center rounded-lg bg-white">
-                  <Image unoptimized alt="" width={id === "razorpay" ? 25 : 53} height={id === "razorpay" ? 25 : 15}
-                    src={id === "razorpay" ? "/integrations/razorpay.svg" : "/integrations/payu.png"} />
-                </span>
+                <IntegrationLogo name={id.toUpperCase()} />
                 {label}
               </h2>
               {!matches && <p className="mt-1 text-sm text-[var(--nx-muted)]">Check the selected number to see its {label} configuration names and status.</p>}
@@ -164,9 +162,12 @@ export default function CommercePaymentsPage() {
     <DashboardShell user={user} features={features} products={products} signOut={signOut}>
       <header className="mb-5">
         <h1 className="nx-display text-3xl font-semibold">Payments</h1>
-        <p className="mt-1 text-sm text-[var(--nx-muted)]">Set up Razorpay or PayU for native WhatsApp payments in India.</p>
+        <p className="mt-1 text-sm text-[var(--nx-muted)]">Collect money in the chat, by payment link or inside WhatsApp.</p>
       </header>
       <CommerceTabs current="payments" />
+      <ChatGateways />
+      <h2 className="text-lg font-semibold text-[var(--nx-text)]">Pay inside WhatsApp (India)</h2>
+      <p className="mb-4 mt-1 max-w-2xl text-sm text-[var(--nx-muted)]">Meta supports Razorpay and PayU here. You approve them in WhatsApp Manager.</p>
       <PaymentSetup key={`${user.tenantId}:${user.id}`} />
     </DashboardShell>
   );

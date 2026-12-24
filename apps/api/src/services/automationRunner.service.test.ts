@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
   ruleFindMany: vi.fn(),
   convFindFirst: vi.fn(),
   convUpdate: vi.fn(),
-  userFindMany: vi.fn(),
+  userFindFirst: vi.fn(),
   teamFindMany: vi.fn(),
   noteCreate: vi.fn(),
   sendReply: vi.fn(),
@@ -16,7 +16,7 @@ vi.mock("@nexaflow/db", () => ({
   prisma: {
     automationRule: { findFirst: mocks.ruleFindFirst, findMany: mocks.ruleFindMany },
     conversation: { findFirst: mocks.convFindFirst, update: mocks.convUpdate },
-    user: { findMany: mocks.userFindMany },
+    user: { findFirst: mocks.userFindFirst },
     team: { findMany: mocks.teamFindMany },
     conversationNote: { create: mocks.noteCreate },
   },
@@ -105,19 +105,14 @@ describe("testRule", () => {
     const label = { type: "ADD_LABEL", value: "urgent" };
     mocks.ruleFindFirst.mockResolvedValue(dbRule({ actions: [assign, rejected, label] }));
     mocks.convFindFirst.mockResolvedValue(dbConvo());
-    mocks.userFindMany.mockResolvedValue([{ id: "active-agent" }]);
+    mocks.userFindFirst.mockImplementation(async ({ where }: { where: { id: string } }) =>
+      where.id === "active-agent" ? { id: "active-agent", role: "AGENT", assignedTeamId: null, customRole: null } : null);
 
     const result = await testRule("t1", "r1", "c1", apply);
 
-    expect(mocks.userFindMany).toHaveBeenCalledWith({
-      where: {
-        id: { in: ["active-agent", "unavailable-agent"] },
-        tenantId: "t1",
-        status: "ACTIVE",
-        role: { in: ["SUPER_ADMIN", "BUSINESS_ADMIN", "TEAM_LEAD", "AGENT"] },
-      },
-      select: { id: true },
-    });
+    expect(mocks.userFindFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "unavailable-agent", tenantId: "t1", status: "ACTIVE", role: { in: ["SUPER_ADMIN", "BUSINESS_ADMIN", "TEAM_LEAD", "AGENT"] } },
+    }));
     expect(result.applied).toEqual([assign, label]);
     expect(result.skipped).toEqual([rejected]);
     expect(result.conversationUpdated).toBe(apply);

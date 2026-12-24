@@ -9,6 +9,7 @@ import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
 import { dispatchAgentTool } from "./aiAgentTool.service";
 import { isConversationChatbotPaused } from "./chatbotPause.service";
 import { resolveChatbotSender } from "./chatbotSender.service";
+import { prepareApprovedTextTemplate } from "./conversationTemplate.service";
 import { aiRepliesInChat, assertAiSpendAllowed, chatCapReached, handChatToTeam } from "./aiLimits.service";
 
 // T-052 slice 4: inbound auto-reply fallback.
@@ -171,27 +172,41 @@ export async function maybeRunDefaultAgentReply(
     });
   }
 
+  // The bot asked for a person, or could not answer. What happens next is the
+  // agent's own fallback setting; "Stay silent" leaves the chat alone.
+  const transfer = runResult.toolCalls.some((call) => call.tool === "TRANSFER_TO_HUMAN");
+  const fallback = runResult.escalated && runResult.reason !== "fallback_empty_user_message" ? runResult.escalationBehavior : null;
+  const toTeam = async () => {
+    if (transfer || fallback === "ESCALATE_TO_HUMAN" || fallback === "SEND_TEMPLATE") {
+      await handChatToTeam(input.tenantId, input.conversationId, "agent_escalated");
+    }
+  };
+  let reply = (runResult.reply ?? "").trim();
   if (runResult.escalated) {
-    // Agent declined to answer (LLM unavailable, agent not ACTIVE in
-    // a race window, etc.). We don't auto-send anything — the operator
-    // can configure a SEND_TEMPLATE fallback via flows if they want
-    // an explicit "we'll get back to you" message.
-    return {
-      fired: false,
-      reason: "skipped_agent_escalated",
-      agentId: agent.id,
-    };
+    reply = "";
+    if (fallback === "SEND_TEMPLATE" && agent.fallbackTemplateId) {
+      // The customer has just written, so the approved wording can go out as a
+      // normal reply. A template that is gone or needs values is skipped.
+      reply = await prepareApprovedTextTemplate({ tenantId: input.tenantId, templateId: agent.fallbackTemplateId })
+        .then(({ content }) => content, () => "");
+    }
   }
-
-  const reply = (runResult.reply ?? "").trim();
   if (!reply) {
-    return {
-      fired: false,
-      reason: "skipped_agent_empty_reply",
-      agentId: agent.id,
-    };
+    await toTeam();
+    return { fired: false, reason: runResult.escalated ? "skipped_agent_escalated" : "skipped_agent_empty_reply", agentId: agent.id };
   }
+  const result = await sendAgentReply(input, { reply, agent, sender, phoneNumber: contact.phoneNumber, aiGenerated: !runResult.escalated });
+  await toTeam();
+  return result;
+}
 
+async function sendAgentReply(
+  input: InboundAutoReplyInput,
+  { reply, agent, sender, phoneNumber, aiGenerated }: {
+    reply: string; agent: { id: string; name: string }; sender: { phoneNumberId: string; accessToken: string }; phoneNumber: string; aiGenerated: boolean;
+  },
+): Promise<InboundAutoReplyResult> {
+  const paused = { fired: false, reason: "skipped_chatbot_paused" } as const;
   // Throttle + wallet gates before the actual WhatsApp call. Mirror
   // the same checks MESSAGE node uses so auto-reply respects the
   // tenant's send budget exactly as a flow-driven reply would.
@@ -220,7 +235,7 @@ export async function maybeRunDefaultAgentReply(
       ...billing,
       ...sender,
       tenantId: input.tenantId,
-      to: contact.phoneNumber.replace(/^\+/, ""),
+      to: phoneNumber.replace(/^\+/, ""),
       body: reply,
     });
   } catch (err) {
@@ -241,7 +256,7 @@ export async function maybeRunDefaultAgentReply(
       status: MessageStatus.SENT,
       content: reply,
       metaMessageId,
-      aiGenerated: true,
+      aiGenerated,
     },
   });
 

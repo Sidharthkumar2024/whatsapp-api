@@ -76,6 +76,7 @@ router.get(
 router.post(
   "/",
   requireRole(UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD),
+  requirePermission(Permissions.WORKFORCE_MANAGE),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = createSchema.parse(req.body);
@@ -99,6 +100,7 @@ router.post(
 router.patch(
   "/:id",
   requireRole(UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD),
+  requirePermission(Permissions.WORKFORCE_MANAGE),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = updateSchema.parse(req.body);
@@ -151,6 +153,7 @@ router.patch(
 router.delete(
   "/:id",
   requireRole(UserRole.BUSINESS_ADMIN, UserRole.TEAM_LEAD),
+  requirePermission(Permissions.WORKFORCE_MANAGE),
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const task = await getTask(req.tenantId!, req.params.id);

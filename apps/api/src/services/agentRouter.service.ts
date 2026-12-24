@@ -30,6 +30,7 @@
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { getEligibleRoutingCandidates } from "./agentWorkforce.service";
+import { inboxOf } from "./routing.service";
 
 interface AgentCandidate {
   userId: string;
@@ -86,8 +87,9 @@ function fallbackReasoning(best: AgentCandidate, total: number): string {
   );
 }
 
-async function collectCandidates(tenantId: string): Promise<AgentCandidate[]> {
-  const agents = await getEligibleRoutingCandidates(tenantId);
+async function collectCandidates(tenantId: string, conversationId: string): Promise<AgentCandidate[]> {
+  // Only people whose role can open this chat, or assigning them would fail.
+  const agents = await getEligibleRoutingCandidates(tenantId, null, await inboxOf(tenantId, { conversationId }));
   const now = Date.now();
   return agents.map((a) => ({
     userId: a.id,
@@ -127,7 +129,7 @@ export async function routeBestAgent(args: {
     throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
   }
 
-  const candidates = await collectCandidates(args.tenantId);
+  const candidates = await collectCandidates(args.tenantId, args.conversationId);
   const best = rankBestAgent(candidates);
   if (!best) return null;
 

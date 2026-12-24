@@ -218,6 +218,8 @@ import { startLeadSourceWorker, stopLeadSourceWorker } from "./services/leadSour
 import sheetRowSendRoutes from "./routes/sheet-row-send.routes";
 import { startIntegrationSyncWorker, stopIntegrationSyncWorker } from "./services/integrationSync.service";
 import { startSheetRowSendWorker, stopSheetRowSendWorker } from "./services/sheetRowSend.service";
+import chatPaymentGatewayRoutes from "./routes/chat-payment-gateways.routes";
+import { startChatPaymentSyncWorker } from "./services/chatPaymentSync.service";
 import paymentLinkWebhookRoutes from "./routes/payment-link-webhook.routes";
 import passkeysRoutes from "./routes/passkeys.routes";
 import { adminReferralsRouter, referralsRouter } from "./routes/referrals.routes";
@@ -622,6 +624,7 @@ app.use("/api/v1/security", securityRoutes);
 app.use("/api/v1/incoming-webhooks", incomingWebhooksRoutes);
 app.use("/api/v1/lead-sources", leadSourcesRoutes);
 app.use("/api/v1/sheet-row-send", sheetRowSendRoutes);
+app.use("/api/v1/chat-payment-gateways", chatPaymentGatewayRoutes);
 app.use("/api/v1/payment-link-webhook", paymentLinkWebhookRoutes);
 app.use("/api/v1/referrals", referralsRouter);
 app.use("/api/v1/admin/customer-referrals", adminReferralsRouter);
@@ -776,6 +779,7 @@ async function startWorkers(): Promise<void> {
   await startSheetRowSendWorker();
   await startIntegrationSyncWorker();
   await startLeadSourceWorker();
+  startChatPaymentSyncWorker();
   startPartnerAndroidBuildWorker();
 }
 

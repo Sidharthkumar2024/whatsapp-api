@@ -9,6 +9,7 @@ import {
 import { type SecretContext, resolveSecretValue } from "./secretVault.service";
 import { logKeyEvent, scrubDetail } from "./aiProviderKeyLog.service";
 import { requestPublicUrl } from "./flow/flowHttp";
+import { CLAUDE_SMART_MODEL, claudeLimits, claudeText, currentClaudeModel } from "./claudeModels";
 
 // =====================================================================
 // AI Gateway (Complete Planning PDF §2.10 / Phase 4). Turns an
@@ -37,7 +38,7 @@ const PROVIDER_RESPONSE_LIMIT_BYTES = 1024 * 1024;
 
 const DEFAULT_MODEL: Record<AiProviderKey, string | null> = {
   OPENAI: "gpt-4o-mini",
-  ANTHROPIC: "claude-3-5-sonnet-20241022",
+  ANTHROPIC: CLAUDE_SMART_MODEL,
   GEMINI: "gemini-1.5-flash",
   DEEPSEEK: "deepseek-chat",
   GROK: "grok-2-latest",
@@ -168,7 +169,9 @@ function resolveBaseUrl(provider: AiProviderKey, baseUrl?: string | null): strin
  * I/O — so the per-provider wire format is unit-testable.
  */
 export function buildProviderRequest(input: ProviderRequestInput): ProviderHttpRequest {
-  const model = resolveModel(input.provider, input.model);
+  const named = resolveModel(input.provider, input.model);
+  // A custom address may serve its own model names, so only Anthropic's own API is remapped.
+  const model = input.provider === AiProviderKey.ANTHROPIC && !input.baseUrl?.trim() ? currentClaudeModel(named) : named;
   const base = resolveBaseUrl(input.provider, input.baseUrl);
   const maxTokens = input.maxTokens ?? 64;
   const turns: ChatTurn[] = input.messages?.length ? input.messages : [{ role: "user", content: input.prompt }];
@@ -188,9 +191,8 @@ export function buildProviderRequest(input: ProviderRequestInput): ProviderHttpR
       },
       body: {
         model,
-        max_tokens: maxTokens,
+        ...claudeLimits(model, maxTokens, input.temperature),
         ...(system ? { system } : {}),
-        ...temperature,
         messages: turns.map((t) => ({ role: t.role, content: t.content })),
       },
     };
@@ -249,7 +251,7 @@ export function parseProviderResponse(
 ): string {
   const j = json as Record<string, any>;
   if (provider === AiProviderKey.ANTHROPIC) {
-    return String(j?.content?.[0]?.text ?? "").trim();
+    return claudeText(json).trim();
   }
   if (provider === AiProviderKey.GEMINI) {
     return String(j?.candidates?.[0]?.content?.parts?.[0]?.text ?? "").trim();
@@ -493,10 +495,13 @@ export async function chatViaHub(
         });
         if (response.status < 200 || response.status >= 300 || response.body === null) throw new Error("Provider request failed or exceeded its response limit");
         const json: unknown = JSON.parse(response.body);
+        const text = parseProviderResponse(entry.provider, json);
+        // Claude declined or ran out of room: let the next provider answer.
+        if (entry.provider === AiProviderKey.ANTHROPIC && !text) throw new Error("Claude gave no answer");
         const result = {
           provider: entry.provider,
           model: req.model,
-          text: parseProviderResponse(entry.provider, json),
+          text,
           ...parseUsage(entry.provider, json),
         };
         await logKeyEvent({ ctx, config, action: "call", ok: true, model: result.model, feature, inputTokens: result.inputTokens, outputTokens: result.outputTokens, userId: input.userId });

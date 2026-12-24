@@ -8,7 +8,7 @@ import {
   type AutomationContext,
   type ConversationState,
 } from "./automationEngine";
-import { conversationReaderRoles } from "./conversationAccess";
+import { findChatAssignee } from "./conversationAccess";
 import { sendConversationReply } from "./conversationSend.service";
 import { emitToConversation } from "../lib/realtime";
 
@@ -75,10 +75,7 @@ async function computeEligibleUpdate(tenantId: string, convo: ConversationRow, a
   const agentIds = actions.filter((action) => action.type === "ASSIGN_AGENT" && action.value).map((action) => action.value);
   const teamIds = actions.filter((action) => action.type === "ASSIGN_TEAM" && action.value).map((action) => action.value);
   const [agents, teams] = await Promise.all([
-    agentIds.length ? prisma.user.findMany({
-      where: { id: { in: agentIds }, tenantId, status: "ACTIVE", role: { in: conversationReaderRoles } },
-      select: { id: true },
-    }) : [],
+    Promise.all([...new Set(agentIds)].map((id) => findChatAssignee(tenantId, id, convo.id))).then((found) => found.flatMap((agent) => agent ?? [])),
     teamIds.length ? prisma.team.findMany({
       where: { id: { in: teamIds }, tenantId },
       select: { id: true },

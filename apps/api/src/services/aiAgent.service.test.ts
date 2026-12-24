@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   $transaction: vi.fn(),
 }));
 
+vi.mock("./conversationTemplate.service", () => ({ prepareApprovedTextTemplate: async () => ({}) }));
 vi.mock("@nexaflow/db", () => ({
   prisma: {
     knowledgeBase: { findFirst: mocks.knowledgeBaseFindFirst },

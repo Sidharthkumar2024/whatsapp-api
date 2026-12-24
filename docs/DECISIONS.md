@@ -3439,3 +3439,24 @@ Those forms are gone; each channel has one "Connect now" button.
 **Cost.** Usage is logged as `chatbot_translation` and priced as `ai.writing`, one charge per call (about 40 lines or 3,000 characters).
 
 **Calendly.** Its sign-in requires PKCE (S256), so the connector now sends a code challenge and verifier.
+
+## ADR-135 — Current Claude models for AI agents (2026-12-24)
+
+- Anthropic has retired the Claude models agents could choose. New choices: Claude Haiku 5.5 (default) and Claude Sonnet 5.6. Saved agents were moved by migration `20261224160000_retired_claude_models`; old names still resolve to a current model.
+- These models set their own temperature, so the setting is not sent to them. Credit prices are unchanged.
+
+## ADR-136 — More gateways for payment links in chat (2026-12-24)
+
+- **Decision.** A business can connect its own Cashfree, PhonePe, PayU or Stripe account beside Razorpay and choose which one new links use. Money goes to the business; the platform wallet and Meta billing are not involved.
+- **Keys.** Tested with the gateway, then stored encrypted in the Secret Vault (`metadata.chatPayments`). Other saved secrets are never used for links. Only `INTEGRATION_MANAGE` can change them, and changes are audited.
+- **Which account.** `Order.paymentRef` starts with the gateway's prefix, so an open link is read from the account that made it after the choice changes.
+- **Status.** We ask the gateway every minute for links under two hours old and every 15 minutes up to eight days. No webhook to set up. ID, order, currency and full amount must match before an order is paid. Razorpay keeps its signed webhook.
+- **Limits.** PhonePe checkouts close after one hour. Cashfree, PhonePe and PayU take rupees only.
+
+## ADR-137 — Hand-over and role fixes (2026-12-24)
+
+- A WhatsApp AI agent now follows its fallback setting: hand over (pause the bot, alert the team), send an approved template's text and hand over, or stay silent. It also pauses after it transfers a chat.
+- Suspending a member returns their open chats to Unassigned. Seats are checked in the same transaction as the change.
+- A chat is given only to a member whose custom role can open it, by hand, by rule, by chatbot or by routing.
+- Team and task changes need `WORKFORCE_MANAGE`, so a custom role without it is read-only there.
+- The billing page shows contacts, agents and campaigns used against each limit.

@@ -4,7 +4,9 @@ import {
   AiAgentFallback,
   Prisma,
 } from "@nexaflow/db";
+import { prepareApprovedTextTemplate } from "./conversationTemplate.service";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { CLAUDE_FAST_MODEL, CLAUDE_SMART_MODEL, currentClaudeModel } from "./claudeModels";
 
 // AI Agent Builder service (T-052 slice 1).
 //
@@ -35,9 +37,8 @@ const ALLOWED_MODELS: Record<string, string[]> = {
     "gpt-3.5-turbo",
   ],
   anthropic: [
-    "claude-3-5-sonnet-latest",
-    "claude-3-5-haiku-latest",
-    "claude-3-opus-latest",
+    CLAUDE_FAST_MODEL,
+    CLAUDE_SMART_MODEL,
   ],
 };
 
@@ -210,7 +211,7 @@ function validateModelChoice(provider: unknown, model: unknown): {
 } {
   const providerStr =
     typeof provider === "string" && provider.trim() ? provider.trim().toLowerCase() : "openai";
-  const modelStr = typeof model === "string" && model.trim() ? model.trim() : null;
+  const modelStr = typeof model === "string" && model.trim() ? currentClaudeModel(model) : null;
   const allowed = ALLOWED_MODELS[providerStr];
   if (!allowed) {
     throw new ApiError(
@@ -411,6 +412,7 @@ export async function createAgent(
       "fallbackTemplateId is required when fallbackBehavior=SEND_TEMPLATE.",
     );
   }
+  if (fallbackBehavior === "SEND_TEMPLATE") await prepareApprovedTextTemplate({ tenantId, templateId: fallbackTemplateId! });
 
   const entry = await prisma.aiAgent.create({
     data: {
@@ -543,6 +545,9 @@ export async function updateAgent(
       400,
       "fallbackTemplateId is required when fallbackBehavior=SEND_TEMPLATE.",
     );
+  }
+  if (effectiveFallback === "SEND_TEMPLATE" && (data.fallbackBehavior !== undefined || data.fallbackTemplateId !== undefined)) {
+    await prepareApprovedTextTemplate({ tenantId, templateId: effectiveTemplateId! });
   }
 
   if (Object.keys(data).length === 0) {

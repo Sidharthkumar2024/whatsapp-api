@@ -117,7 +117,7 @@ export async function ingestInboundChannelMessage(input: IngestInput): Promise<I
       where: { tenantId: input.tenantId, contactId: contact.id, channel: input.channel, isActive: true },
       select: { id: true, agentId: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
-    const assignedAgentId = existing?.agentId ?? await pickNextAgent(input.tenantId);
+    const assignedAgentId = existing?.agentId ?? await pickNextAgent(input.tenantId, { channel: input.channel });
     const conversation = existing
       ? await tx.conversation.update({ where: { id: existing.id, tenantId: input.tenantId }, data: { lastMessageAt: now, lastInboundAt: now, agentId: assignedAgentId ?? undefined, slaBreachedAt: null }, select: { id: true } })
       : await tx.conversation.create({ data: { tenantId: input.tenantId, contactId: contact.id, channel: input.channel, channelUserId: input.externalId, isActive: true, lastMessageAt: now, lastInboundAt: now, agentId: assignedAgentId ?? undefined }, select: { id: true } });

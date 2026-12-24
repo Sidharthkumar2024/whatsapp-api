@@ -22,6 +22,7 @@ vi.mock("../services/aiAgentChannelBinding.service", () => ({
   NATIVE_AI_CHANNELS: ["INSTAGRAM", "FACEBOOK", "WEBCHAT"],
   listNativeChannelOptions: m.options, listNativeChannelBindings: m.list, replaceNativeChannelBindings: m.replace,
 }));
+vi.mock("../services/conversationTemplate.service", () => ({ listApprovedTextTemplates: async () => [] }));
 vi.mock("../services/aiAgent.service", () => ({}));
 vi.mock("../services/aiAgentRunner.service", () => ({}));
 vi.mock("../services/audit.service", () => ({ logAudit: m.audit, extractRequestMeta: () => ({}) }));

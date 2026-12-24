@@ -32,7 +32,7 @@ describe("new providers (ADR-078)", () => {
 
   it("sends system instructions and history in each provider's format", () => {
     const messages = [{ role: "user" as const, content: "Hi" }, { role: "assistant" as const, content: "Hello" }, { role: "user" as const, content: "Open?" }];
-    const anthropic = buildProviderRequest({ provider: AiProviderKey.ANTHROPIC, apiKey: "k", prompt: "", system: "Sys", messages, temperature: 0.2 });
+    const anthropic = buildProviderRequest({ provider: AiProviderKey.ANTHROPIC, apiKey: "k", prompt: "", system: "Sys", messages, model: "claude-sonnet-4-6", temperature: 0.2 });
     expect(anthropic.body).toMatchObject({ system: "Sys", temperature: 0.2, messages });
     const gemini = buildProviderRequest({ provider: AiProviderKey.GEMINI, apiKey: "k", prompt: "", system: "Sys", messages });
     expect(gemini.body).toMatchObject({
@@ -46,7 +46,7 @@ describe("new providers (ADR-078)", () => {
 
   it("keeps the old single-prompt shape unchanged", () => {
     const req = buildProviderRequest({ provider: AiProviderKey.ANTHROPIC, apiKey: "k", prompt: "Reply OK", maxTokens: 16 });
-    expect(req.body).toEqual({ model: "claude-3-5-sonnet-20241022", max_tokens: 16, messages: [{ role: "user", content: "Reply OK" }] });
+    expect(req.body).toEqual({ model: "claude-sonnet-5-6", max_tokens: 4016, output_config: { effort: "low" }, messages: [{ role: "user", content: "Reply OK" }] });
   });
 });
 

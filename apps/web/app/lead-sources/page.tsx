@@ -9,6 +9,7 @@ import { ArrowLeft, Check, Copy, Magnet, Plus, RefreshCw, Trash2 } from "lucide-
 import Link from "next/link";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
+import { IntegrationLogo } from "../../src/components/IntegrationLogo";
 import { api, ApiClientError } from "../../src/lib/api";
 
 const KINDS: Record<string, { label: string; how: string }> = {
@@ -306,7 +307,7 @@ function LeadSources() {
       <div className="nx-surface relative overflow-x-auto" tabIndex={0} role="region" aria-label="Lead sources"><table className="w-full min-w-[720px] text-left text-sm">
         <thead className="text-xs text-[var(--nx-muted)]"><tr>{["Source", "Today", "7 days", "30 days", "Duplicates", "Not usable", ""].map((title) => <th key={title} scope="col" className="px-4 py-3 font-medium">{title || <span className="sr-only">Actions</span>}</th>)}</tr></thead>
         <tbody>{sources.map((source) => { const row = summary?.sources.find((item) => item.sourceId === source.id); return <tr key={source.id} className="border-t border-[var(--nx-border)]">
-          <th scope="row" className="px-4 py-3 font-medium">{source.name}<span className="block text-xs font-normal text-[var(--nx-muted)]">{KINDS[source.kind]?.label ?? "Other"} · {source.enabled ? "On" : "Off"}</span></th>
+          <th scope="row" className="px-4 py-3 font-medium"><span className="float-left mr-3"><IntegrationLogo name={source.kind} small /></span>{source.name}<span className="block text-xs font-normal text-[var(--nx-muted)]">{KINDS[source.kind]?.label ?? "Other"} · {source.enabled ? "On" : "Off"}</span></th>
           {[row?.today, row?.week, row?.month, row?.duplicates, row?.unusable].map((value, index) => <td key={index} className="px-4 py-3 tabular-nums">{value ?? 0}</td>)}
           <td className="px-4 py-3"><button type="button" className={button} aria-label={`Set up ${source.name}`} onClick={() => setOpenId(source.id)}>Set up</button></td>
         </tr>; })}</tbody></table></div>
@@ -330,7 +331,7 @@ function LeadSources() {
 
     <dialog ref={dialog} aria-labelledby="add-lead-source-heading" className="m-auto w-[calc(100%-2rem)] max-w-lg rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 text-[var(--nx-text)] backdrop:bg-black/50">
       <form onSubmit={add} className="space-y-4"><h2 id="add-lead-source-heading" className="text-lg font-semibold">Add a lead source</h2>
-        <fieldset><legend className="text-sm font-medium">Where do the leads come from?</legend><div className="mt-2 grid grid-cols-2 gap-2">{Object.entries(KINDS).map(([kind, { label }]) => <label key={kind} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-[var(--nx-border)] px-3 text-sm has-checked:border-emerald-700"><input type="radio" name="lead-kind" required className="accent-emerald-700" checked={adding.kind === kind} onChange={() => setAdding((old) => ({ ...old, kind, name: !old.name || old.name === KINDS[old.kind]?.label ? label : old.name }))} />{label}</label>)}</div></fieldset>
+        <fieldset><legend className="text-sm font-medium">Where do the leads come from?</legend><div className="mt-2 grid grid-cols-2 gap-2">{Object.entries(KINDS).map(([kind, { label }]) => <label key={kind} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-[var(--nx-border)] px-3 text-sm has-checked:border-emerald-700"><input type="radio" name="lead-kind" required className="accent-emerald-700" checked={adding.kind === kind} onChange={() => setAdding((old) => ({ ...old, kind, name: !old.name || old.name === KINDS[old.kind]?.label ? label : old.name }))} /><IntegrationLogo name={kind} small />{label}</label>)}</div></fieldset>
         <label className="block text-sm font-medium">Name<input required maxLength={120} className={field} value={adding.name} onChange={(event) => setAdding({ ...adding, name: event.target.value })} /></label>
         <label className="block text-sm font-medium">Leads land on<select className={field} value={adding.wabaNumberId} onChange={(event) => setAdding({ ...adding, wabaNumberId: event.target.value })}><option value="">Main WhatsApp number</option>{options.numbers.filter((number) => !number.isPrimary && number.status === "ACTIVE").map((number) => <option key={number.id} value={number.id}>{numberLabel(number)}</option>)}</select></label>
         <div className="flex justify-end gap-2"><button type="button" className={button} onClick={() => dialog.current?.close()}>Cancel</button><button type="submit" className={primary} disabled={busy}>{busy ? "Adding…" : "Add"}</button></div>

@@ -45,7 +45,7 @@ import {
 import { routeBestAgent } from "../services/agentRouter.service";
 import { emitToConversation, emitToTenant } from "../lib/realtime";
 import { emitWebhookEvent } from "../services/webhook.service";
-import { conversationAssignmentScope, conversationReaderRoles, conversationScopeConditions, type ChatAccess } from "../services/conversationAccess";
+import { conversationAssignmentScope, findChatAssignee, conversationScopeConditions, type ChatAccess } from "../services/conversationAccess";
 import { setConversationChatbotPause } from "../services/chatbotPause.service";
 import { signReply } from "../services/customRole.service";
 import { assertChannelAvailable, assertConversationHistoryChannelAvailable, getEffectiveChannelAvailability, getConversationHistoryChannelAvailability, SUPPORTED_INBOX_CHANNELS } from "../services/channelAvailability.service";
@@ -1068,11 +1068,8 @@ router.post(
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Conversation not found.");
       }
       if (body.agentId) {
-        const assignee = await prisma.user.findFirst({
-          where: { id: body.agentId, tenantId: req.tenantId, status: "ACTIVE", role: { in: conversationReaderRoles } },
-          select: { id: true },
-        });
-        if (!assignee) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Assignee not found.");
+        const assignee = await findChatAssignee(req.tenantId!, body.agentId, convo.id);
+        if (!assignee) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Assignee not found, or their role can't open this chat.");
       }
       const updated = await prisma.conversation.update({
         where,
@@ -1673,7 +1670,7 @@ router.post(
 );
 
 // ----------------------------------------------------------------------------
-// Payments in chat (Phase 2c). Creates a Razorpay payment link on the
+// Payments in chat (Phase 2c). Creates a payment link on the
 // TENANT's own gateway account and sends it as a reply; a follow-up
 // endpoint polls the link and flips the commerce Order to PAID.
 // ----------------------------------------------------------------------------

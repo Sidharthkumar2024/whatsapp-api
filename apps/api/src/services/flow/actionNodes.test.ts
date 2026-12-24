@@ -159,7 +159,7 @@ describe("ASSIGN", () => {
     mocks.teamFindFirst.mockResolvedValue({ id: "team1" });
     mocks.pickNextAgent.mockResolvedValue("agent9");
     await run({ id: "a", type: "ASSIGN", config: { mode: "team", teamId: "team1" } });
-    expect(mocks.pickNextAgent).toHaveBeenCalledWith("t1", { teamId: "team1" });
+    expect(mocks.pickNextAgent).toHaveBeenCalledWith("t1", { teamId: "team1", conversationId: "conv1" });
     expect(mocks.conversationUpdate).toHaveBeenCalledWith({
       where: { id: "conv1", tenantId: "t1" },
       data: { agentId: "agent9", teamId: "team1" },

@@ -157,7 +157,7 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
     const now = new Date();
     const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
     const nextMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
-    const [tenant, currentSubscription, plans, feeTotals, templatesDeliveredThisMonth, connectedNumbersUsed] = await Promise.all([
+    const [tenant, currentSubscription, plans, feeTotals, templatesDeliveredThisMonth, connectedNumbersUsed, contacts, agents, campaigns] = await Promise.all([
       prismaRead.tenant.findUnique({
         where: { id: tenantId },
         select: {
@@ -201,6 +201,10 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
         },
       }),
       getWhatsAppNumberUsage(prismaRead, tenantId),
+      // Counted the same way the limits are enforced (quota + seat services).
+      prismaRead.contact.count({ where: { tenantId } }),
+      prismaRead.user.count({ where: { tenantId, role: "AGENT", status: { in: ["ACTIVE", "PENDING_EMAIL_VERIFICATION"] } } }),
+      prismaRead.campaign.count({ where: { tenantId } }),
     ]);
 
     if (!tenant) {
@@ -251,6 +255,7 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
         ...(resellerCatalog && { partnerCatalogMode: "RESELLER" }),
         templatesDeliveredThisMonth,
         connectedNumbersUsed,
+        usage: { contacts, agents, campaigns },
         templateDeliveryFees: {
           enabled: feeEnabled,
           feeInPaisa: TEMPLATE_DELIVERY_FEE_IN_PAISA,

@@ -2951,7 +2951,7 @@ function NodeConfigForm({
           <label className="block font-medium text-[var(--nx-muted)]">Wait for the payment (hours)
             <input type="number" min={1} max={168} value={Math.round(num("timeoutMinutes", 1440) / 60)} onChange={(e) => patch({ timeoutMinutes: Math.min(168, Math.max(1, Number(e.target.value) || 1)) * 60 })} className={fieldInput} />
           </label>
-          <p className="text-[var(--nx-muted)]">Uses your own Razorpay account. Set up its webhook under Payment links so the chatbot continues as soon as the customer pays; without it, the payment is checked when the wait ends.</p>
+          <p className="text-[var(--nx-muted)]">Uses the gateway you chose under Commerce, Payments. The chatbot continues soon after the customer pays. With Razorpay, set up its webhook there too; without it, the payment is checked when the wait ends. PhonePe links close after one hour.</p>
         </div>
       );
     case "BOOK_APPOINTMENT":

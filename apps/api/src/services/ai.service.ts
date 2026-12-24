@@ -10,12 +10,12 @@ import {
 import { prisma } from "@nexaflow/db";
 import { assertCanAffordAi, debitAi } from "./billing.service";
 import { retrieveKnowledge } from "./knowledgeBaseEmbedding.service";
+import { claudeLimits, claudeText, currentClaudeModel, modelPrice } from "./claudeModels";
 
-const MODEL = process.env.ANTHROPIC_MODEL?.trim() || "claude-sonnet-4-6";
+const MODEL = currentClaudeModel(process.env.ANTHROPIC_MODEL?.trim() || "claude-sonnet-4-6");
 
-// Standard Sonnet rates in USD per million tokens for estimated provider cost.
-const INPUT_USD_PER_TOKEN = 3 / 1_000_000;
-const OUTPUT_USD_PER_TOKEN = 15 / 1_000_000;
+// List price of the model in use; Sonnet 4.6 rates when the model isn't in the table.
+const PRICE = modelPrice(MODEL) ?? { input: 3 / 1_000_000, output: 15 / 1_000_000 };
 
 let client: Anthropic | null = null;
 export function hasConfiguredAiClient(): boolean {
@@ -87,20 +87,17 @@ async function callLlmJson<T>(opts: CallLlmOpts): Promise<T> {
 
   const response = await anthropic.messages.create({
     model: MODEL,
-    max_tokens: opts.maxTokens ?? 800,
-    temperature: opts.temperature ?? 0.4,
+    ...claudeLimits(MODEL, opts.maxTokens ?? 800, opts.temperature ?? 0.4),
     system: opts.system,
     messages: [{ role: "user", content: opts.prompt }],
   });
 
-  const textBlock = response.content.find((c) => c.type === "text");
-  const raw = textBlock?.type === "text" ? textBlock.text : "";
-  const parsed = extractJson(raw) as T;
+  const parsed = extractJson(claudeText(response)) as T;
 
   const inputTokens = response.usage.input_tokens;
   const outputTokens = response.usage.output_tokens;
   const costInCents = Math.ceil(
-    (inputTokens * INPUT_USD_PER_TOKEN + outputTokens * OUTPUT_USD_PER_TOKEN) *
+    (inputTokens * PRICE.input + outputTokens * PRICE.output) *
       100,
   );
 

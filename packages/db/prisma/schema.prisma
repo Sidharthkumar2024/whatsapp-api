@@ -5499,6 +5499,8 @@ enum SecretProvider {
   STRIPE
   PAYPAL
   PAYU
+  CASHFREE
+  PHONEPE
   SMTP
   CUSTOM
 }
@@ -7419,6 +7421,8 @@ model Order {
   updatedAt  DateTime    @updatedAt
 
   @@index([tenantId, status])
+  // Open payment links are checked every minute.
+  @@index([status, createdAt])
 }
 
 model OrderItem {

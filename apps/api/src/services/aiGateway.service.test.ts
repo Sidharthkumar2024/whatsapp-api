@@ -38,7 +38,7 @@ describe("buildProviderRequest", () => {
     expect(r.url).toBe("https://api.anthropic.com/v1/messages");
     expect(r.headers["x-api-key"]).toBe("sk-ant");
     expect(r.headers["anthropic-version"]).toBe("2023-06-01");
-    expect(r.model).toBe("claude-3-5-sonnet-20241022");
+    expect(r.model).toBe("claude-sonnet-5-6");
     expect((r.body as any).messages[0]).toEqual({ role: "user", content: "hi" });
   });
 

@@ -51,6 +51,7 @@ interface TenantBillingResponse {
   previousSubscription?: CurrentSubscription | null;
   plans: Plan[];
   connectedNumbersUsed?: number;
+  usage?: { contacts: number; agents: number; campaigns: number };
   templatesDeliveredThisMonth?: number;
   templateDeliveryFees?: TemplateDeliveryFees;
   planCheckoutOffers?: CheckoutOffer[];
@@ -247,9 +248,9 @@ export default function DashboardBillingPage() {
       if (data.pendingPlanCheckout) setCheckout(data.pendingPlanCheckout);
       const initial = preferred ?? data.currentSubscription?.plan;
       const preferredCycle = initial && initial.priceInPaisa > 0 ? billingLabel(initial.billingCycle) : null;
-      const yearlyAvailable = plans.some(plan => plan.priceInPaisa > 0 && billingLabel(plan.billingCycle) === "year");
-      const monthlyAvailable = plans.some(plan => plan.priceInPaisa > 0 && billingLabel(plan.billingCycle) === "month");
-      setCycle(preferredCycle === "quarter" ? "quarter" : preferredCycle === "month" || (preferredCycle !== "year" && monthlyAvailable && !yearlyAvailable) ? "month" : "year");
+      const periods = ["year", "month", "quarter"] as const;
+      const offered = (period: string | null) => plans.some(plan => plan.priceInPaisa > 0 && billingLabel(plan.billingCycle) === period);
+      setCycle(periods.find(period => period === preferredCycle && offered(period)) ?? periods.find(offered) ?? "year");
       setSelectedPlanId(initial?.id ?? plans[0]?.id ?? "");
       return data.catalogSource !== "PARTNER";
     } catch (e) {
@@ -542,7 +543,7 @@ export default function DashboardBillingPage() {
                     {displayedSubscription?.plan.displayName ?? t("billing.noActivePlan")}
                   </h2>
                   <p className="mt-1 text-sm text-[var(--nx-muted)]">
-                    {term?.date ? <>{term.periodLabel} <time dateTime={term.date.toISOString()}>{periodDateFormat.format(term.date)}</time></>
+                    {term?.date ? <>{term.periodLabel} <time dateTime={term.date.toISOString()}>{periodDateFormat.format(term.date)}</time>{term.active && daysLeft(term.date)}</>
                       : term?.free ? "Free plan"
                       : term ? "Period end date unavailable."
                       : t("billing.noPlanHint")}
@@ -580,9 +581,9 @@ export default function DashboardBillingPage() {
               </div>
               <h3 className="mt-5 text-sm font-semibold text-[var(--nx-text)]">Included in your plan</h3>
               <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                <QuotaCard label={t("billing.quotaContacts")} value={billing.tenant.contactLimit > 0 ? formatCompact(billing.tenant.contactLimit) : "Unlimited"} />
-                <QuotaCard label={t("billing.quotaAgents")} value={billing.tenant.agentLimit > 0 ? formatCompact(billing.tenant.agentLimit) : "Unlimited"} />
-                <QuotaCard label={t("billing.quotaCampaigns")} value={billing.tenant.campaignLimit > 0 ? formatCompact(billing.tenant.campaignLimit) : "Unlimited"} />
+                <QuotaCard label={t("billing.quotaContacts")} limit={billing.tenant.contactLimit} used={billing.usage?.contacts} />
+                <QuotaCard label={t("billing.quotaAgents")} limit={billing.tenant.agentLimit} used={billing.usage?.agents} />
+                <QuotaCard label={t("billing.quotaCampaigns")} limit={billing.tenant.campaignLimit} used={billing.usage?.campaigns} />
               </div>
             </div>
 
@@ -688,7 +689,7 @@ export default function DashboardBillingPage() {
                   </button>}
                 </div>
               ) : (
-                <div className="mt-5 text-sm text-[var(--nx-muted)]">Choose another billing period to see its plans.</div>
+                <div className="mt-5 text-sm text-[var(--nx-muted)]">{billing.plans.length ? "Choose another billing period to see its plans." : "No plans are published yet. Ask your account manager about a change."}</div>
               )}
             </section>
           </section>
@@ -897,13 +898,28 @@ function TemplateDeliveryFeeSummary({ fees }: { fees: TemplateDeliveryFees }) {
   );
 }
 
-function QuotaCard({ label, value }: { label: string; value: string }) {
+function daysLeft(end: Date): string {
+  const days = Math.ceil((end.getTime() - Date.now()) / 86_400_000);
+  return days > 0 && days <= 30 ? ` (${days} ${days === 1 ? "day" : "days"} left)` : "";
+}
+
+/** A plain value, or a limit with how much of it is used. */
+function QuotaCard({ label, value, limit, used }: { label: string; value?: string; limit?: number; used?: number }) {
+  const unlimited = limit !== undefined && limit <= 0;
+  const share = limit && used !== undefined && !unlimited ? Math.min(100, Math.round((used / limit) * 100)) : null;
+  const shown = value ?? (unlimited ? "Unlimited" : formatCompact(limit ?? 0));
+  const tight = share !== null && share >= 80;
   return (
     <div className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3">
-      <div className="text-xs font-semibold text-[var(--nx-muted)]">
-        {label}
-      </div>
-      <div className="mt-1 text-lg font-semibold text-[var(--nx-text)]">{value}</div>
+      <div className="text-xs font-semibold text-[var(--nx-muted)]">{label}</div>
+      <div className="mt-1 text-lg font-semibold text-[var(--nx-text)]">{shown}</div>
+      {used !== undefined && <p className="mt-1 text-xs text-[var(--nx-muted)]">{used.toLocaleString("en-IN")} used</p>}
+      {share !== null && <>
+        <div role="progressbar" aria-label={`${label} used`} aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--nx-border)]">
+          <div className={`h-full rounded-full ${tight ? "bg-amber-500" : "bg-[var(--ag-green-strong)]"}`} style={{ width: `${share}%` }} />
+        </div>
+        {tight && <p className="mt-1.5 text-xs font-medium text-amber-800 dark:text-amber-300">{share >= 100 ? "Limit reached. Upgrade to add more." : "Almost at your limit."}</p>}
+      </>}
     </div>
   );
 }

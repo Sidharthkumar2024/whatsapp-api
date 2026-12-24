@@ -13,10 +13,15 @@ const mocks = vi.hoisted(() => ({
   passwordResetCreate: vi.fn(),
   sendEmail: vi.fn(),
   invalidateAuthContext: vi.fn(),
+  releaseChats: vi.fn(),
+  emit: vi.fn(),
 }));
 
-vi.mock("@nexaflow/db", () => ({
-  prisma: {
+vi.mock("@nexaflow/db", () => {
+  const prisma = {
+    $queryRaw: vi.fn(async () => []),
+    $transaction: (work: (tx: unknown) => unknown) => work(prisma),
+    conversation: { updateMany: mocks.releaseChats },
     team: { findFirst: mocks.teamFindFirst },
     tenant: { findUnique: mocks.tenantFindUnique },
     user: {
@@ -28,8 +33,10 @@ vi.mock("@nexaflow/db", () => ({
     },
     passwordResetToken: { create: mocks.passwordResetCreate },
     customRole: { findFirst: mocks.customRoleFind },
-  },
-}));
+  };
+  return { prisma };
+});
+vi.mock("../lib/realtime", () => ({ emitToTenant: mocks.emit }));
 vi.mock("../lib/redis", () => ({
   invalidateAuthContext: mocks.invalidateAuthContext,
 }));
@@ -198,6 +205,29 @@ describe("inviteBusinessTeamMember", () => {
 });
 
 describe("updateBusinessTeamMember", () => {
+  it("puts a suspended member's open chats back in Unassigned", async () => {
+    mocks.userFindFirst.mockResolvedValue(dbMember());
+    mocks.userUpdate.mockResolvedValue(dbMember({ status: "SUSPENDED" }));
+    mocks.releaseChats.mockResolvedValue({ count: 3 });
+    const change = { tenantId: "tenant_1", actorUserId: "admin", actorRole: UserRole.BUSINESS_ADMIN, memberId: "member_1" };
+    await updateBusinessTeamMember({ ...change, input: { status: "SUSPENDED" } });
+    expect(mocks.releaseChats).toHaveBeenCalledWith({ where: { tenantId: "tenant_1", agentId: "member_1", isActive: true }, data: { agentId: null } });
+    expect(mocks.emit).toHaveBeenCalledWith("tenant_1", "conversation:assigned", {});
+    mocks.releaseChats.mockClear();
+    await updateBusinessTeamMember({ ...change, input: { name: "New name" } });
+    expect(mocks.releaseChats).not.toHaveBeenCalled();
+  });
+
+  it("asks for a seat only when the member will hold one", async () => {
+    mocks.tenantFindUnique.mockResolvedValue({ agentLimit: 1 });
+    mocks.userCount.mockResolvedValue(1);
+    mocks.userFindFirst.mockResolvedValue(dbMember({ status: "SUSPENDED" }));
+    mocks.userUpdate.mockResolvedValue(dbMember({ role: "TEAM_LEAD" }));
+    const change = { tenantId: "tenant_1", actorUserId: "admin", actorRole: UserRole.BUSINESS_ADMIN, memberId: "member_1" };
+    await expect(updateBusinessTeamMember({ ...change, input: { status: "ACTIVE" } })).rejects.toMatchObject({ statusCode: 402 });
+    await expect(updateBusinessTeamMember({ ...change, input: { status: "ACTIVE", role: "TEAM_LEAD" } })).resolves.toMatchObject({ role: "TEAM_LEAD" });
+  });
+
   it("does not let a team lead mutate another team lead", async () => {
     mocks.userFindFirst.mockResolvedValue(dbMember({ role: "TEAM_LEAD" }));
     await expect(

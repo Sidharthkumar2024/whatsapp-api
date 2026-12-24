@@ -60,8 +60,8 @@ const TRIGGER_GROUPS: readonly TriggerGroup[] = [
   { key: "shop", label: "Orders and payments", triggers: [
     { value: "order_created", label: "Order created for a contact", hint: "A new order in your workspace." },
     { value: "order_status_changed", label: "Order status changed", hint: "For example, packed or delivered." },
-    { value: "payment_confirmed", label: "Razorpay payment confirmed", hint: "A payment link was paid." },
-    { value: "payment_failed", label: "Razorpay payment link failed or expired", hint: "Send the link again or hand over." },
+    { value: "payment_confirmed", label: "Payment confirmed", hint: "A payment link was paid." },
+    { value: "payment_failed", label: "Payment link failed or expired", hint: "Send the link again or hand over." },
     { value: "shopify_order_created", label: "Shopify order created", hint: "From your connected Shopify store." },
     { value: "shopify_order_paid", label: "Shopify order paid", hint: "Payment received in Shopify." },
     { value: "shopify_order_fulfilled", label: "Shopify order fulfilled", hint: "The order was sent out." },
@@ -559,7 +559,7 @@ export default function FlowEditPage() {
             )}
             {trigger === "payment_failed" && (
               <p className="max-w-64 self-center text-xs text-[var(--nx-muted)]">
-                Runs when a live Razorpay payment link sent in a chat is cancelled or expires. Use it to resend the link or hand over to your team.
+                Runs when a live payment link sent in a chat is cancelled or expires. Use it to resend the link or hand over to your team.
               </p>
             )}
             {trigger === "incoming_webhook" && (

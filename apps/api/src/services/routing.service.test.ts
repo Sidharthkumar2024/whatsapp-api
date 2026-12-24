@@ -6,6 +6,8 @@ const mocks = vi.hoisted(() => ({
   incr: vi.fn(),
 }));
 
+const db = vi.hoisted(() => ({ chat: vi.fn(), number: vi.fn() }));
+vi.mock("@nexaflow/db", () => ({ prisma: { conversation: { findFirst: db.chat }, wabaNumber: { findFirst: db.number } } }));
 vi.mock("./agentWorkforce.service", () => ({
   getEligibleRoutingCandidates: mocks.candidates,
 }));
@@ -19,6 +21,16 @@ beforeEach(() => {
 });
 
 describe("pickNextAgent", () => {
+  it("filters by the chat's own number, and leaves Telegram without one", async () => {
+    mocks.candidates.mockResolvedValue([]);
+    db.number.mockResolvedValue({ id: "primary" });
+    db.chat.mockResolvedValueOnce({ channel: "WHATSAPP", wabaNumberId: "second" }).mockResolvedValueOnce({ channel: "WHATSAPP", wabaNumberId: null });
+    await pickNextAgent("t1", { conversationId: "c1" });
+    await pickNextAgent("t1", { conversationId: "c2" });
+    await pickNextAgent("t1", { channel: "TELEGRAM" });
+    expect(mocks.candidates.mock.calls.map((call) => call[2])).toEqual([{ numberId: "second" }, { numberId: "primary" }, { numberId: null }]);
+  });
+
   it("leaves the conversation unassigned when workforce filters return no candidates", async () => {
     mocks.candidates.mockResolvedValue([]);
 

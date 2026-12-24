@@ -7,6 +7,7 @@ import {
   UserStatus,
 } from "@nexaflow/shared";
 import { invalidateAuthContext } from "../lib/redis";
+import { emitToTenant } from "../lib/realtime";
 import { authService } from "./auth.service";
 import { loginWebOrigin } from "../lib/webOrigins";
 import { buildPasswordResetEmail, sendEmail } from "./email.service";
@@ -116,13 +117,15 @@ async function requireMemberCustomRole(tenantId: string, customRoleId: string, b
   return customRole;
 }
 
-async function assertAgentSeatAvailable(tenantId: string): Promise<void> {
+/** Runs in the same transaction as the change, so two invites can't share the last seat. */
+async function assertAgentSeatAvailable(tenantId: string, db: Prisma.TransactionClient): Promise<void> {
+  await db.$queryRaw`SELECT "id" FROM "Tenant" WHERE "id" = ${tenantId} FOR UPDATE`;
   const [tenant, used] = await Promise.all([
-    prisma.tenant.findUnique({
+    db.tenant.findUnique({
       where: { id: tenantId },
       select: { agentLimit: true },
     }),
-    prisma.user.count({
+    db.user.count({
       where: {
         tenantId,
         role: UserRole.AGENT,
@@ -231,7 +234,6 @@ export async function inviteBusinessTeamMember(args: {
     throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Only a business admin can assign a custom role.");
   }
   await assertTeam(args.tenantId, args.input.assignedTeamId);
-  if (role === UserRole.AGENT) await assertAgentSeatAvailable(args.tenantId);
   const customRole = args.input.customRoleId
     ? await requireMemberCustomRole(args.tenantId, args.input.customRoleId, role)
     : null;
@@ -248,8 +250,9 @@ export async function inviteBusinessTeamMember(args: {
   const password = await authService.hashPassword(
     crypto.randomBytes(48).toString("base64url"),
   );
-  const member = await prisma.user.create({
-    data: {
+  const member = await prisma.$transaction(async (tx) => {
+    if (role === UserRole.AGENT) await assertAgentSeatAvailable(args.tenantId, tx);
+    return tx.user.create({ data: {
       tenantId: args.tenantId,
       email,
       name: args.input.name.trim(),
@@ -258,8 +261,7 @@ export async function inviteBusinessTeamMember(args: {
       status: UserStatus.PENDING_EMAIL_VERIFICATION,
       assignedTeamId: args.input.assignedTeamId || null,
       ...(customRole && { customRoleId: customRole.id }),
-    },
-    select: memberSelect,
+    }, select: memberSelect });
   });
 
   let invitationSent = false;
@@ -338,18 +340,13 @@ export async function updateBusinessTeamMember(args: {
   } else if (args.input.role !== undefined && args.input.role !== member.role) {
     customRoleId = null;
   }
-  if (args.input.role === UserRole.AGENT && member.role !== UserRole.AGENT) {
-    await assertAgentSeatAvailable(args.tenantId);
-  }
-  if (
-    member.role === UserRole.AGENT &&
-    member.status === UserStatus.SUSPENDED &&
-    args.input.status === UserStatus.ACTIVE
-  ) {
-    await assertAgentSeatAvailable(args.tenantId);
-  }
+  const holdsSeat = (role: string, status: string) => role === UserRole.AGENT && status !== UserStatus.SUSPENDED;
+  const needsSeat = holdsSeat(args.input.role ?? member.role, args.input.status ?? member.status) && !holdsSeat(member.role, member.status);
+  const suspending = args.input.status === UserStatus.SUSPENDED && member.status !== UserStatus.SUSPENDED;
 
-  const updated = await prisma.user.update({
+  const { updated, released } = await prisma.$transaction(async (tx) => {
+    if (needsSeat) await assertAgentSeatAvailable(args.tenantId, tx);
+    const updated = await tx.user.update({
     where: { id: member.id },
     data: {
       name: args.input.name?.trim(),
@@ -362,8 +359,16 @@ export async function updateBusinessTeamMember(args: {
           : args.input.assignedTeamId || null,
     },
     select: memberSelect,
+    });
+    // Nobody would see new messages in a suspended member's open chats, so
+    // they go back to Unassigned and are routed again on the next message.
+    const { count: released } = suspending
+      ? await tx.conversation.updateMany({ where: { tenantId: args.tenantId, agentId: member.id, isActive: true }, data: { agentId: null } })
+      : { count: 0 };
+    return { updated, released };
   });
   await invalidateAuthContext(updated.id);
+  if (released) emitToTenant(args.tenantId, "conversation:assigned", {});
   return toBusinessTeamMemberPublic(updated);
 }
 

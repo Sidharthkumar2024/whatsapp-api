@@ -98,6 +98,28 @@ export function canReadConversationAsMember(
   return canSeeConversation({ id: member.id, role: member.role, access }, conversation, primaryNumberId);
 }
 
+/**
+ * An active member who could open this chat once it is theirs, else null.
+ * Without this a chat can be given to someone whose role hides it (ADR-087).
+ */
+export async function findChatAssignee(tenantId: string, userId: string, conversationId: string): Promise<{ id: string } | null> {
+  const [member, chat] = await Promise.all([
+    prisma.user.findFirst({
+      where: { id: userId, tenantId, status: "ACTIVE", role: { in: conversationReaderRoles } },
+      select: {
+        id: true, role: true, assignedTeamId: true,
+        customRole: { select: { tenantId: true, permissions: true, chatScope: true, numberIds: true } },
+      },
+    }),
+    prisma.conversation.findFirst({ where: { id: conversationId, tenantId }, select: { teamId: true, wabaNumberId: true, channel: true } }),
+  ]);
+  if (!member || !chat) return null;
+  const primary = member.customRole?.numberIds.length && !chat.wabaNumberId
+    ? await prisma.wabaNumber.findFirst({ where: { tenantId, isPrimary: true }, select: { id: true } })
+    : null;
+  return canReadConversationAsMember(tenantId, member, { ...chat, agentId: member.id }, primary?.id ?? null) ? { id: member.id } : null;
+}
+
 /** Members who can receive this conversation's events and notification previews. */
 export async function conversationViewers(tenantId: string, conversationId: string): Promise<Array<{ id: string; maskPhone: boolean }>> {
   const conversation = await prisma.conversation.findFirst({

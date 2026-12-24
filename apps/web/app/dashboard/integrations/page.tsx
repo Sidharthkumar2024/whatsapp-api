@@ -5,10 +5,10 @@
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import * as Dialog from "@radix-ui/react-dialog";
-import { ArrowUpRight, Link2, Webhook } from "lucide-react";
+import { ArrowUpRight, Link2 } from "lucide-react";
 import { Permissions, RolePermissions, type CommerceStarter, type CommerceStarterProvider, type Permission } from "@nexaflow/shared";
+import { IntegrationLogo } from "../../../src/components/IntegrationLogo";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../../src/lib/api";
@@ -95,19 +95,6 @@ const STORE_SETUP_STEPS: Partial<Record<string, string[]>> = {
     "Ask for a phone number on your booking form, so there is a number to message.",
     "Choose a chatbot and select the Calendly booking or cancellation trigger.",
   ],
-};
-const CONNECTOR_BRANDS: Record<string, { src: string; width: number; height: number }> = {
-  SHOPIFY: { src: "/integrations/shopify.svg", width: 24, height: 27 },
-  WOOCOMMERCE: { src: "/integrations/woocommerce.png", width: 68, height: 18 },
-  SHIPROCKET: { src: "/integrations/shiprocket.png", width: 27, height: 27 },
-  HUBSPOT: { src: "/integrations/hubspot.svg", width: 24, height: 24 },
-  ZOHO_CRM: { src: "/integrations/zoho.svg", width: 55, height: 24 },
-  GOOGLE_SHEETS: { src: "/integrations/google-sheets.svg", width: 24, height: 24 },
-  GOOGLE_CALENDAR: { src: "/integrations/google-calendar.svg", width: 24, height: 24 },
-  ZAPIER: { src: "/integrations/zapier.svg", width: 24, height: 24 },
-  MAKE: { src: "/integrations/make.svg", width: 24, height: 24 },
-  N8N: { src: "/integrations/n8n.svg", width: 24, height: 24 },
-  RAZORPAY: { src: "/integrations/razorpay.svg", width: 24, height: 24 },
 };
 const COMMERCE_SETUP: Record<string, { detail: string; href: string; label: string }> = {
   SHOPIFY: { detail: "Abandoned checkout reminders recheck the checkout in Shopify before sending.", href: "/auto-reminders?recipe=abandoned-cart", label: "Set up checkout reminders" },
@@ -472,7 +459,7 @@ export default function IntegrationsPage() {
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Link href="/incoming-webhooks" className="nx-workspace-button min-h-10">Incoming webhooks <ArrowUpRight size={14} aria-hidden="true" /></Link>
-            <Link href="/razorpay-payment-links" className="nx-workspace-button min-h-10">Razorpay payment links <ArrowUpRight size={14} aria-hidden="true" /></Link>
+            <Link href="/commerce/payments" className="nx-workspace-button min-h-10">Payment gateways <ArrowUpRight size={14} aria-hidden="true" /></Link>
             <Link href="/sheet-rows" className="nx-workspace-button min-h-10">Google Sheets row messages <ArrowUpRight size={14} aria-hidden="true" /></Link>
             {features?.aiStudio !== false && can(Permissions.AI_PROVIDER_MANAGE) && (
               <Link href="/ai-providers" className="nx-workspace-button min-h-10">AI creative providers <ArrowUpRight size={14} aria-hidden="true" /></Link>
@@ -510,7 +497,6 @@ export default function IntegrationsPage() {
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {items.map((connector) => {
                   const connected = integrationsFor(connector.provider);
-                  const brand = CONNECTOR_BRANDS[connector.provider];
                   const commerceSetup = COMMERCE_SETUP[connector.provider];
                   const commerceEvents = COMMERCE_EVENTS[connector.provider];
                   const setupSteps = STORE_SETUP_STEPS[connector.provider];
@@ -523,7 +509,7 @@ export default function IntegrationsPage() {
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          {brand ? <span className="mb-2 inline-flex h-10 items-center rounded-xl border border-[var(--nx-border)] bg-white px-2"><Image {...brand} alt="" unoptimized /></span> : connector.provider === "CUSTOM_WEBHOOK" && <span className="mb-2 inline-grid size-10 place-items-center rounded-xl bg-[var(--nx-control-selected)] text-[var(--nx-text)]"><Webhook size={20} aria-hidden="true" /></span>}
+                          <div className="mb-3"><IntegrationLogo name={connector.provider} /></div>
                           <h3 className="break-words text-base font-semibold text-[var(--nx-text)]">{connector.name}</h3>
                         </div>
                         {connected.length > 0 ? (

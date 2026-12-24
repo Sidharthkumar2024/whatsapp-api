@@ -41,6 +41,8 @@ vi.mock("@nexaflow/db", () => ({
   },
 }));
 
+const fallbackTemplate = vi.hoisted(() => vi.fn());
+vi.mock("./conversationTemplate.service", () => ({ prepareApprovedTextTemplate: fallbackTemplate }));
 vi.mock("./aiAgentRunner.service", () => ({ runAgent: mocks.runAgent }));
 vi.mock("./aiAgent.service", () => ({ getDefaultAgent: mocks.getDefaultAgent }));
 vi.mock("./whatsapp", () => ({ sendWhatsAppText: mocks.sendWhatsAppText }));
@@ -194,6 +196,33 @@ describe("maybeRunDefaultAgentReply — gates", () => {
     const out = await maybeRunDefaultAgentReply(baseInput);
     expect(out.reason).toBe("skipped_token_decrypt_failed");
     expect(mocks.sendWhatsAppText).not.toHaveBeenCalled();
+  });
+
+  it("follows the agent's fallback: hand over, send the template text, or stay silent", async () => {
+    const failed = { reply: null, toolCalls: [], citations: [], escalated: true, modelUsed: null, providerUsed: null, reason: "fallback_llm_error" };
+    mocks.runAgent.mockResolvedValue({ ...failed, escalationBehavior: "SILENT" });
+    await maybeRunDefaultAgentReply(baseInput);
+    expect(mocks.handOff).not.toHaveBeenCalled();
+
+    mocks.getDefaultAgent.mockResolvedValue({ id: "agent_1", name: "Bot", fallbackTemplateId: "tpl_1" });
+    mocks.runAgent.mockResolvedValue({ ...failed, escalationBehavior: "SEND_TEMPLATE" });
+    fallbackTemplate.mockResolvedValue({ content: "We will reply soon." });
+    await maybeRunDefaultAgentReply(baseInput);
+    expect(mocks.sendWhatsAppText).toHaveBeenCalledWith(expect.objectContaining({ body: "We will reply soon." }));
+    expect(mocks.handOff).toHaveBeenCalledTimes(1);
+
+    mocks.sendWhatsAppText.mockClear();
+    fallbackTemplate.mockRejectedValue(new Error("gone"));
+    await maybeRunDefaultAgentReply(baseInput);
+    expect(mocks.sendWhatsAppText).not.toHaveBeenCalled();
+    expect(mocks.handOff).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops the bot after it transfers the chat to a person", async () => {
+    mocks.runAgent.mockResolvedValue({ reply: "A teammate will help you.", toolCalls: [{ tool: "TRANSFER_TO_HUMAN", arguments: {} }], citations: [], escalated: false, escalationBehavior: null, modelUsed: "m", providerUsed: "anthropic", reason: "ok" });
+    const out = await maybeRunDefaultAgentReply(baseInput);
+    expect(out.fired).toBe(true);
+    expect(mocks.handOff).toHaveBeenCalledWith(baseInput.tenantId, baseInput.conversationId, "agent_escalated");
   });
 
   it("skips when the agent escalates instead of replying", async () => {

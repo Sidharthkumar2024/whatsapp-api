@@ -1,8 +1,9 @@
 import { paymentLinkHandler } from "./paymentLinkNode";
 import { createHash } from "node:crypto";
 import { prisma } from "@nexaflow/db";
-import { LeadStatus, UserRole, UserStatus } from "@nexaflow/shared";
+import { LeadStatus, UserRole } from "@nexaflow/shared";
 import { getBusinessHours, isWithinBusinessHours } from "../businessHours.service";
+import { findChatAssignee } from "../conversationAccess";
 import { pickNextAgent } from "../routing.service";
 import { createNotification, notifyTenantRoles } from "../notification.service";
 import { interpolate } from "./interpolate";
@@ -241,10 +242,7 @@ const assignHandler: NodeHandler = {
 
     if (mode === "agent") {
       const requested = String(cfg(node, "agentId", "")).trim();
-      const agent = requested && await prisma.user.findFirst({
-        where: { id: requested, tenantId: ctx.tenantId, status: UserStatus.ACTIVE },
-        select: { id: true },
-      });
+      const agent = requested && await findChatAssignee(ctx.tenantId, requested, ctx.conversationId);
       if (!agent) return { nextNodeId: node.next ?? null, trail: { skipped: "agent not found in this workspace" } };
       agentId = agent.id;
     } else if (mode === "team") {
@@ -255,9 +253,9 @@ const assignHandler: NodeHandler = {
       });
       if (!team) return { nextNodeId: node.next ?? null, trail: { skipped: "team not found in this workspace" } };
       teamId = team.id;
-      agentId = await pickNextAgent(ctx.tenantId, { teamId });
+      agentId = await pickNextAgent(ctx.tenantId, { teamId, conversationId: ctx.conversationId });
     } else {
-      agentId = await pickNextAgent(ctx.tenantId);
+      agentId = await pickNextAgent(ctx.tenantId, { conversationId: ctx.conversationId });
     }
 
     if (!agentId && !teamId) return { nextNodeId: node.next ?? null, trail: { skipped: "no eligible agent" } };

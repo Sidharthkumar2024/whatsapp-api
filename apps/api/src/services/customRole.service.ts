@@ -26,7 +26,7 @@ export const PERMISSION_LABELS: Partial<Record<Permission, { group: string; labe
   [Permissions.LEAD_UPDATE]: { group: "Sales", label: "Update leads and deals" },
   [Permissions.CAMPAIGN_CREATE]: { group: "Campaigns", label: "Create campaigns" },
   [Permissions.CAMPAIGN_SEND]: { group: "Campaigns", label: "Send campaigns" },
-  [Permissions.WORKFORCE_MANAGE]: { group: "Team", label: "Manage shifts and workload" },
+  [Permissions.WORKFORCE_MANAGE]: { group: "Team", label: "Manage team, tasks and shifts" },
   [Permissions.COMPLIANCE_REVIEW]: { group: "Team", label: "Review compliance" },
   [Permissions.KNOWLEDGE_BASE_MANAGE]: { group: "AI", label: "Edit knowledge base" },
   [Permissions.AI_AGENT_MANAGE]: { group: "AI", label: "Edit AI agents" },

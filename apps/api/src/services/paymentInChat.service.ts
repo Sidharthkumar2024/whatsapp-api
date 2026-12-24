@@ -31,6 +31,9 @@ import { conversationAssignmentScope, type ChatAccess } from "./conversationAcce
 import { createOrder, getOrder, type OrderDetail } from "./order.service";
 import { MAX_RUNS_PER_EVENT } from "./flow/flowTrigger.service";
 import { paymentWaitMarker } from "./flow/paymentLinkNode";
+import {
+  activeChatGateway, assertGatewayCurrency, createGatewayLink, gatewayOfRef, getGatewayAccount, readGatewayLink, type ChatGateway,
+} from "./chatPaymentGateways.service";
 
 interface TenantRazorpayCreds {
   keyId: string;
@@ -58,7 +61,7 @@ export async function getTenantRazorpayCreds(
     throw new ApiError(
       ErrorCodes.BAD_REQUEST,
       400,
-      "No Razorpay account connected. Add your Razorpay key in Settings → Secret Vault (provider: Razorpay, secret: key secret, metadata: {\"keyId\": \"rzp_...\"}).",
+      "No payment gateway is connected. Open Payments and connect Razorpay, Cashfree, PhonePe, PayU or Stripe.",
     );
   }
   let keyId: string | null = null;
@@ -129,7 +132,11 @@ export async function requestPaymentInConversation(args: {
   }
 
   await checkConversationReplyEligibility(args.tenantId, conversation);
-  const creds = await getTenantRazorpayCreds(args.tenantId);
+  const gateway = await activeChatGateway(args.tenantId);
+  assertGatewayCurrency(gateway, currency);
+  // Read the keys before the order exists, so a missing account leaves nothing behind.
+  const creds = gateway === "RAZORPAY" ? await getTenantRazorpayCreds(args.tenantId) : null;
+  const account = gateway === "RAZORPAY" ? null : await getGatewayAccount(args.tenantId, gateway);
 
   // Order first: it's the reference_id Razorpay echoes back, so even if
   // the send fails the operator sees an unpaid order they can retry.
@@ -140,9 +147,12 @@ export async function requestPaymentInConversation(args: {
     items: [{ title: description.slice(0, 200), unitPrice: args.amount, quantity: 1 }],
   });
 
-  const link = await createRazorpayPaymentLink({
-    keyId: creds.keyId,
-    keySecret: creds.keySecret,
+  const link = account ? await createGatewayLink(account, {
+    orderId: order.id, conversationId: conversation.id, amount: args.amount, currency, description,
+    customerName: conversation.contact.name || undefined, customerPhone: conversation.contact.phoneNumber || undefined,
+  }).then(({ id, url }) => ({ id, short_url: url })) : await createRazorpayPaymentLink({
+    keyId: creds!.keyId,
+    keySecret: creds!.keySecret,
     amount: args.amount,
     currency,
     description,
@@ -200,10 +210,9 @@ function isFullyCaptured(link: RazorpayPaymentLink, total: number): boolean {
   return captured === total;
 }
 
-async function getPaymentConversationId(tenantId: string, orderId: string, link: RazorpayPaymentLink): Promise<string | null> {
+async function getPaymentConversationId(tenantId: string, orderId: string, linkId: string, note: unknown): Promise<string | null> {
   // Earlier links have no conversation note. Their API creation audit binds the
   // exact link and the originating chat without guessing from a contact's threads.
-  const note = link.notes?.nexaflow_conversation_id;
   if (typeof note === "string" && note) return note;
 
   const audit = await prisma.auditLog.findFirst({
@@ -211,10 +220,16 @@ async function getPaymentConversationId(tenantId: string, orderId: string, link:
     select: { newValues: true },
     orderBy: { createdAt: "desc" },
   });
-  if (!audit?.newValues) return null;
+  if (!audit?.newValues) {
+    // A chatbot's link has no audit row (no person sent it); its run knows the chat.
+    const run = await prisma.flowRun.findFirst({
+      where: { tenantId, conversationId: { not: null }, context: { contains: paymentWaitMarker(orderId) } }, select: { conversationId: true },
+    });
+    return run?.conversationId ?? null;
+  }
   try {
     const values = JSON.parse(audit.newValues);
-    return values?.paymentLinkId === link.id && typeof values.conversationId === "string"
+    return values?.paymentLinkId === linkId && typeof values.conversationId === "string"
       ? values.conversationId : null;
   } catch {
     return null;
@@ -230,6 +245,7 @@ async function queueOrderFlows(
     order: OrderDetail;
     orderStatus: "PAID" | "CANCELLED";
     liveCapture: boolean;
+    provider: string;
     /** A live-mode link that was cancelled or expired, tied to a chat. */
     liveFailure?: { reason: string };
   },
@@ -255,7 +271,7 @@ async function queueOrderFlows(
   if (statusFlows.length === 0 && paymentFlows.length === 0 && failedFlows.length === 0) return;
 
   const orderContext = { id: order.id, status: orderStatus, previousStatus: order.status, totalMinor: order.total, currency: order.currency };
-  const paymentContext = { provider: "razorpay", orderId: order.id, linkId: order.paymentRef, amountMinor: order.total, currency: order.currency };
+  const paymentContext = { provider: args.provider, orderId: order.id, linkId: order.paymentRef, amountMinor: order.total, currency: order.currency };
   const dueRun = { tenantId, contactId, status: "WAITING" as const, resumeAt: new Date() };
   await tx.flowRun.createMany({
     data: [
@@ -316,6 +332,21 @@ export async function refreshPaymentStatus(args: {
   });
 }
 
+/** The link as its gateway reports it now, in one shape. */
+async function readLink(tenantId: string, gateway: ChatGateway, order: OrderDetail) {
+  if (gateway !== "RAZORPAY") {
+    const account = await getGatewayAccount(tenantId, gateway);
+    const link = await readGatewayLink(account, order.paymentRef!);
+    return { ...link, live: account.live, conversationNote: link.conversationId as unknown, fullyPaid: link.amountPaid === order.total };
+  }
+  const creds = await getTenantRazorpayCreds(tenantId);
+  const link = await getRazorpayPaymentLink({ keyId: creds.keyId, keySecret: creds.keySecret, paymentLinkId: order.paymentRef! });
+  return {
+    id: link.id, referenceId: link.reference_id, currency: link.currency, amount: link.amount, status: link.status,
+    live: creds.keyId.startsWith("rzp_live_"), conversationNote: link.notes?.nexaflow_conversation_id, fullyPaid: isFullyCaptured(link, order.total),
+  };
+}
+
 /**
  * Shared by the manual refresh and Razorpay's webhook (ADR-083): read the
  * link from Razorpay with the tenant's key (never trust a webhook body),
@@ -329,27 +360,23 @@ export async function syncPaymentLink(args: {
   /** Manual refresh: the chat it was asked from must be the link's chat. */
   expectedConversationId?: string;
   actorUserId?: string;
-  source: "razorpay_refresh" | "razorpay_webhook";
+  source: "razorpay_refresh" | "razorpay_webhook" | "gateway_check";
 }): Promise<PaymentStatusResult> {
   const { order } = args;
   if (!order.paymentRef) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This order has no payment link attached.");
-  const creds = await getTenantRazorpayCreds(args.tenantId);
-  const link = await getRazorpayPaymentLink({
-    keyId: creds.keyId,
-    keySecret: creds.keySecret,
-    paymentLinkId: order.paymentRef,
-  });
+  const gateway = gatewayOfRef(order.paymentRef) ?? "RAZORPAY";
+  const link = await readLink(args.tenantId, gateway, order);
 
-  if (link.id !== order.paymentRef || link.reference_id !== order.id || link.currency !== order.currency || link.amount !== order.total) {
-    throw new ApiError(ErrorCodes.CONFLICT, 409, "Razorpay payment link does not match the order.");
+  if (link.id !== order.paymentRef || link.referenceId !== order.id || link.currency !== order.currency || link.amount !== order.total) {
+    throw new ApiError(ErrorCodes.CONFLICT, 409, "The payment link does not match the order.");
   }
 
-  const conversationId = await getPaymentConversationId(args.tenantId, order.id, link);
+  const conversationId = await getPaymentConversationId(args.tenantId, order.id, link.id, link.conversationNote);
   if (args.expectedConversationId && conversationId && conversationId !== args.expectedConversationId) {
     throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Order not found for this conversation.");
   }
 
-  const status = link.status === "paid" && (order.status === "PLACED" || order.status === "CONFIRMED") && isFullyCaptured(link, order.total)
+  const status = link.status === "paid" && (order.status === "PLACED" || order.status === "CONFIRMED") && link.fullyPaid
     ? "PAID"
     : (link.status === "cancelled" || link.status === "expired") && order.status === "PLACED" ? "CANCELLED" : null;
   let orderStatus = order.status;
@@ -366,9 +393,9 @@ export async function syncPaymentLink(args: {
       if (claim.count === 0) return false;
 
       await queueOrderFlows(tx, {
-        tenantId: args.tenantId, contactId: args.contactId, conversationId, order, orderStatus: status,
-        liveCapture: status === "PAID" && conversationId !== null && creds.keyId.startsWith("rzp_live_"),
-        liveFailure: status === "CANCELLED" && conversationId !== null && creds.keyId.startsWith("rzp_live_")
+        tenantId: args.tenantId, contactId: args.contactId, conversationId, order, orderStatus: status, provider: gateway.toLowerCase(),
+        liveCapture: status === "PAID" && conversationId !== null && link.live,
+        liveFailure: status === "CANCELLED" && conversationId !== null && link.live
           ? { reason: link.status } : undefined,
       });
       if (args.actorUserId) {

@@ -101,7 +101,7 @@ describe("flow AI_AGENT node", () => {
       citations: [],
       escalated: false,
       escalationBehavior: null,
-      modelUsed: "claude-3-5-haiku-latest",
+      modelUsed: "claude-haiku-5-5",
       providerUsed: "anthropic",
       reason: "ok",
     });
@@ -145,7 +145,7 @@ describe("flow AI_AGENT node", () => {
       ],
       escalated: false,
       escalationBehavior: null,
-      modelUsed: "claude-3-5-haiku-latest",
+      modelUsed: "claude-haiku-5-5",
       providerUsed: "anthropic",
       reason: "ok",
     });

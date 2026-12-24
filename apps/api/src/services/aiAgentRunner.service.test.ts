@@ -57,7 +57,7 @@ const baseAgent = {
   description: null,
   persona: "You are a friendly sales assistant. Be concise.",
   provider: "anthropic",
-  model: "claude-3-5-haiku-latest",
+  model: "claude-haiku-5-5",
   temperature: 0.5,
   maxTokens: 400,
   knowledgeScope: { categories: [], tags: [], topK: 3 },
@@ -191,7 +191,7 @@ describe("aiAgentRunner.runAgent", () => {
     expect(out.escalated).toBe(false);
     expect(out.reply).toContain("9-5");
     expect(out.providerUsed).toBe("anthropic");
-    expect(out.modelUsed).toBe("claude-3-5-haiku-latest");
+    expect(out.modelUsed).toBe("claude-haiku-5-5");
     expect(out.citations).toHaveLength(1);
     expect(out.citations[0].entryId).toBe("kb_1");
 
@@ -244,7 +244,7 @@ describe("aiAgentRunner.runAgent", () => {
     });
 
     expect(out.providerUsed).toBe("anthropic");
-    expect(out.modelUsed).toBe("claude-3-5-haiku-latest"); // fallback model
+    expect(out.modelUsed).toBe("claude-haiku-5-5"); // fallback model
     expect(out.reply).toBe("Sure thing!");
   });
 

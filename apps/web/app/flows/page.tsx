@@ -73,7 +73,7 @@ const FLOW_TRIGGERS = [
   { value: "opt_in", label: "WhatsApp opt-in restored" },
   { value: "order_created", label: "Order created for a contact" },
   { value: "order_status_changed", label: "Order status changed" },
-  { value: "payment_confirmed", label: "Razorpay payment confirmed" },
+  { value: "payment_confirmed", label: "Payment confirmed" },
   { value: "shopify_order_created", label: "Shopify order created" },
   { value: "shopify_order_paid", label: "Shopify order paid" },
   { value: "shopify_order_fulfilled", label: "Shopify order fulfilled" },
@@ -90,7 +90,7 @@ const FLOW_TRIGGERS = [
   { value: "appointment_booked", label: "Appointment booked" },
   { value: "contact_date", label: "Date on a contact (birthday, renewal…)" },
   { value: "no_reply", label: "Customer has not replied" },
-  { value: "payment_failed", label: "Razorpay payment link failed or expired" },
+  { value: "payment_failed", label: "Payment link failed or expired" },
   { value: "manual", label: "Manual / API only" },
 ] as const;
 
