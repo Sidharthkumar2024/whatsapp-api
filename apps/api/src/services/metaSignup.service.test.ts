@@ -97,10 +97,54 @@ describe("metaSignup.service", () => {
     const { completeSecondaryEmbeddedSignup } = await import("./metaSignup.service");
     await expect(completeSecondaryEmbeddedSignup({ tenantId: "t_1", input: signupInput })).resolves.toEqual({
       id: "extra", wabaId: "waba_2", phoneNumberId: "phone_3", webhookSubscribed: false, onBusinessApp: false,
+      registration: "retry", registrationMessage: expect.any(String),
     });
     expect(startBusinessApp).not.toHaveBeenCalled();
     expect(mocks.numberCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ tenantId: "t_1", isPrimary: false, accessToken: expect.stringMatching(/^v1:/) }) });
     expect(mocks.tenantUpdate).not.toHaveBeenCalled();
+  });
+
+  describe("registration right after signup", () => {
+    async function connect(phone: Record<string, unknown> | null, register?: Response) {
+      mocks.tenantFindUnique.mockResolvedValue({ wabaId: "primary_waba", wabaPhoneNumber: "primary_phone", wabaAccessToken: "primary-token" });
+      mocks.numberCreate.mockImplementation(async ({ data }) => ({ id: "extra", createdAt: new Date(), ...data }));
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url.includes("access_token")) return jsonResponse(200, { access_token: "extra-token" });
+        if (url.endsWith("/register")) return register ?? jsonResponse(200, { success: true });
+        if (url.endsWith("/subscribed_apps")) return jsonResponse(200, { success: true });
+        if (url.includes("/phone_numbers")) return jsonResponse(200, { data: [{ id: "phone_3" }] });
+        if (url.includes("is_on_biz_app")) return phone ? jsonResponse(200, { id: "phone_3", ...phone }) : jsonResponse(500, {});
+        if (url.includes("owner_business_info")) return jsonResponse(200, { id: "waba_2", owner_business_info: { id: businessId } });
+        throw new Error(`unexpected ${init?.method} ${url}`);
+      });
+      const { completeSecondaryEmbeddedSignup } = await import("./metaSignup.service");
+      const result = await completeSecondaryEmbeddedSignup({ tenantId: "t_1", input: signupInput });
+      const sent = fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/register")).map(([, init]) => JSON.parse(String(init.body)));
+      return { result, sent };
+    }
+
+    it("registers a pending number once with a new PIN and never returns the PIN", async () => {
+      const { result, sent } = await connect({ status: "PENDING" });
+      expect(result.registration).toBe("registered");
+      expect(sent).toEqual([{ messaging_product: "whatsapp", pin: expect.stringMatching(/^\d{6}$/) }]);
+      expect(JSON.stringify(result)).not.toContain(sent[0].pin);
+    });
+
+    it("asks for the owner's PIN when Meta already has one, keeping the connection", async () => {
+      const { result, sent } = await connect({ status: "PENDING" }, jsonResponse(400, { error: { code: 133005 } }));
+      expect(result).toMatchObject({ id: "extra", registration: "needs_pin", registrationMessage: expect.stringContaining("already has a two-step PIN") });
+      expect(sent).toHaveLength(1);
+    });
+
+    it.each([
+      ["already connected", { status: "CONNECTED" }, "registered"],
+      ["still used in the Business app", { status: "PENDING", is_on_biz_app: true }, "retry"],
+      ["unreadable", null, "retry"],
+    ])("sends no registration for a number that is %s", async (_name, phone, registration) => {
+      const { result, sent } = await connect(phone);
+      expect(result.registration).toBe(registration);
+      expect(sent).toEqual([]);
+    });
   });
 
   it("only refreshes a secondary number within its workspace, with the saved Meta IDs", async () => {

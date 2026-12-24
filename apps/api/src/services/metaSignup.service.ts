@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import {
@@ -55,7 +56,13 @@ export interface ExchangeResult {
   webhookSubscribed: boolean;
   /** True when the number stays in the WhatsApp Business app and needs no PIN registration. */
   onBusinessApp: boolean;
+  registration: RegistrationOutcome;
+  /** Why registration did not finish, in words the customer can act on. */
+  registrationMessage?: string;
 }
+
+/** needs_pin: the number already has a two-step PIN that only its owner knows. */
+export type RegistrationOutcome = "registered" | "needs_pin" | "retry";
 
 interface OAuthTokenResponse {
   access_token?: string;
@@ -338,6 +345,7 @@ export async function completeEmbeddedSignup(args: {
   }
 
   if (onBusinessApp) await startBusinessApp(args.tenantId, phone.id);
+  const registration = await registerConnectedPhone({ phoneNumberId: phone.id, accessToken, onBusinessApp });
 
   // Best-effort business profile sync. Failure here doesn't undo the
   // onboarding — operator can refresh manually from /whatsapp-settings.
@@ -356,6 +364,7 @@ export async function completeEmbeddedSignup(args: {
     tokenExpiresAt: expiresAt ? expiresAt.toISOString() : null,
     webhookSubscribed: subscribed,
     onBusinessApp,
+    ...registration,
   };
 }
 
@@ -385,7 +394,8 @@ export async function completeSecondaryEmbeddedSignup(args: { tenantId: string; 
   // Subscribe first: Meta sends the contacts and chats as webhooks.
   const webhookSubscribed = await subscribeWabaToApp({ wabaId: input.wabaId, accessToken });
   if (onBusinessApp) await startBusinessApp(tenantId, phone.id);
-  return { id, phoneNumberId: phone.id, wabaId: input.wabaId, webhookSubscribed, onBusinessApp };
+  const registration = await registerConnectedPhone({ phoneNumberId: phone.id, accessToken, onBusinessApp });
+  return { id, phoneNumberId: phone.id, wabaId: input.wabaId, webhookSubscribed, onBusinessApp, ...registration };
 }
 
 export async function resubscribeNumberWebhook(tenantId: string, numberId: string) {
@@ -461,12 +471,12 @@ async function getDirectMetaConnection(tenantId: string, expectedPhoneNumberId?:
 export async function registerTenantWhatsAppPhone(
   tenantId: string,
   expectedPhoneNumberId: string,
-  pin: string,
+  pin?: string,
 ): Promise<{ registered: true }> {
   return registerMetaPhone(await getDirectMetaConnection(tenantId, expectedPhoneNumberId), pin);
 }
 
-export async function registerSecondaryWhatsAppPhone(tenantId: string, numberId: string, pin: string) {
+export async function registerSecondaryWhatsAppPhone(tenantId: string, numberId: string, pin?: string) {
   const number = await prisma.wabaNumber.findFirst({
     where: { id: numberId, tenantId, isPrimary: false, status: "ACTIVE" }, select: { phoneNumberId: true, wabaId: true },
   });
@@ -490,7 +500,41 @@ const META_REGISTRATION_ERRORS: Record<string, string> = {
   "133016": "Meta has limited registration attempts for this number. Wait before trying again; the limit can last up to 72 hours.",
 };
 
-async function registerMetaPhone({ phoneNumberId, accessToken }: { phoneNumberId: string; accessToken: string }, pin: string): Promise<{ registered: true }> {
+const EXISTING_PIN_REQUIRED = "This number already has a two-step PIN. Enter that PIN to finish registration, or change it in WhatsApp Manager under Two-step verification.";
+
+/**
+ * Meta's onboarding requires the partner to register the phone after signup
+ * (ADR-140). One attempt per connect: Meta allows 10 in 72 hours per number.
+ * A failure never undoes the saved connection.
+ */
+async function registerConnectedPhone({ phoneNumberId, accessToken, onBusinessApp }: { phoneNumberId: string; accessToken: string; onBusinessApp: boolean }): Promise<{ registration: RegistrationOutcome; registrationMessage?: string }> {
+  if (onBusinessApp) return { registration: "registered" };
+  try {
+    const response = await fetch(`${META_GRAPH_BASE}/${encodeURIComponent(phoneNumberId)}?fields=id,status,is_on_biz_app`, {
+      headers: { Authorization: `Bearer ${accessToken}` }, redirect: "error", signal: AbortSignal.timeout(10000),
+    });
+    const phone = (await response.json().catch(() => null)) as { id?: string; status?: string; is_on_biz_app?: boolean } | null;
+    // Never register blindly: a live number, or one still used in the Business
+    // app, must not be moved by a status we could not read.
+    if (!response.ok || phone?.id !== phoneNumberId) return { registration: "retry", registrationMessage: "Meta did not report this number's status, so it is not registered yet. Try registering it again." };
+    if (phone.status?.toUpperCase() === "CONNECTED") return { registration: "registered" };
+    if (phone.is_on_biz_app === true) return { registration: "retry", registrationMessage: "This number is in use in the WhatsApp Business app. Connect it again and choose to keep using the app." };
+    await registerMetaPhone({ phoneNumberId, accessToken });
+    return { registration: "registered" };
+  } catch (error) {
+    if (error instanceof ApiError) {
+      return { registration: error.message === EXISTING_PIN_REQUIRED ? "needs_pin" : "retry", registrationMessage: error.message };
+    }
+    return { registration: "retry", registrationMessage: "Meta could not register this number yet. Try again shortly." };
+  }
+}
+
+/**
+ * Without a PIN a new random one is set. It is not stored or logged: the owner
+ * can replace it any time from the number's two-step verification settings.
+ */
+async function registerMetaPhone({ phoneNumberId, accessToken }: { phoneNumberId: string; accessToken: string }, ownerPin?: string): Promise<{ registered: true }> {
+  const pin = ownerPin ?? String(randomInt(0, 1_000_000)).padStart(6, "0");
   const response = await fetch(`${META_GRAPH_BASE}/${encodeURIComponent(phoneNumberId)}/register`, {
     method: "POST",
     headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
@@ -499,6 +543,9 @@ async function registerMetaPhone({ phoneNumberId, accessToken }: { phoneNumberId
     signal: AbortSignal.timeout(10000),
   }).catch(() => null);
   const result = (await response?.json().catch(() => null)) as { success?: boolean | string; error?: { code?: number | string } } | null | undefined;
+  if (!ownerPin && response && !response.ok && String(result?.error?.code) === "133005") {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, EXISTING_PIN_REQUIRED);
+  }
   const reason = response && !response.ok ? META_REGISTRATION_ERRORS[String(result?.error?.code)] : undefined;
   if (reason) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, reason);
   if (!response || response.status >= 500) {

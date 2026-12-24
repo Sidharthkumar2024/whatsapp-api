@@ -3524,3 +3524,10 @@ inbound handling is unchanged, and replay never submits a WhatsApp message.
   images older than a week. It never touches volumes, media, backups or releases.
 - Before a push to `main` deploys, `VPS_HOST` must be the current server. Deploying
   to the previous server would start its old database and worker again.
+
+## ADR-140 — Numbers register themselves after Facebook connect (2026-12-24)
+
+- **Problem:** Meta keeps a number pending until the partner calls `/register`. We left that to a separate PIN form, so numbers stayed pending when it was missed, and reconnecting did not help.
+- **Decision:** Every connect and reconnect registers the number on the server. It first reads the number's status and sends nothing when the number is connected, is used in the WhatsApp Business app, or its status cannot be read.
+- **PIN:** A number without a PIN gets a random one. It is not stored, logged or returned; the owner can replace it under Two-step verification. If Meta already has a PIN (133005), the screen asks for it.
+- **Limits:** One attempt per connect, because Meta allows 10 registrations per number in 72 hours. A failed registration never undoes the saved connection.

@@ -1185,6 +1185,7 @@ function embeddedSignupHandler(mode: "connect" | "reconnect") {
           accessTokenPreview: result.accessTokenPreview,
           webhookSubscribed: result.webhookSubscribed,
           onBusinessApp: result.onBusinessApp,
+          registration: result.registration,
         },
         ...extractRequestMeta(req),
       });
@@ -1214,7 +1215,7 @@ router.post(["/numbers/embedded-signup", "/numbers/:id/embedded-signup"], requir
     const result = await completeSecondaryEmbeddedSignup({ tenantId: req.tenantId!, input, numberId: req.params.id });
     await logAudit({
       tenantId: req.tenantId!, userId: req.userId!, action: req.params.id ? "UPDATE" : "CREATE", resource: "WabaNumber", resourceId: result.id,
-      newValues: { source: "embedded-signup", phoneNumberId: result.phoneNumberId, wabaId: result.wabaId, webhookSubscribed: result.webhookSubscribed, onBusinessApp: result.onBusinessApp },
+      newValues: { source: "embedded-signup", phoneNumberId: result.phoneNumberId, wabaId: result.wabaId, webhookSubscribed: result.webhookSubscribed, onBusinessApp: result.onBusinessApp, registration: result.registration },
       ...extractRequestMeta(req),
     });
     res.set("Cache-Control", "no-store").status(req.params.id ? 200 : 201).json({ success: true, data: result });
@@ -1247,7 +1248,7 @@ router.post("/numbers/:id/business-app/import", requirePermission(Permissions.WA
 
 router.post("/numbers/:id/register", requirePermission(Permissions.WABA_CONFIGURE), async (req: RequestWithAuth, res, next) => {
   try {
-    const { pin } = z.object({ pin: z.string().regex(/^\d{6}$/) }).strict().parse(req.body);
+    const { pin } = z.object({ pin: z.string().regex(/^\d{6}$/).optional() }).strict().parse(req.body ?? {});
     await assertNotOnBusinessApp(req.tenantId!, { id: req.params.id });
     const { registerSecondaryWhatsAppPhone } = await import("../services/metaSignup.service");
     const data = await registerSecondaryWhatsAppPhone(req.tenantId!, req.params.id, pin);
@@ -1266,7 +1267,7 @@ router.post(
     try {
       const { phoneNumberId, pin } = z.object({
         phoneNumberId: z.string().max(120).regex(/^\d+$/),
-        pin: z.string().length(6).regex(/^\d{6}$/),
+        pin: z.string().length(6).regex(/^\d{6}$/).optional(),
       }).parse(req.body);
       await assertNotOnBusinessApp(req.tenantId!, { phoneNumberId });
       const { registerTenantWhatsAppPhone } = await import("../services/metaSignup.service");

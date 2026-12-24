@@ -143,6 +143,9 @@ test("Pending secondary number exposes registration without automatically regist
   await expect(page.locator("#register-number")).toHaveAttribute("open", "");
   const pin = page.getByLabel("Meta two-step PIN", { exact: true });
   await expect(pin).toBeVisible();
+  // An empty PIN is allowed (the server sets one); a partial PIN is not.
+  await expect(page.getByRole("button", { name: "Register number", exact: true })).toBeEnabled();
+  await pin.fill("123");
   await expect(page.getByRole("button", { name: "Register number", exact: true })).toBeDisabled();
   expect(state.writes).toEqual([]);
   await pin.fill("123456"); // Fictional PIN; every API request is intercepted by this fixture.

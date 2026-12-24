@@ -547,10 +547,10 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
 
   async function registerNumber(event: FormEvent) {
     event.preventDefault();
-    if (!/^\d{6}$/.test(registrationPin)) return;
+    if (registrationPin && !/^\d{6}$/.test(registrationPin)) return;
     setBusy(true); setErr(null); setNotice(null);
     try {
-      await api.post(`/api/v1/whatsapp/numbers/${encodeURIComponent(id)}/register`, { pin: registrationPin });
+      await api.post(`/api/v1/whatsapp/numbers/${encodeURIComponent(id)}/register`, registrationPin ? { pin: registrationPin } : {});
       await loadOverview();
       setNotice("Meta confirmed registration for this number.");
     } catch (error) {
@@ -977,13 +977,13 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
             {!n.isPrimary && !n.businessAppConnected && n.status === "ACTIVE" && n.wabaId && (
               <details id="register-number" open={h?.phoneStatus?.toUpperCase() === "PENDING"} className="mt-3 border-t border-[var(--nx-border)] pt-3">
                 <summary className="cursor-pointer font-semibold">Register this number at Meta</summary>
-                <p className="mt-3 text-sm text-[var(--nx-muted)]">Use this number’s existing six-digit Meta two-step PIN. If two-step verification is not enabled, choose a six-digit PIN here and keep it private. Registration is separate from the SMS ownership code and business verification.</p>
+                <p className="mt-3 text-sm text-[var(--nx-muted)]">Enter a PIN only if this number already has a six-digit Meta two-step PIN. Leave it empty otherwise and we set a new one; you can change it under Two-step verification. Registration is separate from the SMS code and business verification.</p>
                 <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={registerNumber}>
                   <label className="text-xs font-semibold text-[var(--nx-muted)]">Meta two-step PIN
-                    <input type="password" inputMode="numeric" autoComplete="off" maxLength={6} pattern="[0-9]{6}" required className={`${input} block max-w-40`}
+                    <input type="password" inputMode="numeric" autoComplete="off" maxLength={6} pattern="[0-9]{6}" className={`${input} block max-w-40`}
                       value={registrationPin} onChange={(event) => setRegistrationPin(event.target.value.replace(/\D/g, ""))} />
                   </label>
-                  <button type="submit" disabled={busy || registrationPin.length !== 6} className="nx-workspace-button nx-workspace-button-primary min-h-9">Register number</button>
+                  <button type="submit" disabled={busy || (registrationPin !== "" && registrationPin.length !== 6)} className="nx-workspace-button nx-workspace-button-primary min-h-9">Register number</button>
                 </form>
               </details>
             )}

@@ -185,25 +185,35 @@ export default function WhatsAppSettingsPage() {
         setErr("Choose the saved primary WhatsApp account and phone number in Meta to reconnect.");
         return;
       }
-      const saved = await api.post<{ webhookSubscribed: boolean; phoneNumberId: string; onBusinessApp?: boolean }>(
+      const saved = await api.post<{ webhookSubscribed: boolean; phoneNumberId: string; onBusinessApp?: boolean; registration?: "registered" | "needs_pin" | "retry"; registrationMessage?: string }>(
         action === "reconnect" ? "/api/v1/whatsapp/embedded-signup/reconnect" : "/api/v1/whatsapp/embedded-signup",
         authorization,
         { signal: attempt.signal },
       );
       if (attempt.signal.aborted) return;
+      // The server registers the number right after signup. The form below opens
+      // only when that did not finish.
+      const registered = saved.onBusinessApp || saved.registration === "registered";
       if (action === "reconnect") {
+        if (saved.registration && !registered) {
+          setSignupPhone(saved.phoneNumberId);
+          setErr(saved.registrationMessage ?? "This number is not registered at Meta yet. Register it below.");
+        }
         setNotice(saved.webhookSubscribed
           ? "Primary WhatsApp number reconnected. Meta confirmed the webhook subscription."
           : "Primary WhatsApp credentials refreshed. Use Re-subscribe webhook to retry incoming message setup.");
       } else {
-        setSignupPhone(saved.onBusinessApp ? null : authorization.phoneNumberId ?? saved.phoneNumberId);
+        setSignupPhone(registered ? null : authorization.phoneNumberId ?? saved.phoneNumberId);
         setRegisteredConnection(null);
         setRegistrationPin("");
         setBillingCheck(null);
+        if (!registered && saved.registrationMessage) setErr(saved.registrationMessage);
         setNotice(saved.webhookSubscribed && saved.onBusinessApp
           ? "Your WhatsApp Business app number is connected. Keep using the app on your phone. Contacts and past chats are being brought in."
+          : saved.webhookSubscribed && registered
+          ? "WhatsApp account connected and the number is registered at Meta."
           : saved.webhookSubscribed
-          ? "WhatsApp account connected. Last step: register the number with a PIN below. It stays pending at Meta until then."
+          ? "WhatsApp account connected. Last step: register the number below. It stays pending at Meta until then."
           : "WhatsApp account connected. Webhook subscription needs a retry. Use Re-subscribe webhook below.");
       }
       await loadConfig(attempt.signal);
@@ -225,7 +235,7 @@ export default function WhatsAppSettingsPage() {
 
   async function registerPhone(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!config?.phoneNumberId || !registrationConnection || registering || !/^\d{6}$/.test(registrationPin)) return;
+    if (!config?.phoneNumberId || !registrationConnection || registering || (registrationPin && !/^\d{6}$/.test(registrationPin))) return;
     const phoneNumberId = config.phoneNumberId;
     setRegistering(true);
     setErr(null);
@@ -233,7 +243,7 @@ export default function WhatsAppSettingsPage() {
     try {
       await api.post<{ registered: true }>("/api/v1/whatsapp/config/register", {
         phoneNumberId,
-        pin: registrationPin,
+        ...(registrationPin ? { pin: registrationPin } : {}),
       });
       // A new revision re-reads Meta status, so the number card stops showing Pending.
       setRegisteredConnection(`${config.wabaId}:${phoneNumberId}:${connectionRevision + 1}`);
@@ -616,8 +626,8 @@ export default function WhatsAppSettingsPage() {
                   <summary className="cursor-pointer text-xs font-medium text-slate-700">Set up or retry registration</summary>
                   <form className="mt-2 space-y-3" onSubmit={registerPhone}>
                     <p className="text-xs leading-relaxed text-slate-600">
-                      Register the verified number for Cloud API. Enter a six-digit two-step verification PIN.
-                      If this number already has a PIN, use the existing one.
+                      Enter a PIN only if this number already has a six-digit two-step PIN.
+                      Leave it empty otherwise and we set a new one for you.
                     </p>
                     <div className="flex flex-wrap items-end gap-2">
                       <label className="block text-xs font-medium text-slate-700">
@@ -628,13 +638,12 @@ export default function WhatsAppSettingsPage() {
                           autoComplete="off"
                           maxLength={6}
                           pattern="[0-9]{6}"
-                          required
                           value={registrationPin}
                           onChange={(event) => setRegistrationPin(event.target.value.replace(/\D/g, ""))}
                           className="mt-1 block w-32 rounded-md border border-slate-300 px-3 py-2 text-sm"
                         />
                       </label>
-                      <button className={actionButton} disabled={registering || registrationPin.length !== 6}>
+                      <button className={actionButton} disabled={registering || (registrationPin !== "" && registrationPin.length !== 6)}>
                         {registering ? "Registering…" : "Register number"}
                       </button>
                     </div>

@@ -6,7 +6,7 @@ import { api, assertBrowserSessionCurrent, captureBrowserSession } from "../../l
 import { launchMetaEmbeddedSignup } from "../../lib/metaEmbeddedSignup";
 import { useMetaSignupSetup } from "../../hooks/useMetaSignupSetup";
 
-type SignupResult = { id: string; webhookSubscribed: boolean; onBusinessApp?: boolean };
+type SignupResult = { id: string; webhookSubscribed: boolean; onBusinessApp?: boolean; registration?: "registered" | "needs_pin" | "retry"; registrationMessage?: string };
 type PhoneHealth = { status: "available" | "unavailable"; phoneStatus?: string | null };
 
 export function SecondaryNumberSignup({ numberId, onConnected, disabled = false, triggerLabel = "Connect extra number with Meta", businessApp = false }: {
@@ -22,7 +22,8 @@ export function SecondaryNumberSignup({ numberId, onConnected, disabled = false,
   const [authorizing, setAuthorizing] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  // Meta keeps a newly connected phone PENDING until it is registered with a PIN.
+  // The server registers the phone right after signup. This step appears only when
+  // that did not finish, for example because the number already has a PIN.
   const [unregistered, setUnregistered] = useState<SignupResult | null>(null);
   const [pin, setPin] = useState("");
   const attempt = useRef<AbortController | null>(null);
@@ -49,9 +50,9 @@ export function SecondaryNumberSignup({ numberId, onConnected, disabled = false,
       const health = await api.get<PhoneHealth>(`/api/v1/whatsapp/numbers/${encodeURIComponent(result.id)}/health`, { signal: controller.signal }).catch(() => null);
       if (controller.signal.aborted) return;
       // A number that stays in the Business app is already registered.
-      const registered = result.onBusinessApp === true || health?.status === "available" && health.phoneStatus?.toUpperCase() === "CONNECTED";
+      const registered = result.onBusinessApp === true || result.registration === "registered" || health?.status === "available" && health.phoneStatus?.toUpperCase() === "CONNECTED";
       if (numberId || registered) { dialog.current?.close(); onConnected({ ...result, registered }); }
-      else setUnregistered(result);
+      else { setUnregistered(result); setError(result.registrationMessage ?? ""); }
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Meta could not connect this number.");
     } finally {
@@ -70,10 +71,10 @@ export function SecondaryNumberSignup({ numberId, onConnected, disabled = false,
 
   async function register(event: FormEvent) {
     event.preventDefault();
-    if (!unregistered || busy || !/^\d{6}$/.test(pin)) return;
+    if (!unregistered || busy || !(pin ? /^\d{6}$/.test(pin) : unregistered.registration !== "needs_pin")) return;
     setBusy(true); setError("");
     try {
-      await api.post(`/api/v1/whatsapp/numbers/${encodeURIComponent(unregistered.id)}/register`, { pin });
+      await api.post(`/api/v1/whatsapp/numbers/${encodeURIComponent(unregistered.id)}/register`, pin ? { pin } : {});
       finishRegistration(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Meta could not register this number.");
@@ -111,15 +112,15 @@ export function SecondaryNumberSignup({ numberId, onConnected, disabled = false,
       {numberId ? <>{progress}{feedback}</> : <dialog ref={dialog} aria-labelledby="extra-number-choice-heading" className="m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-5 text-[var(--nx-text)] shadow-xl backdrop:bg-black/50" onCancel={event => { event.preventDefault(); closeChoice(); }}>
         {unregistered ? <form onSubmit={register} className="space-y-3">
           <h2 id="extra-number-choice-heading" className="text-lg font-semibold">Last step: register your number</h2>
-          <p className="text-sm leading-6 text-[var(--nx-muted)]">Facebook access is saved. Meta keeps the number pending until it is registered with a six-digit PIN.</p>
+          <p className="text-sm leading-6 text-[var(--nx-muted)]">Facebook access is saved. Meta keeps the number pending until it is registered.</p>
           <label className="block text-sm font-medium">Meta two-step PIN
-            <input type="password" inputMode="numeric" autoComplete="off" autoFocus maxLength={6} pattern="[0-9]{6}" required disabled={busy} aria-describedby="extra-number-pin-help"
+            <input type="password" inputMode="numeric" autoComplete="off" autoFocus maxLength={6} pattern="[0-9]{6}" required={unregistered.registration === "needs_pin"} disabled={busy} aria-describedby="extra-number-pin-help"
               value={pin} onChange={event => setPin(event.target.value.replace(/\D/g, ""))} className="nx-workspace-field mt-1 block min-h-11 w-40" />
           </label>
-          <p id="extra-number-pin-help" className="text-xs leading-5 text-[var(--nx-muted)]">If this number already has a PIN, use it. Otherwise choose a new one and keep it safe. This is not the SMS code.</p>
+          <p id="extra-number-pin-help" className="text-xs leading-5 text-[var(--nx-muted)]">{unregistered.registration === "needs_pin" ? "Enter the PIN this number already has." : "Leave this empty unless the number already has a PIN. We set a new one for you."} This is not the SMS code.</p>
           {error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
           <div className="flex flex-wrap gap-2">
-            <button type="submit" disabled={busy || pin.length !== 6} className="nx-workspace-button nx-workspace-button-primary min-h-10">{busy ? "Registering…" : "Register number"}</button>
+            <button type="submit" disabled={busy || (pin.length !== 6 && (pin !== "" || unregistered.registration === "needs_pin"))} className="nx-workspace-button nx-workspace-button-primary min-h-10">{busy ? "Registering…" : "Register number"}</button>
             <button type="button" disabled={busy} onClick={closeChoice} className="nx-workspace-button min-h-10">Do this later</button>
           </div>
         </form> : <><div className="mb-4 flex items-start justify-between gap-3"><h2 id="extra-number-choice-heading" className="text-lg font-semibold">Choose how to add another number</h2><button type="button" aria-label="Close number setup options" disabled={busy && !authorizing} onClick={closeChoice} className="nx-workspace-button min-h-10">Close</button></div>

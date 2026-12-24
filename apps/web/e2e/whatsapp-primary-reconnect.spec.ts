@@ -18,7 +18,7 @@ async function mockSettings(page: Page, baseURL: string, options: {
   primaryHealth?: { calls: number; connected: boolean };
   invalidHealth?: boolean;
   metaUnavailable?: boolean;
-  rejectFirstPin?: boolean;
+  rejectFirstPin?: boolean; registration?: { registration: string; registrationMessage?: string };
   onBusinessApp?: boolean;
 } = {}) {
   const config = {
@@ -100,7 +100,8 @@ async function mockSettings(page: Page, baseURL: string, options: {
       case `${numbersPath}/${extra.id}/embedded-signup`:
         signupWrites.push({ path: pathname, body: request.postDataJSON() });
         extraAdded = true;
-        return success({ id: extra.id, webhookSubscribed: pathname.includes(extra.id) || !!options.onBusinessApp, onBusinessApp: options.onBusinessApp });
+        if (options.registration?.registration === "registered") extraStatus = "CONNECTED";
+        return success({ ...options.registration, id: extra.id, webhookSubscribed: pathname.includes(extra.id) || !!options.onBusinessApp, onBusinessApp: options.onBusinessApp });
       case `${numbersPath}/${extra.id}/overview`:
         return success({ number: extra, health: { status: "unavailable", reason: "meta_unavailable", checkedAt: "2026-11-13T12:00:00Z" }, events: [], last30Days: { sent: 0, failed: 0, openChats: 0 } });
       case `${numbersPath}/${primaryNumber.id}/business-app/import`:
@@ -131,7 +132,7 @@ async function mockSettings(page: Page, baseURL: string, options: {
           metaBillingDirect: pathname === signupPath || config.metaBillingDirect,
           tokenExpiryWarning: "ok", tokenExpiresAt: "2099-01-01T00:00:00Z",
         });
-        return success({ webhookSubscribed: true, phoneNumberId: config.phoneNumberId, onBusinessApp: options.onBusinessApp });
+        return success({ ...options.registration, webhookSubscribed: true, phoneNumberId: config.phoneNumberId, onBusinessApp: options.onBusinessApp });
       }
       default:
         return route.fulfill({ headers, status: 404, json: { success: false, error: { message: "Outside this fixture." } } });
@@ -201,6 +202,42 @@ test("postponed registration stays visible on the number card", async ({ page, b
   await expect(card.getByText("Pending at Meta", { exact: true })).toBeVisible();
   await expect(card.getByRole("link", { name: "Finish registration" })).toHaveAttribute("href", "/whatsapp-numbers/extra-number?tab=connection#register-number");
   expect(writes).toHaveLength(1);
+});
+
+test("a registered number finishes right after Facebook connect without asking for a PIN", async ({ page, baseURL }) => {
+  const writes = await mockSettings(page, baseURL!, { secondary: true, registration: { registration: "registered" } });
+  await page.getByRole("button", { name: "Add number", exact: true }).click();
+  await page.getByRole("button", { name: "Connect now", exact: true }).click();
+  await completeMetaPopup(page, replacement);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const card = page.locator("li").filter({ has: page.getByRole("link", { name: /Extra line/ }) });
+  await expect(card.getByText("Connected", { exact: true })).toBeVisible();
+  expect(writes).toHaveLength(1);
+});
+
+test("a number with an existing PIN explains why and asks only for that PIN", async ({ page, baseURL }) => {
+  await mockSettings(page, baseURL!, { secondary: true, registration: { registration: "needs_pin", registrationMessage: "This number already has a two-step PIN." } });
+  await page.getByRole("button", { name: "Add number", exact: true }).click();
+  await page.getByRole("button", { name: "Connect now", exact: true }).click();
+  await completeMetaPopup(page, replacement);
+  const step = page.getByRole("dialog", { name: "Last step: register your number" });
+  await expect(step.getByRole("alert")).toHaveText("This number already has a two-step PIN.");
+  await expect(step.getByRole("button", { name: "Register number" })).toBeDisabled();
+  await step.getByLabel("Meta two-step PIN").fill("012345");
+  await step.getByRole("button", { name: "Register number" }).click();
+  await expect(step).toBeHidden();
+});
+
+test("the first number is registered with no PIN, and a pending one registers in one click", async ({ page, baseURL }) => {
+  const writes = await mockSettings(page, baseURL!, { saved: false, registration: { registration: "registered" } });
+  await page.getByRole("button", { name: "Connect now" }).click();
+  await completeMetaPopup(page, replacement);
+  await expect(page.getByText("WhatsApp account connected and the number is registered at Meta.")).toBeVisible();
+  const registration = page.locator("#number-registration");
+  await registration.getByText("Set up or retry registration", { exact: true }).click();
+  await registration.getByRole("button", { name: "Register number" }).click();
+  await expect(registration.getByRole("status")).toHaveText("Meta confirmed phone registration.");
+  expect(writes[1]).toEqual({ path: "/api/v1/whatsapp/config/register", body: { phoneNumberId: replacement.phoneNumberId } });
 });
 
 for (const theme of ["light", "dark"] as const) test(`a number kept in the Business app connects without a PIN and shows its import in ${theme}`, async ({ page, baseURL }) => {
@@ -343,7 +380,7 @@ for (const saved of [false, true]) {
     }
     await page.getByRole("button", { name: saved ? "Open full Meta setup" : "Connect now" }).click();
     await completeMetaPopup(page, replacement);
-    await expect(page.getByText("WhatsApp account connected. Last step: register the number with a PIN below. It stays pending at Meta until then.")).toBeVisible();
+    await expect(page.getByText("WhatsApp account connected. Last step: register the number below. It stays pending at Meta until then.")).toBeVisible();
     await expect(page.locator("#number-registration").getByLabel("Six-digit PIN")).toBeInViewport();
     expect(writes).toEqual([{ path: signupPath, body: { code: "mock-meta-code", ...replacement } }]);
   });
