@@ -13,6 +13,8 @@ import {
 } from "../lib/queue";
 import { resolvePublicWebhookDestination } from "../lib/ssrfGuard";
 import { automationDeliveries, deliverAutomationEvent } from "./automationConnector.service";
+import { createExactDeliveryEvidenceService } from "./publicTemplateExactDelivery.service";
+import { createExactInboundEvidenceService } from "./publicTemplateExactInbound.service";
 
 /**
  * Outbound webhook system (V2 §3.3.6 "webhook builder").
@@ -234,6 +236,21 @@ export async function emitWebhookEvent(
   }
 }
 
+/** Exact delivery evidence is journaled before transport. Deterministic log IDs
+ * and delivery UUIDs make a crash/replay enqueue the same audit record/job;
+ * this helper never calls a message provider or sends synchronously. */
+export async function enqueueExactWebhookEvidence(tenantId: string, event: WebhookEvent, payload: Record<string, unknown>): Promise<boolean> {
+  const subs = await prisma.webhook.findMany({ where: { tenantId, isActive: true, events: { has: event } }, select: { id: true, retryAttempts: true } });
+  for (const sub of subs) {
+    const identity = crypto.createHash("sha256").update(JSON.stringify([tenantId, sub.id, event, payload])).digest("hex"), id = `exact_${identity}`, deliveryId = `${identity.slice(0,8)}-${identity.slice(8,12)}-4${identity.slice(13,16)}-8${identity.slice(17,20)}-${identity.slice(20,32)}`;
+    const body = JSON.stringify({ event, tenantId, occurredAt: new Date().toISOString(), data: payload }); await prisma.webhookLog.createMany({ data: [{ id, webhookId: sub.id, event, payload: body, attempt: 0, deliveryId }], skipDuplicates: true }); const saved = await prisma.webhookLog.findUnique({ where: { id }, select: { webhookId: true, statusCode: true, attempt: true } }); if (!saved || saved.webhookId !== sub.id) throw Error("Exact webhook log unavailable");
+    if (saved.statusCode && saved.statusCode >= 200 && saved.statusCode < 300) continue;
+    // No synchronous attempt has run; include the configured initial attempt.
+    await enqueueWebhookRetry(id, (sub.retryAttempts ?? 7) + 1);
+  }
+  return true;
+}
+
 // Retries after 1m, 5m, 30m, 2h, 6h, 12h — about 21 hours in all with the
 // default 7 attempts. A subscription's retryAttempts still caps the count.
 // Index by BullMQ's `attemptsMade`, which is 1 on the first retry, ...
@@ -324,6 +341,8 @@ async function processWebhookDelivery(
 }
 
 let webhookWorker: Worker<WebhookJobData> | null = null;
+let exactReplayTimer: ReturnType<typeof setInterval> | null = null;
+let exactReplayRunning = false;
 
 export async function startWebhookWorker(): Promise<void> {
   if (webhookWorker) return;
@@ -365,9 +384,12 @@ export async function startWebhookWorker(): Promise<void> {
   });
 
   trackWorker(webhookWorker);
+  const replay = async () => { if (exactReplayRunning) return; exactReplayRunning = true; try { await createExactDeliveryEvidenceService(prisma, enqueueExactWebhookEvidence).replayBatch(10); await createExactInboundEvidenceService(prisma, enqueueExactWebhookEvidence).replayBatch(10); } catch { console.warn("[webhook-worker] exact event replay unavailable."); } finally { exactReplayRunning = false; } };
+  void replay(); exactReplayTimer = setInterval(() => { void replay(); }, 60_000); exactReplayTimer.unref();
 }
 
 export function stopWebhookWorker(): void {
+  if (exactReplayTimer) { clearInterval(exactReplayTimer); exactReplayTimer = null; }
   if (webhookWorker) {
     void webhookWorker.close();
     webhookWorker = null;

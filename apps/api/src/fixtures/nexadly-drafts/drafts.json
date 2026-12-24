@@ -1,0 +1,414 @@
+{
+  "kind": "draft-specs-only",
+  "created": "2026-12-11",
+  "scope": {
+    "tenantId": "test-tenant",
+    "ownerId": "test-owner",
+    "senderDisplayNumber": "+15550100001",
+    "phoneNumberId": "100000000000001",
+    "wabaId": "100000000000002",
+    "wabaNumberId": "test-waba-number",
+    "approvedRecipientPhone": "+919000000001",
+    "ownerEmail": "owner@example.com"
+  },
+  "activationRequires": [
+    "Parent verifies deployed condition/runtime source before publishing or enabling.",
+    "Verify the contactPhone rule remains exactly +919000000001 (approved own recipient) and receiving whatsappNumber remains +15550100001 before activation.",
+    "First publish activates isActive, so keep whatsappEnabled=false until final explicit enable.",
+    "No native reply-channel bindings. Forms are drafts until actual Meta publication confirms eligibility."
+  ],
+  "forms": [
+    {
+      "name": "Nexadly demo enquiry",
+      "description": "Tell us about your software needs. Nexadly will confirm the demo and next steps.",
+      "screens": [
+        {
+          "id": "ABOUT_YOU",
+          "title": "About your business",
+          "buttonLabel": "Continue",
+          "questions": [
+            {
+              "id": "name",
+              "type": "SHORT_ANSWER",
+              "label": "Your name",
+              "required": true
+            },
+            {
+              "id": "business",
+              "type": "SHORT_ANSWER",
+              "label": "Business name",
+              "required": true
+            },
+            {
+              "id": "email",
+              "type": "EMAIL",
+              "label": "Work email",
+              "required": false
+            }
+          ]
+        },
+        {
+          "id": "DEMO_NEEDS",
+          "title": "Your demo request",
+          "buttonLabel": "Request demo",
+          "questions": [
+            {
+              "id": "interest",
+              "type": "DROPDOWN",
+              "label": "What would you like to see?",
+              "required": true,
+              "options": [
+                "WhatsApp inbox and automation",
+                "Customer support workflows",
+                "Partner or white-label portal",
+                "Other software requirement"
+              ]
+            },
+            {
+              "id": "needs",
+              "type": "PARAGRAPH",
+              "label": "What do you want to improve?",
+              "required": true
+            },
+            {
+              "id": "team",
+              "type": "DROPDOWN",
+              "label": "Team size",
+              "required": false,
+              "options": [
+                "Just me",
+                "2–5 people",
+                "6–20 people",
+                "More than 20 people"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Nexadly software quote",
+      "description": "Share your requirements. This is a quote request; no price or delivery date is confirmed.",
+      "screens": [
+        {
+          "id": "QUOTE_CONTACT",
+          "title": "Contact details",
+          "buttonLabel": "Continue",
+          "questions": [
+            {
+              "id": "name",
+              "type": "SHORT_ANSWER",
+              "label": "Your name",
+              "required": true
+            },
+            {
+              "id": "business",
+              "type": "SHORT_ANSWER",
+              "label": "Business name",
+              "required": true
+            },
+            {
+              "id": "email",
+              "type": "EMAIL",
+              "label": "Work email",
+              "required": false
+            }
+          ]
+        },
+        {
+          "id": "QUOTE_NEEDS",
+          "title": "Software requirements",
+          "buttonLabel": "Request quote",
+          "questions": [
+            {
+              "id": "service",
+              "type": "DROPDOWN",
+              "label": "Which service do you need?",
+              "required": true,
+              "options": [
+                "WhatsApp automation",
+                "Customer support software",
+                "Partner or white-label solution",
+                "Custom software enquiry"
+              ]
+            },
+            {
+              "id": "scope",
+              "type": "PARAGRAPH",
+              "label": "What should the software do?",
+              "required": true
+            },
+            {
+              "id": "timeline",
+              "type": "SHORT_ANSWER",
+              "label": "Preferred timeline",
+              "required": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Nexadly support request",
+      "description": "Describe the issue. Do not include passwords, OTPs, card details or API tokens.",
+      "screens": [
+        {
+          "id": "SUPPORT_DETAILS",
+          "title": "Support details",
+          "buttonLabel": "Submit request",
+          "questions": [
+            {
+              "id": "name",
+              "type": "SHORT_ANSWER",
+              "label": "Your name",
+              "required": true
+            },
+            {
+              "id": "workspace",
+              "type": "SHORT_ANSWER",
+              "label": "Workspace or business name",
+              "required": true
+            },
+            {
+              "id": "area",
+              "type": "DROPDOWN",
+              "label": "Where do you need help?",
+              "required": true,
+              "options": [
+                "WhatsApp connection",
+                "Inbox or automation",
+                "Forms or templates",
+                "Billing question",
+                "Other"
+              ]
+            },
+            {
+              "id": "issue",
+              "type": "PARAGRAPH",
+              "label": "What happened?",
+              "required": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Nexadly callback request",
+      "description": "Tell us when you prefer a callback. Our team will confirm availability; this does not book a call.",
+      "screens": [
+        {
+          "id": "CALLBACK_DETAILS",
+          "title": "Callback request",
+          "buttonLabel": "Request callback",
+          "questions": [
+            {
+              "id": "name",
+              "type": "SHORT_ANSWER",
+              "label": "Your name",
+              "required": true
+            },
+            {
+              "id": "phone",
+              "type": "PHONE",
+              "label": "Callback number",
+              "required": true
+            },
+            {
+              "id": "reason",
+              "type": "PARAGRAPH",
+              "label": "What would you like to discuss?",
+              "required": true
+            },
+            {
+              "id": "date",
+              "type": "DATE",
+              "label": "Preferred date",
+              "required": false
+            },
+            {
+              "id": "time",
+              "type": "DROPDOWN",
+              "label": "Preferred time in India",
+              "required": false,
+              "options": [
+                "Morning",
+                "Afternoon",
+                "Evening"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "quickReplies": [
+    {
+      "shortcut": "/nexadly_demo",
+      "title": "Nexadly demo",
+      "mode": "EDIT",
+      "wabaNumberIds": [
+        "test-waba-number"
+      ],
+      "steps": [
+        {
+          "type": "text",
+          "text": "Hi {{first_name}}, thanks for your interest in Nexadly. What type of business do you run, and would you like to see our WhatsApp inbox, automation or partner portal? Our team will confirm a suitable demo."
+        }
+      ]
+    },
+    {
+      "shortcut": "/nexadly_quote",
+      "title": "Nexadly quote",
+      "mode": "EDIT",
+      "wabaNumberIds": [
+        "test-waba-number"
+      ],
+      "steps": [
+        {
+          "type": "text",
+          "text": "Hi {{first_name}}, please share your business name, software requirements and preferred timeline. Nexadly will review the scope and confirm a quote. No price or delivery date is confirmed yet."
+        }
+      ]
+    },
+    {
+      "shortcut": "/nexadly_support",
+      "title": "Nexadly support",
+      "mode": "EDIT",
+      "wabaNumberIds": [
+        "test-waba-number"
+      ],
+      "steps": [
+        {
+          "type": "text",
+          "text": "Hi {{first_name}}, please share your workspace name, the feature involved and what happened. Do not send passwords, OTPs, card details or API tokens. Our team will review your request."
+        }
+      ]
+    },
+    {
+      "shortcut": "/nexadly_callback",
+      "title": "Nexadly callback",
+      "mode": "EDIT",
+      "wabaNumberIds": [
+        "test-waba-number"
+      ],
+      "steps": [
+        {
+          "type": "text",
+          "text": "Hi {{first_name}}, please share your preferred callback number and a suitable date and time in India. Nexadly will confirm availability; a callback is not booked automatically."
+        }
+      ]
+    }
+  ],
+  "visualFlow": {
+    "name": "Nexadly test-number welcome",
+    "description": "Own-account test menu. Exact keyword and receiving-number guard. WhatsApp must remain off until the saved guard and approved recipient are verified.",
+    "trigger": "keyword",
+    "triggerKeywords": [
+      "nexadly test"
+    ],
+    "isActive": false,
+    "isPublished": false,
+    "whatsappEnabled": false,
+    "timeoutMinutes": 5,
+    "definition": {
+      "nodes": [
+        {
+          "id": "start",
+          "type": "START",
+          "isEntry": true,
+          "config": {
+            "triggerOptions": {
+              "keywordMatch": "exact",
+              "conditions": {
+                "mode": "all",
+                "groups": [
+                  {
+                    "mode": "all",
+                    "rules": [
+                      {
+                        "field": "whatsappNumber",
+                        "operator": "equals",
+                        "value": "+15550100001"
+                      },
+                      {
+                        "field": "contactPhone",
+                        "operator": "equals",
+                        "value": "+919000000001"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "next": "menu"
+        },
+        {
+          "id": "menu",
+          "type": "BUTTONS",
+          "config": {
+            "body": "Welcome to Nexadly. How can we help with your software needs?",
+            "waitForButtonReply": true,
+            "buttons": [
+              {
+                "id": "demo",
+                "title": "Demo or quote"
+              },
+              {
+                "id": "support",
+                "title": "Support"
+              },
+              {
+                "id": "callback",
+                "title": "Callback"
+              }
+            ]
+          },
+          "branches": {
+            "button:demo": "demo",
+            "button:support": "support",
+            "button:callback": "callback",
+            "typed": "typed"
+          }
+        },
+        {
+          "id": "demo",
+          "type": "MESSAGE",
+          "config": {
+            "text": "Please share your business name and the software workflow you want to improve. Nexadly will confirm a demo or quote after reviewing your needs."
+          },
+          "next": "done"
+        },
+        {
+          "id": "support",
+          "type": "MESSAGE",
+          "config": {
+            "text": "Please describe the issue and your workspace name. Do not share passwords, OTPs, card details or API tokens. Our team will review the request."
+          },
+          "next": "done"
+        },
+        {
+          "id": "callback",
+          "type": "MESSAGE",
+          "config": {
+            "text": "Please share a callback number and your preferred date and time in India. Nexadly will confirm availability; this does not book a call automatically."
+          },
+          "next": "done"
+        },
+        {
+          "id": "typed",
+          "type": "MESSAGE",
+          "config": {
+            "text": "Thanks for your message. Please tell us whether you need a demo, quote, support or callback. A team member can continue the conversation."
+          },
+          "next": "done"
+        },
+        {
+          "id": "done",
+          "type": "END",
+          "config": {}
+        }
+      ]
+    }
+  }
+}

@@ -12,12 +12,12 @@ vi.mock("./conversationSend.service", () => ({
 import { fillVars, legacyFields, parseQuickReplyCsv, sendQuickReply, stepsOf, stepsSchema, toCsv, type Step } from "./quickReply.service";
 
 describe("Nexadly own-test quick-reply drafts", () => {
-  const bundle = JSON.parse(readFileSync(new URL("../../../../outputs/nexadly-test-assets-2026-12-11/drafts.json", import.meta.url), "utf8")) as {
+  const bundle = JSON.parse(readFileSync(new URL("../fixtures/nexadly-drafts/drafts.json", import.meta.url), "utf8")) as {
     quickReplies: Array<{ shortcut: string; mode: string; wabaNumberIds: string[]; steps: unknown }>;
   };
   it.each(bundle.quickReplies)("keeps $shortcut editable and scoped to the saved test sender", (reply) => {
     expect(reply.mode).toBe("EDIT");
-    expect(reply.wabaNumberIds).toEqual(["cmxhuxgko000i14pbzvyg55zt"]);
+    expect(reply.wabaNumberIds).toEqual(["test-waba-number"]);
     const messages = stepsSchema.parse(reply.steps);
     expect(messages).toHaveLength(1);
     const message = messages[0];

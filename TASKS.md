@@ -1086,6 +1086,29 @@ blueprint reference, scope (S/M/L), and acceptance criteria.
 
 ## Active
 
+- **Chair Manage exact template API bridge (2026-12-13)** — isolated branch;
+  additive number-scoped template evidence and conditional/idempotent send API.
+  Preserve the existing public send API. Bind the exact saved template ID,
+  language, local revision and current Meta approved content to the selected
+  active number and API key; one durable attempt precedes external submission.
+  Reuse contact opt-out, compliance, billing, throttle and message recording.
+  No automatic retry/failover of uncertain sends. Schema migration is additive.
+  Acceptance: tenant/number/key isolation, stale proof/revocation, concurrent
+  identical requests, changed duplicate payload and timeout fixtures; isolated
+  SQL claim proof and type/schema checks. No live sends or deployment from this
+  task. Meta has no atomic content-hash precondition on its message POST; the
+  service refreshes approval before sending and documents that remote limit.
+  The same additive bridge now includes number/key/client-event correlation on
+  the existing signed MESSAGE_STATUS/MESSAGE_RECEIVED subscriptions. A bounded
+  early Meta receipt journal bridges status-before-response/Message races;
+  WAMID linkage precedes bookkeeping, and replay never resubmits a message.
+  Unquoted reply attribution uses validated signed Meta occurrence time, never
+  the later ingestion time. Acceptance includes early receipt replay, concurrent
+  monotonic SQL updates, missing/foreign quote and delayed inbound fixtures.
+  DB-first deterministic signed log enqueue plus bounded existing-worker replay
+  covers crash/queue gaps; exact inbound metadata commits atomically with the
+  existing Message/STOP transaction. No duplicate raw reply or extra consumer.
+
 - **T-160 — Android/iOS release upgrade and inbox-only mobile app** —
   **Priority P0, Scope L, blueprint Phase 11.** Upgrade the isolated Expo
   workspace from the release-blocked SDK 49/RN 0.72 graph to the current

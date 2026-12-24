@@ -3,6 +3,7 @@ import { ConversationChannel, Message, Prisma, prisma } from "@nexaflow/db";
 import { MessageDirection, MessageStatus } from "@nexaflow/shared";
 import { withWhatsAppConversationTransaction } from "./whatsappConversation.service";
 import { recordOptIn, type RecordedInboundOptIn } from "./optIn.service";
+import { persistExactInboundLink, type ExactInboundLink } from "./publicTemplateExactInbound.service";
 
 function hasConfiguredSecret(secret: string | undefined): secret is string {
   return Boolean(
@@ -74,6 +75,7 @@ export async function createInboundMessageOnce(input: {
   optInSource?: string;
   /** The verified receiving phone from the WhatsApp webhook metadata. */
   whatsappScope?: { tenantId: string; contactId: string; phoneNumberId: string };
+  exactBridge?: ExactInboundLink;
 }): Promise<(Message & { isFirstMessage?: boolean; inboundOptIn?: RecordedInboundOptIn }) | null> {
   const data = {
     conversationId: input.conversationId,
@@ -88,6 +90,7 @@ export async function createInboundMessageOnce(input: {
 
   const persist = async (tx: Prisma.TransactionClient, optOut?: { tenantId: string; contactId: string }) => {
     const message = await tx.message.create({ data });
+    if (input.exactBridge) { if (!input.whatsappScope || !input.metaMessageId) throw Error("Exact inbound scope required"); await persistExactInboundLink(tx, { tenantId: input.whatsappScope.tenantId, numberId: input.exactBridge.numberId, providerMessageId: input.metaMessageId, sourceMessageId: message.id, link: input.exactBridge }); }
     if (optOut) {
       const { tenantId, contactId } = optOut;
       // Replay protection and consent updates commit together.
@@ -124,7 +127,7 @@ export async function createInboundMessageOnce(input: {
         select: {
           contact: { select: { optedOut: true } },
           tenant: { select: { wabaPhoneNumber: true } },
-          wabaNumber: { select: { tenantId: true, phoneNumberId: true } },
+          wabaNumber: { select: { id: true, tenantId: true, phoneNumberId: true } },
         },
       });
       if (!thread) return null;
@@ -134,6 +137,7 @@ export async function createInboundMessageOnce(input: {
       if (thread.wabaNumber
         ? thread.wabaNumber.tenantId !== tenantId || thread.wabaNumber.phoneNumberId !== phoneNumberId
         : !isPrimary) return null;
+      if (input.exactBridge && thread.wabaNumber?.id !== input.exactBridge.numberId) throw Error("Exact inbound number changed");
 
       // Include closed threads and count only inbound messages. Unbound
       // history is the legacy representation of the current primary.

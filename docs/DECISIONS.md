@@ -3471,3 +3471,56 @@ Those forms are gone; each channel has one "Connect now" button.
 - **Connected** means Meta's `ACCEPTED`, or a pick-up time in the end event if that update was lost. The microphone stays off until then.
 - **Setup.** Needs `WHATSAPP_CALLING_ENABLED`, an audio relay in `WHATSAPP_CALL_ICE_SERVERS_JSON`, the `calls` webhook field and migration `20261224180000_outgoing_whatsapp_calls`. Not yet tried on a real number.
 - **Hidden controls.** Platform monitor now shows accounts under a safety limit (suspend, remove limit) and the wallet-to-ledger check, which never changes a balance. The merge page lists linked profiles and can separate them.
+# Chair Manage exact template bridge — 2026-12-13 (review branch)
+
+Add `/api/public/v1/templates/:templateId/exact` and
+`/api/public/v1/messages/template-exact` beside the existing public contract.
+Select one active number authorized by the current API key. Exact body-only
+utility or marketing evidence binds the local template ID/revision, provider template ID,
+language, current approved Meta body and key/number scope. A conditional send
+rejects changed evidence and records one durable per-tenant/number/event attempt
+before external submission. An ambiguous attempt stays held for review and never
+falls back to a BSP or another number. Contact opt-out, compliance, quota,
+throttle and billing remain required. Marketing also requires a saved contact
+opt-in; the send request cannot grant consent. Existing sends are unchanged.
+
+Meta's messages API accepts template name/language, without an atomic expected
+content hash or template revision. Nexadly rechecks exact current approval and
+local authority immediately before sending; it cannot atomically prevent a
+remote template edit between that read and Meta's message POST. Acceptance means
+provider acceptance, never recipient delivery. This source is not live until
+its additive migration and release checks have been completed.
+
+
+## Chair Manage exact-event correlation (2026-12-13)
+
+Reuse the existing tenant subscription HMAC v2 transport. Number-key APIs do not
+provision arbitrary webhook URLs or replicate inbox/AI/broadcast logic. Exact
+events carry immutable tenant/number/API-key/client-event/provider-ID evidence.
+A verified early-delivery journal bridges Meta receipt-before-response races;
+the accepted WAMID is linked before bookkeeping and replay emits evidence only,
+never another send. Unquoted inbound attribution uses signed Meta occurrence
+time and the latest actual outbound at that time; invalid time stays unbound.
+The journal is additive, bounded per active number, and uses the existing
+monotonic delivery rule. Existing webhook transport availability applies; lack
+of delivery evidence keeps uncertainty and cannot authorize retries/fallback.
+
+
+The exact bridge's signed handoff now persists deterministic WebhookLog records
+before queueing. Bounded replay runs in the existing webhook worker (ten status
+and ten inbound rows per minute) and reuses stable delivery/job IDs after a
+crash or lost queue acknowledgement. Exact inbound evidence is metadata only
+and commits within the existing Message/STOP transaction; replay checks the
+saved message, original number/key/event and recipient hash. Legacy unbound
+inbound handling is unchanged, and replay never submits a WhatsApp message.
+
+## ADR-139 — Joining GitHub main with the latest app, and cache cleanup on deploy (2026-12-24)
+
+- `main` and the latest app both implement the exact-template API. The
+  `ApiTemplateSendAttempt` handlers, already released on the VPS, stay first. Two
+  event ledgers must not take turns, or a retried event could be sent twice.
+- `main` was merged against `792716a6`, the last release both lines share in content.
+- After a healthy release, `deploy-release.sh` removes build cache and untagged
+  images older than a week. It never touches volumes, media, backups or releases.
+- Before a push to `main` deploys, `VPS_HOST` must be the current server. Deploying
+  to the previous server would start its old database and worker again.

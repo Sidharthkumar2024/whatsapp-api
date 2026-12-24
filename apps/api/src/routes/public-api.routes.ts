@@ -12,6 +12,7 @@ import { dispatchFlowTriggers, dispatchLeadStageChange } from "../services/flow/
 import { startFlowRun } from "../services/flow/engine";
 import { acceptIncomingFlowWebhook, incomingTriggerNamePattern } from "../services/flow/incomingWebhook.service";
 import { sendTemplateToPhone } from "../services/templateSend.service";
+import exactTemplateRoutes from "./public-template-exact.routes";
 import { recordOptIn } from "../services/optIn.service";
 import { conversationNumberScope, resolveApiNumber, sendApiText } from "../services/publicApiSend.service";
 import { recordReminderEvent } from "../services/reminderEvents.service";
@@ -40,6 +41,9 @@ router.post("/messages/template-exact", async (req: RequestWithApiKey, res, next
     res.status(data.duplicate ? 200 : 202).json({ success: true, data });
   } catch (error) { next(error); }
 });
+// Production already keeps its event ledger in ApiTemplateSendAttempt, so the
+// handlers above answer first. Switching ledgers could send an event twice.
+router.use(exactTemplateRoutes);
 
 const numberIdSchema = z.string().trim().min(1).max(40);
 

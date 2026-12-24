@@ -174,19 +174,22 @@ test("Partner Health filters the portfolio and saves only confirmed domain and f
   });
   await page.goto("/partner-health");
   const main = page.getByRole("main");
+  const acmeRow = main.getByRole("row").filter({ hasText: "Acme Reseller" });
+  const brightRow = main.getByRole("row").filter({ hasText: "Bright Agency" });
   await expect(main.getByRole("alert")).toContainText("temporarily unavailable");
   listUnavailable = false;
   await main.getByRole("button", { name: "Refresh partner health" }).click();
-  await expect(main.getByRole("link", { name: "Acme Reseller" })).toHaveAttribute("href", "/tenants/agency-a");
-  await expect(main.getByRole("link", { name: "Bright Agency" })).toHaveCount(0);
+  await expect(acmeRow.getByRole("link", { name: "Open partner", exact: true })).toHaveAttribute("href", "/tenants/agency-a");
+  await expect(brightRow).toHaveCount(0);
   await main.getByRole("button", { name: "All partners (2)" }).click();
-  await expect(main.getByRole("link", { name: "Bright Agency" })).toBeVisible();
+  await expect(brightRow.getByRole("link", { name: "Open partner", exact: true })).toBeVisible();
+  await expect(brightRow.getByRole("link", { name: "Open partner", exact: true })).toHaveAttribute("href", "/tenants/agency-b");
   const search = main.getByRole("searchbox", { name: "Search partners" });
   await search.fill("missing");
   await expect(main.getByText("No partners match your search.")).toBeVisible();
   await search.clear();
   await main.getByRole("button", { name: "Needs attention (1)" }).click();
-  await expect(main.getByRole("link", { name: "Bright Agency" })).toHaveCount(0);
+  await expect(brightRow).toHaveCount(0);
 
   const date = main.getByLabel("Tier fee paid until for Acme Reseller");
   const save = main.getByRole("button", { name: "Save fee date" });
@@ -215,9 +218,11 @@ for (const [role, domain, fee] of [["OPERATIONS", true, false], ["FINANCE", fals
       path === "/api/v1/admin/partner-health" ? respond(partners()) : respond("Outside local fixture.", 404));
     await page.goto("/partner-health");
     const main = page.getByRole("main");
-    await expect(main.getByRole("link", { name: "Acme Reseller" })).toBeVisible();
-    await expect(main.getByRole("button", { name: "Wake domain" })).toHaveCount(domain ? 1 : 0);
-    await expect(main.getByRole("button", { name: "Save fee date" })).toHaveCount(fee ? 1 : 0);
+    const partner = main.getByRole("row").filter({ hasText: "Acme Reseller" });
+    await expect(partner.getByRole("link", { name: "Open partner", exact: true })).toBeVisible();
+    await expect(partner.getByRole("link", { name: "Open partner", exact: true })).toHaveAttribute("href", "/tenants/agency-a");
+    await expect(partner.getByRole("button", { name: "Wake domain" })).toHaveCount(domain ? 1 : 0);
+    await expect(partner.getByRole("button", { name: "Save fee date" })).toHaveCount(fee ? 1 : 0);
   });
 }
 

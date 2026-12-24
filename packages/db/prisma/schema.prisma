@@ -3677,6 +3677,67 @@ model ApiTemplateSendAttempt {
   @@index([tenantId, numberId, createdAt])
 }
 
+// One irreversible public exact-template attempt per account/number/event.
+// Retain the tombstone across key rotation and uncertain provider outcomes.
+// No recipient phone, rendered body, parameters or credentials are stored here.
+model PublicExactTemplateAttempt {
+  id                String @id @default(cuid())
+  tenantId          String
+  numberId          String
+  clientEventId     String
+  apiKeyId          String
+  templateId        String
+  requestHash       String
+  evidenceHash      String
+  status            String @default("SENDING")
+  providerMessageId String?
+  messageId         String?
+  failureCode       String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  @@unique([tenantId, numberId, clientEventId])
+  @@index([tenantId, createdAt])
+  @@index([status, updatedAt])
+}
+
+/// Verified Meta receipts that can arrive before an exact-send HTTP response.
+/// No phone/body is stored; provider acceptance linkage replays this evidence.
+model PublicExactDeliveryEvidence {
+  id                String @id @default(cuid())
+  tenantId          String
+  numberId          String
+  providerMessageId String
+  status            String
+  occurredAt        DateTime
+  enqueuedStatus    String?
+  nextReplayAt      DateTime @default(now())
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  @@unique([tenantId, numberId, providerMessageId])
+  @@index([tenantId, numberId, updatedAt])
+  @@index([nextReplayAt])
+}
+
+/// Metadata-only atomic link to an already saved verified inbound Message.
+model PublicExactInboundEvidence {
+  id                       String @id @default(cuid())
+  tenantId                 String
+  numberId                 String
+  apiKeyId                 String
+  clientEventId            String
+  providerMessageId        String
+  relatedProviderMessageId String
+  sourceMessageId          String
+  recipientHash            String
+  occurredAt               DateTime
+  enqueuedAt               DateTime?
+  nextReplayAt             DateTime @default(now())
+  createdAt                DateTime @default(now())
+  @@unique([tenantId, numberId, providerMessageId])
+  @@index([nextReplayAt])
+  @@index([tenantId, numberId, createdAt])
+}
+
 // ============================================================================
 // ANALYTICS & USAGE
 // ============================================================================

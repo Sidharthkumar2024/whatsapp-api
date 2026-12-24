@@ -186,7 +186,7 @@ import { createFlowSchema, validateFlowDefinition, validateIncomingTrigger } fro
 import { matchesConditionGroups, matchesTriggerKeyword, triggerOptionsOf } from "./conditionGroups";
 
 describe("Nexadly own-test menu draft", () => {
-  const bundle = JSON.parse(readFileSync(new URL("../../../../../outputs/nexadly-test-assets-2026-12-11/drafts.json", import.meta.url), "utf8")) as { visualFlow: unknown };
+  const bundle = JSON.parse(readFileSync(new URL("../../fixtures/nexadly-drafts/drafts.json", import.meta.url), "utf8")) as { visualFlow: unknown };
   const draft = createFlowSchema.parse(bundle.visualFlow);
   const options = triggerOptionsOf(draft.definition.nodes) as { keywordMatch: "exact"; conditions: unknown };
   const previewFlow = { nodes: JSON.stringify(draft.definition.nodes), edges: null };
@@ -197,11 +197,11 @@ describe("Nexadly own-test menu draft", () => {
     expect(() => validateFlowDefinition(draft.definition, true)).not.toThrow();
     expect(matchesTriggerKeyword("  Nexadly Test  ", draft.triggerKeywords[0], options.keywordMatch)).toBe(true);
     expect(matchesTriggerKeyword("nexadly test something", draft.triggerKeywords[0], options.keywordMatch)).toBe(false);
-    const recipient = { contactPhone: "+91 75100 20067" };
-    expect(matchesConditionGroups(options.conditions, { ...recipient, whatsappNumber: "+1 (555) 634-4618" })).toBe(true);
+    const recipient = { contactPhone: "+91 90000 00001" };
+    expect(matchesConditionGroups(options.conditions, { ...recipient, whatsappNumber: "+1 (555) 010-0001" })).toBe(true);
     expect(matchesConditionGroups(options.conditions, { ...recipient, whatsappNumber: "+15550000000" })).toBe(false);
-    expect(matchesConditionGroups(options.conditions, { whatsappNumber: "+15556344618", contactPhone: "+919999999999" })).toBe(false);
-    expect(matchesConditionGroups(options.conditions, { whatsappNumber: "+15556344618" })).toBe(false);
+    expect(matchesConditionGroups(options.conditions, { whatsappNumber: "+15550100001", contactPhone: "+919999999999" })).toBe(false);
+    expect(matchesConditionGroups(options.conditions, { whatsappNumber: "+15550100001" })).toBe(false);
     expect(matchesConditionGroups(options.conditions, {})).toBe(false);
   });
 

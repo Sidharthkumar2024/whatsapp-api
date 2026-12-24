@@ -1,0 +1,25 @@
+{
+  "name": "nexadly_welcome_demo_en",
+  "category": "MARKETING",
+  "templateType": "CUSTOM",
+  "language": "en_US",
+  "headerType": "TEXT",
+  "headerText": "Welcome to Nexadly",
+  "bodyText": "Hi {{1}}, welcome to Nexadly. Explore WhatsApp customer support and automation for your business. Tell us what you need and our team can help you choose a solution or arrange a demo. Reply STOP to opt out.",
+  "footerText": "Nexadly Technologies Private Limited",
+  "buttons": [
+    {
+      "type": "QUICK_REPLY",
+      "text": "Request demo"
+    },
+    {
+      "type": "QUICK_REPLY",
+      "text": "Talk to team"
+    }
+  ],
+  "samples": {
+    "body": [
+      "Asha"
+    ]
+  }
+}

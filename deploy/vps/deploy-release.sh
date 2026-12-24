@@ -229,3 +229,9 @@ fi
 
 "${compose[@]}" up -d --no-build --wait --wait-timeout 180 api web worker caddy
 verify_https
+
+# Free disk space only after the new release is healthy. This removes week-old
+# build cache and untagged images. It never touches volumes, customer media,
+# database backups, containers or release folders, and never fails a deploy.
+docker builder prune --all --force --filter until=168h > /dev/null || printf 'Build cache cleanup skipped.\n' >&2
+docker image prune --force --filter until=168h > /dev/null || printf 'Old image cleanup skipped.\n' >&2

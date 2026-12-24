@@ -43,6 +43,7 @@ async function postToMeta(
   url: string,
   accessToken: string,
   body: Record<string, unknown>,
+  signal?: AbortSignal,
 ): Promise<MetaSendResponse> {
   const res = await fetch(url, {
     method: "POST",
@@ -51,6 +52,7 @@ async function postToMeta(
       Authorization: `Bearer ${accessToken}`,
     },
     body: JSON.stringify(body),
+    ...(signal ? { signal, redirect: "error" as const } : {}),
   });
   const data = (await res.json().catch(() => ({}))) as MetaSendResponse;
   if (!res.ok) {
@@ -105,7 +107,7 @@ export const metaProvider: WhatsAppProvider = {
 
   async sendTemplate(
     args: SendTemplateArgs,
-    _ctx?: SendContext,
+    ctx?: SendContext,
   ): Promise<SendResult> {
     const nativeGif = hasGifTemplateHeader(args.extraComponents);
     if (nativeGif && !isNativeGifSender(args.marketingMessages, args)) {
@@ -124,7 +126,7 @@ export const metaProvider: WhatsAppProvider = {
         language: { code: args.languageCode ?? "en_US" },
         ...templateComponents(args),
       },
-    });
+    }, ctx?.signal);
     return { providerMessageId: unwrapMessageId(res) };
   },
 

@@ -61,7 +61,7 @@ describe("complete form library server validation", () => {
 });
 
 describe("Nexadly software-service form drafts", () => {
-  const bundle = JSON.parse(readFileSync(new URL("../../../../outputs/nexadly-test-assets-2026-12-11/drafts.json", import.meta.url), "utf8")) as {
+  const bundle = JSON.parse(readFileSync(new URL("../fixtures/nexadly-drafts/drafts.json", import.meta.url), "utf8")) as {
     forms: Array<{ name: string; description: string; screens: Array<{ id: string; title: string; buttonLabel: string; questions: unknown }> }>;
   };
   it.each(bundle.forms)("validates and renders $name without publishing", (form) => {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { listInboxApprovedTemplates, sendInboxApprovedTemplate } from "./conversationTemplate.service";
+import { listInboxApprovedTemplates, sendInboxApprovedTemplate, verifyTemplateOnMeta } from "./conversationTemplate.service";
 
 const mocks = vi.hoisted(() => ({
   conversation: vi.fn(), template: vi.fn(), templates: vi.fn(), message: vi.fn(),
@@ -50,6 +50,19 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("Exact API strict Meta proof read", () => {
+  it("requires the exact template and rejects redirects at the fetch boundary", async () => {
+    await expect(verifyTemplateOnMeta("waba-a", "fixture-token", template, { bodyParamsCount: 0, buttons: [] }, { strictResponse: true })).resolves.toBeUndefined();
+    expect(mocks.verify).toHaveBeenCalledWith(expect.stringContaining("/waba-a/message_templates"), expect.objectContaining({ redirect: "error", signal: expect.any(AbortSignal) }));
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+  it("holds oversized approval responses without submitting a message", async () => {
+    mocks.verify.mockResolvedValueOnce(new Response("x".repeat(1024 * 1024 + 1)));
+    await expect(verifyTemplateOnMeta("waba-a", "fixture-token", template, { bodyParamsCount: 0, buttons: [] }, { strictResponse: true })).rejects.toMatchObject({ statusCode: 502 });
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+});
 
 describe("Inbox approved templates", () => {
   it("lists eligible body-only and positional templates, excluding unsupported placeholders or buttons", async () => {

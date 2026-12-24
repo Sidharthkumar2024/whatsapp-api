@@ -70,14 +70,14 @@ describe("chatbot condition groups", () => {
   });
 
   it("loads Nexadly test conditions from the exact owned WhatsApp thread and rejects foreign or absent receiving identities", async () => {
-    const bundle = JSON.parse(readFileSync(new URL("../../../../../outputs/nexadly-test-assets-2026-12-11/drafts.json", import.meta.url), "utf8")) as {
+    const bundle = JSON.parse(readFileSync(new URL("../../fixtures/nexadly-drafts/drafts.json", import.meta.url), "utf8")) as {
       scope: { tenantId: string }; visualFlow: { definition: { nodes: Array<{ config: { triggerOptions?: { conditions: unknown } } }> } };
     };
     const conditions = bundle.visualFlow.definition.nodes[0].config.triggerOptions!.conditions;
     const tenantId = bundle.scope.tenantId;
-    findContact.mockResolvedValue({ name: "Own test", phoneNumber: "+917510020067", tags: [] });
-    findTenant.mockResolvedValue({ wabaDisplayPhoneNumber: "+15556344618", wabaPhoneNumber: "1523821314146220" });
-    const thread = { isActive: true, pendingSince: null, lastInboundAt: new Date(), wabaNumberId: "test-number", wabaNumber: { tenantId, displayPhoneNumber: "+15556344618", phoneNumberId: "1523821314146220" } };
+    findContact.mockResolvedValue({ name: "Own test", phoneNumber: "+919000000001", tags: [] });
+    findTenant.mockResolvedValue({ wabaDisplayPhoneNumber: "+15550100001", wabaPhoneNumber: "100000000000001" });
+    const thread = { isActive: true, pendingSince: null, lastInboundAt: new Date(), wabaNumberId: "test-number", wabaNumber: { tenantId, displayPhoneNumber: "+15550100001", phoneNumberId: "100000000000001" } };
     findConversation.mockResolvedValue(thread);
     const input = { tenantId, contactId: "own-contact", conversationId: "own-thread", conditions: [conditions] };
     expect(matchesConditionGroups(conditions, await loadConditionFields(input))).toBe(true);
