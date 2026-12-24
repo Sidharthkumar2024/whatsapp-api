@@ -74,6 +74,14 @@ import sites/{$CADDY_WHITE_LABEL_SITE:white-label-disabled.caddy}
 {$DOMAIN_WEB} {
 	import common
 
+	@androidCallingHistoryPreview0210 path /downloads/Nexa-Flow-Preview-0.2.10.apk
+	handle @androidCallingHistoryPreview0210 {
+		root * /data/nexaflow-downloads
+		header Content-Type application/vnd.android.package-archive
+		header Content-Disposition "attachment; filename=Nexa-Flow-Preview-0.2.10.apk"
+		file_server
+	}
+
 	@androidCallingBetaPreview029 path /downloads/Nexa-Flow-Preview-0.2.9.apk
 	handle @androidCallingBetaPreview029 {
 		root * /data/nexaflow-downloads
