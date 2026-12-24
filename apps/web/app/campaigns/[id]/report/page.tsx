@@ -1,6 +1,7 @@
 "use client";
 
 import { phoneLabel } from "../../../../src/lib/contactIdentity";
+import { PortalLoading } from "../../../../src/components/PortalLoading";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -295,7 +296,7 @@ export default function CampaignReportPage() {
     }
   }
 
-  if (loading || !user) return <div className="p-8 text-sm text-slate-500">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>

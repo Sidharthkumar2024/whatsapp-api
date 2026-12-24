@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import {
   Check,
   Clock3,
@@ -114,7 +115,7 @@ export default function SupportAccessSettingsPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading...</div>;
+    return <PortalLoading />;
   }
 
   const expiry = status?.expiresAt

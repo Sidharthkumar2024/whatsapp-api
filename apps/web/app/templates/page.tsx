@@ -6,6 +6,7 @@
 // start a draft from the composer, library, or an AI-generated variant.
 
 import { FormEvent, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import Link from "next/link";
 import { languageName, TEMPLATE_LANGUAGES } from "@/lib/templateLanguages";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -135,7 +136,7 @@ function emptyAiInput() {
 }
 
 export default function TemplatesPage() {
-  return <Suspense fallback={<div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>}>
+  return <Suspense fallback={<PortalLoading />}>
     <TemplatesWorkspace />
   </Suspense>;
 }
@@ -545,7 +546,7 @@ function TemplatesWorkspace() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading...</div>;
+    return <PortalLoading />;
   }
 
   if (starterLibraryOpen) {

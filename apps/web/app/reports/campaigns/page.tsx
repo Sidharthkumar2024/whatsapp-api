@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { DashboardShell } from "../../../src/components/DashboardShell";
@@ -77,7 +78,7 @@ export default function CampaignReportsPage() {
     setCursors(nextCursors);
   }
 
-  if (loading || !user) return <div className="p-8 text-sm text-slate-500">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
   const report = current?.data;
 
   return (

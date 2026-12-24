@@ -11,6 +11,7 @@
 // a dedicated users endpoint for this page.
 
 import { useEffect, useMemo, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { usePathname } from "next/navigation";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { AgentShell } from "../../src/components/AgentShell";
@@ -159,7 +160,7 @@ export default function FollowUpsPage() {
   }, [agents]);
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">{t("common.loading")}</div>;
+    return <PortalLoading />;
   }
 
   return (

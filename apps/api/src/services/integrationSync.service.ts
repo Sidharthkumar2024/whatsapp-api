@@ -7,7 +7,10 @@ import {
 } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { dispatchAutomationEvent } from "./automationConnector.service";
-import { pullContactsFromCrm, syncAllContactsToCrm } from "./crmSync.service";
+import { Worker } from "bullmq";
+import { getIntegrationSyncQueue, getQueueConnection, QueueNames, trackWorker } from "../lib/queue";
+import { AUTOMATION_PROVIDERS } from "./automationConnector.service";
+import { CRM_PROVIDERS, isCrmProvider, pullContactsFromCrm, syncAllContactsToCrm } from "./crmSync.service";
 import { syncGoogleSheetContacts } from "./googleSheetsSync.service";
 import {
   syncGoogleCalendarOAuth,
@@ -25,6 +28,7 @@ async function dispatchSync(args: {
     authMethod: string;
   };
   direction: SyncDirection;
+  since?: Date | null;
 }): Promise<Record<string, unknown>> {
   const { tenantId, integration, direction } = args;
   await assertOwnedIntegrationDispatchAllowed(tenantId, integration.id, integration.provider);
@@ -43,20 +47,12 @@ async function dispatchSync(args: {
     }
     return syncGoogleCalendarOAuth(tenantId, integration.id, direction);
   }
-  if (
-    integration.provider === IntegrationProvider.HUBSPOT ||
-    integration.provider === IntegrationProvider.ZOHO_CRM
-  ) {
+  if (isCrmProvider(integration.provider)) {
     return direction === "IMPORT"
-      ? pullContactsFromCrm(tenantId, integration.id)
-      : syncAllContactsToCrm(tenantId, integration.id);
+      ? pullContactsFromCrm(tenantId, integration.id, args.since ?? null)
+      : syncAllContactsToCrm(tenantId, integration.id, { since: args.since });
   }
-  if (
-    integration.provider === IntegrationProvider.ZAPIER ||
-    integration.provider === IntegrationProvider.MAKE ||
-    integration.provider === IntegrationProvider.N8N ||
-    integration.provider === IntegrationProvider.CUSTOM_WEBHOOK
-  ) {
+  if ((AUTOMATION_PROVIDERS as readonly IntegrationProvider[]).includes(integration.provider)) {
     if (direction !== "EXPORT") throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This connector is export-only.");
     return dispatchAutomationEvent({
       tenantId,
@@ -68,7 +64,8 @@ async function dispatchSync(args: {
   if (
     integration.provider === IntegrationProvider.SHOPIFY ||
     integration.provider === IntegrationProvider.WOOCOMMERCE ||
-    integration.provider === IntegrationProvider.SHIPROCKET
+    integration.provider === IntegrationProvider.SHIPROCKET ||
+    integration.provider === IntegrationProvider.CALENDLY
   ) {
     if (direction !== "IMPORT") {
       throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Store outbound order creation is not enabled for this connection.");
@@ -87,10 +84,12 @@ export async function runIntegrationSync(args: {
   tenantId: string;
   integrationId: string;
   direction: SyncDirection;
+  /** Only records changed since then (automatic sync). */
+  since?: Date | null;
 }) {
   const integration = await prisma.integration.findFirst({
     where: { id: args.integrationId, tenantId: args.tenantId },
-    select: { id: true, provider: true, authMethod: true, status: true },
+    select: { id: true, provider: true, authMethod: true, status: true, consecutiveFailures: true },
   });
   if (!integration) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Integration not found.");
   if (integration.status === "DISABLED") throw new ApiError(ErrorCodes.CONFLICT, 409, "Integration is disabled.");
@@ -111,6 +110,7 @@ export async function runIntegrationSync(args: {
       tenantId: args.tenantId,
       integration,
       direction: args.direction,
+      since: args.since,
     });
     const status = resultStatus(summary);
     const completedAt = new Date();
@@ -148,11 +148,74 @@ export async function runIntegrationSync(args: {
           status: "ERROR",
           error: message,
           consecutiveFailures: { increment: 1 },
-          nextSyncAt: new Date(Date.now() + 30 * 60 * 1000),
+          nextSyncAt: new Date(Date.now() + retryDelayMs(integration.consecutiveFailures)),
         },
       }),
     ]);
     throw error;
+  }
+}
+
+/** 30 minutes, doubling after each failure, at most once a day. */
+export function retryDelayMs(failures: number): number {
+  return Math.min(30 * 60_000 * 2 ** Math.min(Math.max(failures, 0), 6), 24 * 60 * 60_000);
+}
+
+/**
+ * Automatic CRM sync. Each due connection reads what changed in the CRM and
+ * then sends what changed here. The point it continues from is the start of
+ * the last good run in that direction, so nothing in between is missed.
+ */
+export async function sweepIntegrationSyncs(now = new Date()): Promise<number> {
+  const due = await prisma.integration.findMany({
+    where: {
+      provider: { in: CRM_PROVIDERS }, authMethod: "OAUTH", status: { in: ["CONNECTED", "ERROR"] }, nextSyncAt: { lte: now },
+      tenant: { status: "ACTIVE" },
+    },
+    select: { id: true, tenantId: true, syncMode: true },
+    orderBy: { nextSyncAt: "asc" },
+    take: 50,
+  });
+  for (const row of due) {
+    const directions = (["IMPORT", "EXPORT"] as const).filter((d) => row.syncMode === d || row.syncMode === "BIDIRECTIONAL");
+    // Moves an unusable connection out of the way even if the run is refused.
+    await prisma.integration.updateMany({ where: { id: row.id, tenantId: row.tenantId }, data: { nextSyncAt: new Date(now.getTime() + 60 * 60_000) } });
+    for (const direction of directions) {
+      try {
+        const last = await prisma.integrationSyncRun.findFirst({
+          where: { tenantId: row.tenantId, integrationId: row.id, direction, status: { in: ["SUCCEEDED", "PARTIAL"] } },
+          orderBy: { startedAt: "desc" }, select: { startedAt: true },
+        });
+        await runIntegrationSync({ tenantId: row.tenantId, integrationId: row.id, direction, since: last?.startedAt ?? null });
+      } catch (error) {
+        console.warn(`[integration-sync] ${row.id} ${direction.toLowerCase()}:`, error instanceof Error ? error.message.slice(0, 200) : error);
+        break;
+      }
+    }
+  }
+  return due.length;
+}
+
+let worker: Worker | null = null;
+
+export async function startIntegrationSyncWorker(): Promise<void> {
+  if (worker) return;
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    await getIntegrationSyncQueue().upsertJobScheduler("integration-sync-sweep", { every: 5 * 60_000 }, { name: "sweep", data: { kind: "sweep" } });
+  } catch (err) {
+    console.warn("[integration-sync] not started:", (err as Error).message);
+    return;
+  }
+  worker = new Worker(QueueNames.INTEGRATION_SYNC, async () => { await sweepIntegrationSyncs(); }, { connection: getQueueConnection(), concurrency: 1 });
+  worker.on("failed", (job, err) => console.error(`[integration-sync] job ${job?.id} failed:`, err?.message));
+  trackWorker(worker);
+}
+
+export function stopIntegrationSyncWorker(): void {
+  if (worker) {
+    void worker.close();
+    worker = null;
   }
 }
 

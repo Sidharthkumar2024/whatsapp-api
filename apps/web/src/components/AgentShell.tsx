@@ -22,7 +22,9 @@ import { PRODUCT_NAME } from "../lib/brand";
 import { platformAppHref } from "../lib/platformOrigins";
 import { SignInNotice } from "./SignInNotice";
 import { HeaderNotifications, UserMenu } from "./HeaderAccountActions";
-import { PortalAppearance, usePortalAppearance } from "./PortalAppearance";
+import { GlobalAnnouncement } from "./GlobalAnnouncement";
+import { WorkspaceAssistant } from "./WorkspaceAssistant";
+import { PortalAppearance, usePortalAppearance, useRememberPortalTheme } from "./PortalAppearance";
 import "../styles/console.css";
 import { safeHttpUrl, usePartnerPortal, type PartnerPortalBrand } from "../hooks/usePartnerPortal";
 
@@ -62,17 +64,18 @@ export function AgentShell({
   user,
   signOut,
   children,
-  features: _features,
+  features,
 }: {
   user: AuthUserPublic;
   signOut: () => void;
   children: ReactNode;
-  /** Ignored — keeps call sites compatible with DashboardShell. */
+  /** Missing means the page did not load them; the server still decides. */
   features?: Record<string, boolean> | null;
 }) {
   const pathname = usePathname() ?? "/";
   const inboxLayout = pathname === "/agent/inbox";
   const appearance = usePortalAppearance();
+  useRememberPortalTheme(appearance.dark ? "dark" : "light");
   const portal = usePartnerPortal();
   const brand = portal?.found ? portal.brand : null;
   const identity = `${user.tenantId}:${user.id}`;
@@ -199,6 +202,8 @@ export function AgentShell({
           </div>
         </header>
         <main id="portal-main" tabIndex={-1} className={`nx-portal-content ${inboxLayout ? "flex min-h-0 flex-1 flex-col" : "overflow-auto bg-[var(--nx-canvas)] p-4 pb-24 md:p-6 md:pb-6"}`}>
+          {!inboxLayout && <GlobalAnnouncement siteNotice={false} />}
+          {!inboxLayout && features?.aiAssistant !== false && <div className="mb-3 flex justify-end"><WorkspaceAssistant canDraft={false} /></div>}
           {children}
         </main>
         <nav

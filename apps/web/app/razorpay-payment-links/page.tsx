@@ -5,6 +5,7 @@
 // "payment confirmed" / "payment failed" flows.
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import Link from "next/link";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -85,7 +86,7 @@ export default function RazorpayPaymentLinksPage() {
     } finally { setBusy(false); }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>

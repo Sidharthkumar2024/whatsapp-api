@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { Permissions, RolePermissions, type AuthUserPublic } from "@nexaflow/shared";
 import { canEditPlatformOperations, platformActorUiKey } from "../../src/lib/platformNavigation";
 import { useScopedUiSession } from "../../src/hooks/useScopedUiSession";
@@ -78,7 +79,7 @@ export default function DomainsPage() {
     required: true,
     roles: ["SUPER_ADMIN", "WHITE_LABEL_ADMIN"],
   });
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading...</div>;
+  if (loading || !user) return <PortalLoading />;
   const canRead = RolePermissions[user.role].includes(Permissions.WHITELABEL_CONFIG) && (!access || access.permissions.includes(Permissions.WHITELABEL_CONFIG)) && (user.role !== "WHITE_LABEL_ADMIN" || !user.partnerRole || user.partnerRole === "OWNER");
   const canEdit = canRead && (user.role !== "SUPER_ADMIN" || canEditPlatformOperations(user.platformRole));
   return canRead ? <DomainsWorkspace key={platformActorUiKey(user, access?.permissions)} user={user} features={features} signOut={signOut} canEdit={canEdit} />

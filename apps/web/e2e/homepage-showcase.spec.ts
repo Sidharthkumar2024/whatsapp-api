@@ -74,7 +74,7 @@ test("message types work with a click and with the keyboard", async ({ page }) =
 test("every integration badge opens its own page", async ({ page }) => {
   await sections(page);
   const ring = page.getByRole("region", { name: /Keep your tools/ });
-  await expect(ring.locator('a[href^="/integration-library/"]')).toHaveCount(18);
+  await expect(ring.locator('a[href^="/integration-library/"]')).toHaveCount(26);
   await ring.getByRole("link", { name: "Shopify" }).focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/integration-library\/shopify$/);

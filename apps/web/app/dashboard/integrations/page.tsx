@@ -15,6 +15,7 @@ import { api, ApiClientError } from "../../../src/lib/api";
 import { resolveApiBase } from "../../../src/lib/apiBase";
 import { CommerceStarterPack } from "./CommerceStarterPack";
 import { ShiprocketShipmentBindings } from "./ShiprocketShipmentBindings";
+import { ConnectionEvents } from "./ConnectionEvents";
 import { ChairManagePacks } from "./ChairManagePacks";
 
 const apiBase = resolveApiBase();
@@ -75,20 +76,24 @@ const STARTER_PROVIDERS: Partial<Record<string, CommerceStarterProvider>> = {
   SHIPROCKET: "shiprocket",
 };
 const COMMERCE_EVENTS: Partial<Record<string, { heading: string; labels: string[] }>> = {
-  SHOPIFY: { heading: "Chatbot triggers", labels: ["Order created", "Order paid", "Order fulfilled", "Payment failed"] },
-  WOOCOMMERCE: { heading: "Chatbot triggers", labels: ["Order created", "Order completed"] },
+  SHOPIFY: { heading: "Chatbot triggers", labels: ["Order created", "Order paid", "Order fulfilled", "Order cancelled", "Payment failed", "Cash on delivery"] },
+  WOOCOMMERCE: { heading: "Chatbot triggers", labels: ["Order created", "Order completed", "Order cancelled", "Cash on delivery"] },
   SHIPROCKET: { heading: "Incoming tracking", labels: ["Shipment status", "Courier", "AWB", "Estimated delivery"] },
 };
 const STORE_SETUP_STEPS: Partial<Record<string, string[]>> = {
   SHOPIFY: [
     "Connect your store using its myshopify.com domain and approve access in Shopify.",
-    "Open the Shopify hub to check and set up supported order and checkout webhooks. The signed webhook URL below remains available for manual setup.",
+    "Order and checkout updates are turned on for you. The Shopify hub shows their status.",
     "Open Automation, choose a chatbot, and set the matching Shopify trigger.",
   ],
   WOOCOMMERCE: [
-    "Connect your store with the same signing secret you will use in WooCommerce.",
-    "Copy the signed webhook URL from the connection below. In WooCommerce, add an active order.created or order.updated webhook using that URL and secret.",
-    "Open Automation, choose a chatbot, and select WooCommerce order created or completed.",
+    "Enter your store's web address and approve access in WordPress. Order updates are turned on for you.",
+    "Open Automation, choose a chatbot, and select a WooCommerce or cash on delivery trigger.",
+  ],
+  CALENDLY: [
+    "Approve access in Calendly. Booking updates are turned on for you.",
+    "Ask for a phone number on your booking form, so there is a number to message.",
+    "Choose a chatbot and select the Calendly booking or cancellation trigger.",
   ],
 };
 const CONNECTOR_BRANDS: Record<string, { src: string; width: number; height: number }> = {
@@ -135,12 +140,7 @@ const CONFIG_FIELD: Record<
     placeholder: "mystore.myshopify.com",
     required: true,
   },
-  WOOCOMMERCE: {
-    key: "shopDomain",
-    label: "Store domain (reference only)",
-    placeholder: "mystore.com",
-    required: false,
-  },
+  WOOCOMMERCE: { key: "shopDomain", label: "Store web address", placeholder: "https://mystore.com", required: true },
   SHIPROCKET: {
     key: "channelName",
     label: "Shiprocket channel name (optional)",
@@ -159,6 +159,10 @@ const CONFIG_FIELD: Record<
     placeholder: "https://your-n8n.example.com/webhook/…",
     required: true,
   },
+  PABBLY: { key: "webhookUrl", label: "Pabbly Connect webhook URL", placeholder: "https://connect.pabbly.com/workflow/sendwebhookdata/…", required: true },
+  INTEGRATELY: { key: "webhookUrl", label: "Integrately webhook URL", placeholder: "https://webhooks.integrately.com/a/webhooks/…", required: true },
+  VIASOCKET: { key: "webhookUrl", label: "viaSocket webhook URL", placeholder: "https://flow.sokt.io/func/…", required: true },
+  ZOHO_FLOW: { key: "webhookUrl", label: "Zoho Flow webhook URL", placeholder: "https://flow.zoho.in/…/flow/webhook/incoming?zapikey=…", required: true },
   CUSTOM_WEBHOOK: {
     key: "webhookUrl",
     label: "Destination URL",
@@ -180,15 +184,31 @@ const INBOUND_WEBHOOK_PATH: Record<string, string> = {
   SHIPROCKET: "tracking",
 };
 
-const SECRET_REQUIRED = new Set(["SHIPROCKET", "WOOCOMMERCE"]);
+const SECRET_REQUIRED = new Set(["SHIPROCKET"]);
 
 const OAUTH_PROVIDERS = new Set([
   "GOOGLE_SHEETS",
   "GOOGLE_CALENDAR",
   "HUBSPOT",
   "ZOHO_CRM",
+  "PIPEDRIVE",
+  "SALESFORCE",
   "SHOPIFY",
+  "WOOCOMMERCE",
+  "CALENDLY",
+  "SLACK",
 ]);
+
+const COUNT_LABELS: Record<string, string> = { total: "checked", created: "added", updated: "updated", synced: "sent", skipped: "unchanged", failed: "failed" };
+
+/** One plain sentence about a finished sync. */
+function syncNotice(direction: "IMPORT" | "EXPORT", status: string, summary: Record<string, unknown>) {
+  if (summary.delivered === true) return "Test event sent. Check that your automation tool received it.";
+  if (typeof summary.message === "string") return summary.message;
+  const counts = Object.entries(COUNT_LABELS).filter(([key]) => typeof summary[key] === "number" && (summary[key] as number) > 0).map(([key, text]) => `${summary[key]} ${text}`);
+  const heading = `${direction === "IMPORT" ? "Import" : "Export"} ${status === "SUCCEEDED" ? "finished" : status === "PARTIAL" ? "finished with some errors" : "did not finish"}`;
+  return `${heading}: ${counts.join(", ") || "nothing new"}.${summary.more === true ? " There are more contacts; run the import again after this." : ""}`;
+}
 
 function StatusPill({ status }: { status: Integration["status"] }) {
   const map: Record<Integration["status"], { label: string; cls: string }> = {
@@ -202,6 +222,10 @@ function StatusPill({ status }: { status: Integration["status"] }) {
       {m.label}
     </span>
   );
+}
+
+function isAutomation(connector: Connector) {
+  return connector.category === "automation" || connector.category === "custom";
 }
 
 export default function IntegrationsPage() {
@@ -245,6 +269,10 @@ export default function IntegrationsPage() {
       void refresh();
       const outcome = new URLSearchParams(window.location.search).get("oauth");
       if (outcome === "success") setNotice("Connection authorized. Open the connector to see its available actions and any remaining setup.");
+      const store = new URLSearchParams(window.location.search).get("success");
+      if (store === "1") setNotice("Store approved. New orders will arrive here by themselves.");
+      if (store === "0") setError("The store did not approve the connection.");
+      if (store !== null) window.history.replaceState(null, "", window.location.pathname);
       if (outcome === "error") setError("OAuth connection failed or was cancelled.");
     }
   }, [user]);
@@ -286,9 +314,7 @@ export default function IntegrationsPage() {
       return;
     }
     if (SECRET_REQUIRED.has(connectingProvider) && !secretValue.trim()) {
-      setError(connectingProvider === "WOOCOMMERCE"
-        ? "Enter the signing secret that you configure on the WooCommerce webhook."
-        : "Shiprocket requires the same security token you configure as its x-api-key.");
+      setError("Shiprocket requires the same security token you configure as its x-api-key.");
       return;
     }
     setSubmitting(true);
@@ -308,7 +334,7 @@ export default function IntegrationsPage() {
             config,
             syncMode: connector?.supportedDirections.length === 2 ? "BIDIRECTIONAL" : "IMPORT",
           },
-          ["SHOPIFY", "GOOGLE_SHEETS", "GOOGLE_CALENDAR"].includes(connectingProvider)
+          !["HUBSPOT", "ZOHO_CRM"].includes(connectingProvider)
             ? { credentials: "include" }
             : undefined,
         );
@@ -385,7 +411,7 @@ export default function IntegrationsPage() {
     setNotice(null);
     try {
       const result = await api.post<{ status: string; summary: Record<string, unknown> }>(`/api/v1/integrations/${id}/sync`, { direction });
-      setNotice(`${direction === "IMPORT" ? "Import" : "Export"} ${result.status.toLowerCase()}: ${JSON.stringify(result.summary)}`);
+      setNotice(syncNotice(direction, result.status, result.summary));
       await loadHistory(id);
       await refresh();
     } catch (e) {
@@ -557,7 +583,7 @@ export default function IntegrationsPage() {
                         </div>
                       )}
                       <div className="mt-3 flex flex-wrap gap-1.5">
-                        {connector.supportedDirections.map((direction) => (
+                        {!isAutomation(connector) && connector.supportedDirections.map((direction) => (
                           <span key={direction} className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
                             {direction.toLowerCase()}
                           </span>
@@ -590,7 +616,7 @@ export default function IntegrationsPage() {
                                   Last synced {new Date(integration.lastSyncedAt).toLocaleString()}
                                 </p>
                               )}
-                              {INBOUND_WEBHOOK_PATH[connector.provider] && (
+                              {INBOUND_WEBHOOK_PATH[connector.provider] && integration.authMethod !== "OAUTH" && (
                                 <div className="mt-2 rounded-xl border border-slate-200 bg-white p-2">
                                   <p className="font-medium text-slate-600">Signed inbound webhook</p>
                                   <input
@@ -613,6 +639,8 @@ export default function IntegrationsPage() {
                                   {copyState[integration.id] === "error" && <p role="alert" className="mt-2 text-[var(--nx-muted)]">Could not copy. Select the webhook URL above and copy it manually, or try again.</p>}
                                 </div>
                               )}
+                              {isAutomation(connector) && <ConnectionEvents key={JSON.stringify(integration.config?.events ?? null)} id={integration.id} label={integration.label} config={integration.config} onSaved={refresh} />}
+                              {connector.category === "crm" && integration.authMethod === "OAUTH" && integration.status !== "DISABLED" && <p className="mt-1 text-[var(--nx-muted)]">Syncs by itself about every 15 minutes.</p>}
                               <p className="mt-1 text-slate-400">
                                 {integration.authMethod.toLowerCase()} · {integration.syncMode.toLowerCase()}
                                 {integration.consecutiveFailures > 0 ? ` · ${integration.consecutiveFailures} failure(s)` : ""}
@@ -626,7 +654,7 @@ export default function IntegrationsPage() {
                                     disabled={busyId === integration.id}
                                     className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs"
                                   >
-                                    {busyId === integration.id ? "Working…" : direction === "IMPORT" ? "Import" : "Export"}
+                                    {busyId === integration.id ? "Working…" : isAutomation(connector) ? "Send test" : direction === "IMPORT" ? "Import" : "Export"}
                                   </button>
                                 ))}
                                 <button

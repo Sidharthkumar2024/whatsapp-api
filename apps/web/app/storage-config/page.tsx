@@ -6,6 +6,7 @@
 // existing secret. Backed by GET/PUT /api/v1/admin/storage-config.
 
 import { FormEvent, useEffect, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { Cloud, Database, HardDrive, Image as ImageIcon } from "lucide-react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useScopedPlatformApi } from "../../src/hooks/useScopedPlatformApi";
@@ -153,7 +154,7 @@ function ChatMediaSettings({ canEdit }: { canEdit: boolean }) {
 
 export default function StorageConfigPage() {
   const auth = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
-  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm">Loading…</p>;
+  if (auth.loading || !auth.user) return <PortalLoading />;
   return <StorageConfigWorkspace key={platformActorUiKey(auth.user, auth.access?.permissions)} auth={auth} />;
 }
 

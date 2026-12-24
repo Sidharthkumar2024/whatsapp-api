@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import Link from "next/link";
 import { Permissions, RolePermissions, emailDesignSchema, emailDesignText, type EmailDesign } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -25,7 +26,7 @@ export default function EmailMarketingPage() {
     required: true,
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
   });
-  if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
   const canManage = RolePermissions[user.role].includes(Permissions.TEAM_MANAGE) &&
     (!access || access.permissions.includes(Permissions.TEAM_MANAGE));
   const canSend = RolePermissions[user.role].includes(Permissions.CAMPAIGN_SEND) && (!access || access.permissions.includes(Permissions.CAMPAIGN_SEND));

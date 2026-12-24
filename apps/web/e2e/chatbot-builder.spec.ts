@@ -452,7 +452,7 @@ test("Start node saves keyword matching and nested trigger rules in the same dra
   const match = settings.getByRole("button", { name: "Match keyword" });
   await expect(match).toHaveAttribute("aria-pressed", "true");
   const triggers = settings.getByRole("group", { name: "Triggers", exact: true });
-  await expect(triggers.locator("button[aria-pressed]")).toHaveCount(28);
+  await expect(triggers.locator("button[aria-pressed]")).toHaveCount(33);
   await triggers.getByRole("button", { name: /^Orders and payments/ }).click();
   await expect(triggers.getByRole("button", { name: "Shiprocket shipment status changed", exact: true })).toBeVisible();
   await expect(settings.getByText("More triggers", { exact: true })).toHaveCount(0);
@@ -1072,4 +1072,31 @@ test("Undo and Redo follow canvas edits and disable at each end of the history",
   await redo.click();
   await expect(nodes).toHaveCount(before - 1);
   await expect(redo).toBeDisabled();
+});
+
+test("Translate makes a copy, reports what to check and leaves this chatbot alone", async ({ page, baseURL }) => {
+  const { saves } = await mockBuilder(page, baseURL!);
+  const asked: unknown[] = [];
+  await page.route("**/api/v1/flows/builder-fixture/translate", async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fallback();
+    asked.push(route.request().postDataJSON());
+    const headers = { "access-control-allow-origin": new URL(baseURL!).origin, "access-control-allow-credentials": "true" };
+    if (asked.length === 1) return route.fulfill({ status: 409, headers, json: { success: false, error: { code: "CONFLICT", message: "AI translation is not set up on this platform yet." } } });
+    return route.fulfill({ status: 201, headers, json: { success: true, data: { id: "copy", name: "Builder fixture (Tamil)", translated: 4, untranslated: ["menu"], review: ["check"] } } });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/flows/builder-fixture/edit");
+  await page.getByRole("button", { name: "Translate", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Translate" });
+  await dialog.getByRole("combobox", { name: "Translate into" }).selectOption("ta");
+  await dialog.getByRole("button", { name: "Make a translated copy" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("AI translation is not set up on this platform yet.");
+  await dialog.getByRole("button", { name: "Make a translated copy" }).click();
+  await expect(dialog.getByText("Builder fixture (Tamil) is ready")).toBeVisible();
+  await expect(dialog.getByText(/did not fit: menu\./)).toBeVisible();
+  await expect(dialog.getByText(/AI instructions: check\./)).toBeVisible();
+  await expect(dialog.getByRole("link", { name: "Open the copy" })).toHaveAttribute("href", "/flows/copy/edit");
+  expect(asked).toEqual([{ language: "ta" }, { language: "ta" }]);
+  expect(saves).toHaveLength(0);
+  expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
 });

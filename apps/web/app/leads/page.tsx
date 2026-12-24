@@ -1,6 +1,7 @@
 "use client";
 
 import { phoneLabel } from "../../src/lib/contactIdentity";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { GripVertical, Plus, X } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -231,7 +232,7 @@ export default function LeadsPage() {
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">{t("common.loading")}</div>;
+  if (loading || !user) return <PortalLoading />;
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>

@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink, Plus, RefreshCw, Search, Store } from "lucide-react";
@@ -149,7 +150,7 @@ function StoresWorkspace() {
 
 export default function StoresPage() {
   const auth = useAuth({ required: true, roles: ["BUSINESS_ADMIN"] });
-  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm text-[var(--nx-muted)]">Loading Stores…</p>;
+  if (auth.loading || !auth.user) return <PortalLoading label="Loading Stores…" />;
   const { user, access, features, products, signOut } = auth;
   const can = (permission: Permission) => RolePermissions[user.role].includes(permission) && (!access || access.permissions.includes(permission));
   const canCommerce = products?.commerce !== false && can(Permissions.COMMERCE_MANAGE);

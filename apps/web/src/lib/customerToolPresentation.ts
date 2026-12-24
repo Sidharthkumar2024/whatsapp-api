@@ -4,7 +4,7 @@ export const CUSTOMER_TOOL_KEYS = ["adsPlanner", "googleAds", "reviewRequests", 
 export type CustomerToolKey = typeof CUSTOMER_TOOL_KEYS[number];
 export type CustomerToolPolicy = Readonly<Record<CustomerToolKey, boolean>>;
 export const DEFAULT_CUSTOMER_TOOL_POLICY: CustomerToolPolicy = Object.freeze({
-  adsPlanner: false, googleAds: false, reviewRequests: false, socialPublishing: false,
+  adsPlanner: false, googleAds: false, reviewRequests: false, socialPublishing: true,
 });
 
 function object(value: unknown): value is Record<string, unknown> {

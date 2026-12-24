@@ -1,6 +1,7 @@
 "use client";
 
 import { type FormEvent, useEffect, useRef, useState } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { ArrowLeft, LifeBuoy, MessageCircle, RefreshCw, Search, Send } from "lucide-react";
 import { Permissions } from "@nexaflow/shared";
 import { DashboardShell } from "../../../src/components/DashboardShell";
@@ -89,7 +90,7 @@ export default function SupportPage() {
     required: true,
     roles: ["BUSINESS_ADMIN", "WHITE_LABEL_ADMIN", "SUPER_ADMIN"],
   });
-  if (loading || !user) return <div className="p-5 text-sm text-[var(--nx-muted)]">Loading support…</div>;
+  if (loading || !user) return <PortalLoading label="Loading support…" />;
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>

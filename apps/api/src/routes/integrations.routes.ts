@@ -30,6 +30,10 @@ import {
   INTEGRATION_OAUTH_COOKIE_TTL_MS,
   completeGoogleConnectorOAuth,
   completeHubspotOAuth,
+  completeCalendlyOAuth,
+  completePipedriveOAuth,
+  completeSlackOAuth,
+  completeSalesforceOAuth,
   completeShopifyOAuth,
   completeZohoOAuth,
   connectorOAuthReadiness,
@@ -60,12 +64,12 @@ function readOAuthBrowserCookie(req: RequestWithAuth, state: string): { name: st
 }
 
 async function oauthCallback(
-  provider: "google" | "hubspot" | "zoho" | "shopify",
+  provider: "google" | "hubspot" | "zoho" | "shopify" | "pipedrive" | "salesforce" | "calendly" | "slack",
   req: RequestWithAuth,
   res: Response,
 ) {
   try {
-    const browserBound = provider === "shopify" || provider === "google";
+    const browserBound = provider !== "hubspot" && provider !== "zoho";
     if (browserBound) res.set("Cache-Control", "no-store").set("Referrer-Policy", "no-referrer");
     if (req.query.error) {
       return res.redirect(await integrationOAuthRedirect("error"));
@@ -80,6 +84,14 @@ async function oauthCallback(
     const integration =
       provider === "google"
         ? await completeGoogleConnectorOAuth({ code, state, browserNonce: browserCookie!.value })
+        : provider === "calendly"
+          ? await completeCalendlyOAuth({ code, state, browserNonce: browserCookie!.value })
+        : provider === "slack"
+          ? await completeSlackOAuth({ code, state, browserNonce: browserCookie!.value })
+        : provider === "pipedrive"
+          ? await completePipedriveOAuth({ code, state, browserNonce: browserCookie!.value })
+        : provider === "salesforce"
+          ? await completeSalesforceOAuth({ code, state, browserNonce: browserCookie!.value })
         : provider === "hubspot"
           ? await completeHubspotOAuth({ code, state })
           : provider === "zoho"
@@ -104,6 +116,13 @@ async function oauthCallback(
       newValues: { provider: integration.provider, authMethod: "OAUTH" },
       ...extractRequestMeta(req),
     });
+    if (provider === "shopify") {
+      // Turn on the store's updates now, so nothing is left to set up by hand.
+      // The Shopify hub still shows and repairs them if this is refused.
+      await setupShopifyWebhooks({ tenantId: integration.tenantId, integrationId: integration.id, userId: integration.createdByUserId! }).catch((error) => {
+        console.warn("[integrations] Shopify updates not set up:", error instanceof Error ? error.message : error);
+      });
+    }
     return res.redirect(await integrationOAuthRedirect("success"));
   } catch {
     return res.redirect(await integrationOAuthRedirect("error"));
@@ -113,6 +132,10 @@ async function oauthCallback(
 router.get("/oauth/google/callback", (req, res) => void oauthCallback("google", req, res));
 router.get("/oauth/hubspot/callback", (req, res) => void oauthCallback("hubspot", req, res));
 router.get("/oauth/zoho/callback", (req, res) => void oauthCallback("zoho", req, res));
+router.get("/oauth/calendly/callback", (req, res) => void oauthCallback("calendly", req, res));
+router.get("/oauth/slack/callback", (req, res) => void oauthCallback("slack", req, res));
+router.get("/oauth/pipedrive/callback", (req, res) => void oauthCallback("pipedrive", req, res));
+router.get("/oauth/salesforce/callback", (req, res) => void oauthCallback("salesforce", req, res));
 router.get("/oauth/shopify/callback", (req, res) => void oauthCallback("shopify", req, res));
 
 router.use(requireAuth, requireTenantScope, requireFeature("integrations"), requirePermission(Permissions.INTEGRATION_MANAGE));
@@ -194,7 +217,7 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = oauthStartSchema.parse(req.body);
-      if (req.impersonating && (body.provider === "SHOPIFY" || body.provider === "GOOGLE_SHEETS" || body.provider === "GOOGLE_CALENDAR")) {
+      if (req.impersonating && body.provider !== "HUBSPOT" && body.provider !== "ZOHO_CRM") {
         throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Connect this integration from your own account.");
       }
       const result = await startIntegrationOAuth({

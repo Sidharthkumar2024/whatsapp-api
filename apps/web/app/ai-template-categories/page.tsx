@@ -4,6 +4,7 @@
 // reusable AI prompt templates. Backed by /api/v1/admin/ai-template-categories.
 
 import { FormEvent, useCallback, useEffect, useRef, useMemo, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { canEditPlatformOperations, platformActorUiKey } from "../../src/lib/platformNavigation";
@@ -27,7 +28,7 @@ const blankForm = { name: "", icon: "", description: "", enabled: true };
 
 export default function AiTemplateCategoriesPage() {
   const auth = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
-  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm">Loading…</p>;
+  if (auth.loading || !auth.user) return <PortalLoading />;
   return <AiTemplateCategoriesPageWorkspace key={platformActorUiKey(auth.user, auth.access?.permissions)} auth={auth} />;
 }
 
@@ -133,7 +134,7 @@ function AiTemplateCategoriesPageWorkspace({ auth }: { auth: ReturnType<typeof u
 
   if (invalidated) return <p role="status" className="p-8 text-sm">The browser account changed. Reopen this page to continue.</p>;
   if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading...</div>;
+    return <PortalLoading />;
   }
 
   return (

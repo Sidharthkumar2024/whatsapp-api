@@ -10,6 +10,7 @@ export const SHOPIFY_WEBHOOK_TOPICS = [
   { topic: "orders/create", graphql: "ORDERS_CREATE" },
   { topic: "orders/paid", graphql: "ORDERS_PAID" },
   { topic: "orders/fulfilled", graphql: "ORDERS_FULFILLED" },
+  { topic: "orders/cancelled", graphql: "ORDERS_CANCELLED" },
   { topic: "order_transactions/create", graphql: "ORDER_TRANSACTIONS_CREATE" },
   { topic: "checkouts/create", graphql: "CHECKOUTS_CREATE" },
   { topic: "checkouts/update", graphql: "CHECKOUTS_UPDATE" },

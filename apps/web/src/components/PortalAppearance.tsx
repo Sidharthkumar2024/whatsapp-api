@@ -3,7 +3,7 @@
 import * as Popover from "@radix-ui/react-popover";
 import { platformOriginsFor } from "@nexaflow/shared";
 import { Monitor, Moon, Sun } from "lucide-react";
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { cn } from "../lib/utils";
 
 const preferenceKey = "nx-theme";
@@ -75,6 +75,18 @@ export function usePortalAppearance() {
     dark: appearance === "dark" || appearance === "system-dark",
     setPreference,
   };
+}
+
+// The theme the last portal shell used. Some portals are always light, so a
+// loading screen follows the shell the person just left, not only the device.
+let shellTheme: "light" | "dark" | null = null;
+
+export function useRememberPortalTheme(theme: "light" | "dark") {
+  useEffect(() => { shellTheme = theme; }, [theme]);
+}
+
+export function lastPortalTheme() {
+  return shellTheme;
 }
 
 export function PortalAppearance({ className }: { className?: string }) {

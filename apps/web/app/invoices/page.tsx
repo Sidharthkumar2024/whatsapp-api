@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { Download, FileText, RefreshCw, X } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -92,7 +93,7 @@ function downloadFile(file: Blob, fileName: string) {
 export default function InvoicesPage() {
   const { user, loading, signOut } = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
   const [section, setSection] = useState<"records" | "template">("records");
-  if (loading || !user) return <p className="p-6 text-sm text-[var(--nx-muted)]">Loading…</p>;
+  if (loading || !user) return <PortalLoading />;
   const canReadInvoices = showPlatformLink(user.platformRole, "/invoices");
   const canEditTemplate = !user.platformRole || user.platformRole === "OWNER" || user.platformRole === "FINANCE";
 

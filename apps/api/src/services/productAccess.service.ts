@@ -32,6 +32,8 @@ interface TenantAccessContext {
   type: TenantType | string;
   parentTenantId: string | null;
   featuresEnabled: string | null;
+  /** Features the customer switched off themselves; absent when only platform access matters. */
+  customerFeaturesOff?: string[];
 }
 
 interface ProductLike {
@@ -143,6 +145,11 @@ export function resolveProductAccessForTenantContext({
       disabledReason = "Disabled by legacy feature flag.";
     }
 
+    if (enabled && product.featureKey && tenant.customerFeaturesOff?.includes(product.featureKey)) {
+      enabled = false;
+      disabledReason = "Turned off in this workspace’s feature settings.";
+    }
+
     return {
       id: product.id,
       key: product.key,
@@ -164,6 +171,7 @@ export function resolveProductAccessForTenantContext({
 
 export async function listTenantProductAccess(
   tenantId: string,
+  { platformOnly = false }: { platformOnly?: boolean } = {},
 ): Promise<ResolvedProductAccess[]> {
   const tenant = await prisma.tenant.findUnique({
     where: { id: tenantId },
@@ -172,6 +180,7 @@ export async function listTenantProductAccess(
       type: true,
       parentTenantId: true,
       featuresEnabled: true,
+      customerFeaturesOff: true,
     },
   });
   if (!tenant) {
@@ -221,7 +230,7 @@ export async function listTenantProductAccess(
   ]);
 
   return resolveProductAccessForTenantContext({
-    tenant,
+    tenant: platformOnly ? { ...tenant, customerFeaturesOff: [] } : tenant,
     products,
     partnerAccesses,
     customerAccesses,
@@ -231,7 +240,7 @@ export async function listTenantProductAccess(
 export async function getTenantProductFeatureAccess(
   tenantId: string,
 ): Promise<Record<string, boolean>> {
-  const products = await listTenantProductAccess(tenantId);
+  const products = await listTenantProductAccess(tenantId, { platformOnly: true });
   const out: Record<string, boolean> = {};
   for (const product of products) {
     if (!product.featureKey) continue;

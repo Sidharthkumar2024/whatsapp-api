@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import {
   Database,
   MessageSquare,
@@ -230,7 +231,7 @@ export default function CustomAttributesPage() {
   }
 
   if (loading || !user)
-    return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+    return <PortalLoading />;
 
   const conversationCount = items.filter(
     (item) => item.appliesTo === "CONVERSATION",

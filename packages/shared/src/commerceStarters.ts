@@ -37,6 +37,9 @@ export type CommerceChatbotTrigger =
   | "shopify_payment_failed"
   | "woo_order_created"
   | "woo_order_completed"
+  | "woo_order_cancelled"
+  | "shopify_order_cancelled"
+  | "cod_order_created"
   | "shiprocket_shipment_status";
 
 interface CommerceChatbotNode {
@@ -174,12 +177,20 @@ const shopifyPaymentFailed = template("shopify", {
   examples: ["#1042"],
 });
 
-function sendOrderTemplate(starter: CommerceTemplateStarter): CommerceChatbotNode {
+const COD_CONFIRMATION = {
+  slug: "cod-confirmation", label: "Cash on delivery confirmation", description: "Ask the buyer to confirm a cash on delivery order before it ships.",
+  body: "We’ve received your cash on delivery order {{1}}. Please reply CONFIRM so we can ship it, or CANCEL if you no longer want it.",
+};
+const COD_MESSAGE = { slug: "cod-order-message", label: "Cash on delivery check", description: "Send the matching approved template as soon as a cash on delivery order arrives.", trigger: "cod_order_created" } as const;
+const shopifyCod = template("shopify", { ...COD_CONFIRMATION, examples: ["#1042"] });
+const wooCod = template("woocommerce", { ...COD_CONFIRMATION, examples: ["WC-3024"] });
+
+function sendOrderTemplate(starter: CommerceTemplateStarter, orderVariable: "orderName" | "orderNumber" = "orderName"): CommerceChatbotNode {
   return {
     id: "send", type: "SEND_TEMPLATE", config: {
       templateName: starter.draft.name,
       languageCode: starter.draft.language,
-      bodyParams: ["{{orderId}}"],
+      bodyParams: [`{{${orderVariable}}}`],
     }, next: "end",
   };
 }
@@ -220,6 +231,8 @@ const shopify: CommerceStarter[] = [
     slug: "fulfillment-message", label: "Fulfillment message", description: "Send the matching approved template when Shopify reports fulfillment for a contact with WhatsApp consent.",
     trigger: "shopify_order_fulfilled", steps: [sendOrderTemplate(shopifyFulfillment)],
   }),
+  shopifyCod,
+  chatbot("shopify", { ...COD_MESSAGE, steps: [sendOrderTemplate(shopifyCod)] }),
   chatbot("shopify", {
     slug: "failed-payment-message", label: "Failed payment follow-up", description: "Send the matching approved template after a verified payment failure, for a contact with WhatsApp consent.",
     trigger: "shopify_payment_failed", steps: [sendOrderTemplate(shopifyPaymentFailed)],
@@ -287,6 +300,8 @@ const woocommerce: CommerceStarter[] = [
     slug: "new-order-notification", label: "New order notification", description: "Notify the team when the WooCommerce order-created webhook arrives.",
     trigger: "woo_order_created", steps: [notifyTeam("New WooCommerce order", "Open order {{orderId}} in WooCommerce to review it.")],
   }),
+  wooCod,
+  chatbot("woocommerce", { ...COD_MESSAGE, steps: [sendOrderTemplate(wooCod, "orderNumber")] }),
   chatbot("woocommerce", {
     slug: "completed-order-notification", label: "Completed order notification", description: "Notify the team when the store marks an order completed.",
     trigger: "woo_order_completed", steps: [notifyTeam("WooCommerce order complete", "The store marked order {{orderId}} complete.")],

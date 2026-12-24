@@ -101,7 +101,7 @@ export function platformCapabilityForRequest(
     return PlatformCapabilities.SUPPORT_MUTATE;
   }
   if (
-    /\/(provider-routes|platform-operations|platform-monitor|platform-settings|storage-config|google-login-config|smtp-config|ai-routing)(\/|$)/.test(
+    /\/(provider-routes|announcements|platform-operations|platform-monitor|platform-settings|storage-config|google-login-config|smtp-config|ai-routing)(\/|$)/.test(
       path,
     ) ||
     /\/api\/v1\/(domains|secret-vault|ai-providers)(\/|$)/.test(path)

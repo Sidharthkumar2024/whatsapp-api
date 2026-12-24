@@ -25,6 +25,7 @@ export type FeatureKey =
   | "channelWebchat"
   | "channelTelegram"
   | "aiStudio"        // AI copy generator (/api/v1/ai/copy)
+  | "aiAssistant"     // Ask-by-voice workspace assistant (/api/v1/ai/assistant)
   | "smartSegment"    // AI smart segmentation (/api/v1/ai/segment)
   | "leadScoring"     // AI lead scoring (/api/v1/ai/score-contact)
   | "followUpRecommendations" // AI follow-up recommendations on leads
@@ -48,6 +49,7 @@ export type FeatureKey =
 export const ALL_FEATURES: FeatureKey[] = [
   "channelWhatsApp", "channelInstagram", "channelMessenger", "channelWebchat", "channelTelegram",
   "aiStudio",
+  "aiAssistant",
   "smartSegment",
   "leadScoring",
   "followUpRecommendations",
@@ -75,7 +77,7 @@ export const ALL_FEATURES: FeatureKey[] = [
  * tenant or product flags say, so the API refuses them, not just the menu.
  */
 export const BASIC_PLAN_DISABLED: FeatureKey[] = [
-  "flows", "aiAgents", "knowledgeBase", "aiStudio", "smartSegment", "leadScoring", "followUpRecommendations",
+  "flows", "aiAgents", "knowledgeBase", "aiStudio", "aiAssistant", "smartSegment", "leadScoring", "followUpRecommendations",
   "replySuggest", "sentiment", "autopilot", "retentionEngine", "appointments", "webhooks", "developerPortal",
   "adsIntegration", "crm", "integrations",
 ];
@@ -99,6 +101,7 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   channelWebchat: "Web chat channel",
   channelTelegram: "Telegram bot channel",
   aiStudio: "AI Copy Studio",
+  aiAssistant: "AI Workspace Assistant",
   smartSegment: "AI Smart Segmentation",
   leadScoring: "AI Lead Scoring",
   followUpRecommendations: "AI Follow-up Recommendations",
@@ -184,10 +187,50 @@ export async function getTenantConversationHistoryFeatures(tenantId: string): Pr
   return tenantFeaturesBeforePlanChannels(tenantId);
 }
 
-export async function getTenantFeatures(tenantId: string): Promise<Record<FeatureKey, boolean>> {
+/** What the platform, partner and plan allow, before the customer's own switches. */
+export async function getAllowedTenantFeatures(tenantId: string): Promise<Record<FeatureKey, boolean>> {
   const flags = await tenantFeaturesBeforePlanChannels(tenantId);
   applyPlanChannelFeatures(flags, await getTenantPlanEntitlements(tenantId));
   return flags;
+}
+
+/**
+ * Features customers may switch off themselves. Channels are left out (they
+ * are disconnected on their own pages), and so is the compliance check, which
+ * protects the customer's number.
+ */
+export const CUSTOMER_SWITCHABLE_FEATURES = [
+  "campaigns", "autopilot", "flows", "aiAgents", "knowledgeBase", "replySuggest", "sentiment", "aiStudio", "aiAssistant",
+  "smartSegment", "leadScoring", "followUpRecommendations", "retentionEngine", "crm", "appointments", "integrations",
+  "adsIntegration", "webhooks", "developerPortal",
+] as const satisfies readonly FeatureKey[];
+export type CustomerSwitchableFeature = (typeof CUSTOMER_SWITCHABLE_FEATURES)[number];
+
+async function customerFeaturesOff(tenantId: string): Promise<CustomerSwitchableFeature[]> {
+  const row = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { customerFeaturesOff: true } });
+  return CUSTOMER_SWITCHABLE_FEATURES.filter((key) => row?.customerFeaturesOff?.includes(key));
+}
+
+/** What the workspace can use now: allowed by the platform and not switched off by the customer. */
+export async function getTenantFeatures(tenantId: string): Promise<Record<FeatureKey, boolean>> {
+  const [flags, off] = await Promise.all([getAllowedTenantFeatures(tenantId), customerFeaturesOff(tenantId)]);
+  for (const key of off) flags[key] = false;
+  return flags;
+}
+
+/** Only what the platform allows is listed, so a customer never sees a switch that cannot work. */
+export async function getCustomerFeatureSwitches(tenantId: string): Promise<Array<{ key: CustomerSwitchableFeature; enabled: boolean }>> {
+  const [allowed, off] = await Promise.all([getAllowedTenantFeatures(tenantId), customerFeaturesOff(tenantId)]);
+  return CUSTOMER_SWITCHABLE_FEATURES.filter((key) => allowed[key]).map((key) => ({ key, enabled: !off.includes(key) }));
+}
+
+/** Returns false when the platform does not allow the feature. One statement, so two admins saving at once both count. */
+export async function setCustomerFeatureSwitch(tenantId: string, key: CustomerSwitchableFeature, enabled: boolean): Promise<boolean> {
+  if (!(await getAllowedTenantFeatures(tenantId))[key]) return false;
+  await (enabled
+    ? prisma.$executeRaw`UPDATE "Tenant" SET "customerFeaturesOff" = array_remove("customerFeaturesOff", ${key}) WHERE "id" = ${tenantId}`
+    : prisma.$executeRaw`UPDATE "Tenant" SET "customerFeaturesOff" = array_append(array_remove("customerFeaturesOff", ${key}), ${key}) WHERE "id" = ${tenantId}`);
+  return true;
 }
 
 export async function setTenantFeatures(
@@ -206,7 +249,7 @@ export async function setTenantFeatures(
     where: { id: tenantId },
     data: { featuresEnabled: JSON.stringify(stored) },
   });
-  return getTenantFeatures(tenantId);
+  return getAllowedTenantFeatures(tenantId);
 }
 
 // ----------------------------------------------------------------------------

@@ -6,6 +6,7 @@
 // deal fields in Pipeline settings. Agents see their own deals.
 
 import { phoneLabel } from "../../src/lib/contactIdentity";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { BarChart3, Columns, List, Plus, Search, Settings } from "lucide-react";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -143,7 +144,7 @@ export default function PipelinesPage() {
     if (deal && deal.stageId !== stageId) void move(deal.id, stageId);
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>

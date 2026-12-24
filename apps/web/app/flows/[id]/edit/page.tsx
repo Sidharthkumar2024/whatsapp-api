@@ -1,14 +1,16 @@
 "use client";
 
 import { checkFlow, type FlowProblem } from "../../../../src/lib/flowTools";
+import { PortalLoading } from "../../../../src/components/PortalLoading";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, CalendarClock, Radio, Repeat2, Rocket, X } from "lucide-react";
+import { ArrowLeft, CalendarClock, Languages, Radio, Repeat2, Rocket, X } from "lucide-react";
 import { useAuth } from "../../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../../src/components/DashboardShell";
 import { FlowSchedulePanel } from "../../../../src/components/FlowSchedulePanel";
 import { FlowChannelBindings } from "../../../../src/components/FlowChannelBindings";
+import { FlowTranslatePanel } from "../../../../src/components/FlowTranslatePanel";
 import { FlowTriggerPicker, type TriggerGroup } from "../../../../src/components/FlowTriggerPicker";
 import { FlowVersionsPanel, type VersionContent } from "../../../../src/components/FlowVersionsPanel";
 import { api, ApiClientError } from "../../../../src/lib/api";
@@ -66,6 +68,11 @@ const TRIGGER_GROUPS: readonly TriggerGroup[] = [
     { value: "shopify_payment_failed", label: "Shopify payment failed", hint: "Help the customer try again." },
     { value: "woo_order_created", label: "WooCommerce new order", hint: "From your connected WooCommerce store." },
     { value: "woo_order_completed", label: "WooCommerce order completed", hint: "The order is marked complete." },
+    { value: "woo_order_cancelled", label: "WooCommerce order cancelled", hint: "Confirm the cancellation or offer help." },
+    { value: "shopify_order_cancelled", label: "Shopify order cancelled", hint: "Confirm the cancellation or offer help." },
+    { value: "cod_order_created", label: "Cash on delivery order", hint: "Ask the customer to confirm before you ship. Works with Shopify and WooCommerce." },
+    { value: "calendly_booked", label: "Calendly booking", hint: "Someone booked a meeting and shared a phone number." },
+    { value: "calendly_cancelled", label: "Calendly cancellation", hint: "Offer another time." },
     { value: "shiprocket_shipment_status", label: "Shiprocket shipment status changed", hint: "Share delivery progress." },
   ] },
   { key: "time", label: "Dates and bookings", triggers: [
@@ -83,11 +90,20 @@ const triggerLabels = new Map<string, string>(TRIGGER_GROUPS.flatMap(({ triggers
 // an approved template. Triggers with their own note about it are left out.
 const templateFirstTriggers = new Set([...TRIGGER_GROUPS.filter(({ key }) => key !== "chat").flatMap(({ triggers }) => triggers.map(({ value }) => value))]
   .filter((value) => !["manual", "contact_date", "payment_failed", "opt_in"].includes(value)));
+/** One tap fills the words people usually type, in English, Hinglish and Hindi. */
+const KEYWORD_SETS = [
+  { label: "Greetings", words: ["hi", "hello", "hey", "hii", "helo", "namaste", "नमस्ते", "हाय", "हेलो"] },
+  { label: "Menu", words: ["menu", "start", "help", "options", "मेनू"] },
+  { label: "Price", words: ["price", "rate", "cost", "kitna", "kitne ka", "कीमत", "रेट"] },
+  { label: "Order", words: ["order", "buy", "track", "delivery", "ऑर्डर"] },
+  { label: "Booking", words: ["book", "booking", "appointment", "slot", "अपॉइंटमेंट"] },
+] as const;
+
 const inboundTriggers = new Set<string>(["keyword", "message_received", "ad_referral", "first_message", "outside_business_hours", "unmatched_message"]);
 const triggerField = "mt-1 block w-full rounded-lg border border-[var(--nx-border-strong)] bg-[var(--nx-surface)] px-2 py-1.5 text-sm text-[var(--nx-text)] outline-none focus:border-[var(--ag-green-strong)] focus:ring-1 focus:ring-[var(--ag-green-strong)]";
 const headerControl = "nx-workspace-button h-8 !min-h-8 whitespace-nowrap !px-2 !text-xs";
-type SettingsSection = "limits" | "channels" | "schedule";
-const settingsLabels: Record<SettingsSection, string> = { limits: "Loop limits", channels: "Reply channels", schedule: "Scheduled runs" };
+type SettingsSection = "limits" | "channels" | "schedule" | "translate";
+const settingsLabels: Record<SettingsSection, string> = { limits: "Loop limits", channels: "Reply channels", schedule: "Scheduled runs", translate: "Translate" };
 
 function regexMode(definition: FlowDefinition | null) {
   const starts = definition?.nodes.filter((node) => node.type === "START") ?? [];
@@ -180,7 +196,7 @@ export default function FlowEditPage() {
       .catch(() => setStepStats(undefined));
   }, [user, id]);
 
-  if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
 
   if (err) {
     return (
@@ -323,6 +339,8 @@ export default function FlowEditPage() {
             onClick={() => openSettings("channels")}><Radio aria-hidden="true" className="size-3.5" />Reply channels</button>
           <button type="button" className={headerControl} aria-haspopup="dialog" aria-controls="flow-settings-dialog" aria-expanded={settingsSection === "schedule"}
             onClick={() => openSettings("schedule")}><CalendarClock aria-hidden="true" className="size-3.5" />Schedules</button>
+          <button type="button" className={headerControl} aria-haspopup="dialog" aria-controls="flow-settings-dialog" aria-expanded={settingsSection === "translate"}
+            onClick={() => openSettings("translate")}><Languages aria-hidden="true" className="size-3.5" />Translate</button>
         {isPublished && (
           <button type="button" onClick={() => void unpublish()} disabled={changingStatus} className={headerControl}>Unpublish</button>
         )}
@@ -353,7 +371,7 @@ export default function FlowEditPage() {
           <button type="button" aria-label="Close chatbot settings" className={`${headerControl} w-8 !px-0`} onClick={() => settingsDialog.current?.close()}><X aria-hidden="true" className="size-4" /></button>
         </div>
         <div role="group" aria-label="Settings sections" className="mb-4 flex flex-wrap gap-1.5">
-          {(["limits", "channels", "schedule"] as const).map(section => <button key={section} type="button" className={headerControl}
+          {(["limits", "channels", "schedule", "translate"] as const).map(section => <button key={section} type="button" className={headerControl}
             aria-pressed={settingsSection === section} onClick={() => setSettingsSection(section)}>{settingsLabels[section]}</button>)}
         </div>
       <section hidden={settingsSection !== "limits"} aria-label="Loop limit settings">
@@ -403,6 +421,9 @@ export default function FlowEditPage() {
       {flow.trigger !== "scheduled_date" && <p className="mb-3 text-xs text-[var(--nx-muted)]">Scheduling a new run requires the Scheduled date and time trigger. Any existing scheduled runs remain listed below.</p>}
       <FlowSchedulePanel key={flow.id} flowId={flow.id} configured={flow.trigger === "scheduled_date"}
         enabled={flow.trigger === "scheduled_date" && isPublished && flow.isActive} />
+      </section>
+      <section hidden={settingsSection !== "translate"} aria-label="Translate chatbot">
+        <FlowTranslatePanel key={flow.id} flowId={flow.id} />
       </section>
       </dialog>
 
@@ -481,6 +502,21 @@ export default function FlowEditPage() {
                   className={triggerField}
                 />
               </label>
+            )}
+            {trigger === "keyword" && options.keywordMatch !== "regex" && (
+              <div role="group" aria-label="Add ready-made keywords" className="flex flex-wrap gap-1.5">
+                {KEYWORD_SETS.map((set) => {
+                  const current = keywords.split(",").map((word) => word.trim()).filter(Boolean);
+                  const missing = set.words.filter((word) => !current.some((item) => item.toLowerCase() === word));
+                  return (
+                    <button key={set.label} type="button" disabled={missing.length === 0} title={set.words.join(", ")}
+                      onClick={() => setKeywords([...current, ...missing].join(", "))}
+                      className="min-h-8 rounded-full border border-[var(--nx-border)] px-3 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--ag-green-strong)] disabled:opacity-50">
+                      {missing.length === 0 ? "✓" : "+"} {set.label}
+                    </button>
+                  );
+                })}
+              </div>
             )}
             {trigger === "contact_date" && (() => {
               const [field = "", offset = "0", time = "10:00", repeat = "yearly"] = keywords.split(",").map((k) => k.trim());

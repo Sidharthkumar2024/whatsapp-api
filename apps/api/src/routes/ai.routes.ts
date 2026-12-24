@@ -17,6 +17,9 @@ import {
   RequestWithAuth,
 } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
+import { AD_CREATIVE_FORMATS, generateAdCreativeVariants, getAdCreativeCapabilities, type AdCreativeFormat } from "../services/adCreative.service";
+import { isValidTimezone } from "../services/businessHours.service";
+import { askAssistant } from "../services/workspaceAssistant.service";
 import { redisRateLimit } from "../middleware/redisRateLimit";
 import { COMMAND_KINDS, draftFromCommand, guessCommandKind, type CommandKind } from "../services/aiCommand.service";
 import {
@@ -134,6 +137,49 @@ router.post(
     }
   },
 );
+
+// ----------------------------------------------------------------------------
+// Workspace assistant (ADR-130): reads the member's own lists; changes nothing.
+// ----------------------------------------------------------------------------
+
+const assistantSchema = z.object({
+  message: z.string().trim().min(2).max(500),
+  language: z.enum(["en", "hi"]).default("en"),
+  timeZone: z.string().max(60).default("UTC"),
+}).strict();
+const assistantLimiter = redisRateLimit({ name: "ai-assistant", windowMs: 60_000, max: 20, key: (req) => `user:${(req as RequestWithAuth).userId}` });
+
+router.post("/assistant", requireFeature("aiAssistant"), assistantLimiter, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const { message, language, timeZone } = assistantSchema.parse(req.body);
+    const data = await askAssistant(
+      { tenantId: req.tenantId!, userId: req.userId!, userRole: req.userRole!, access: req.customRole ?? null },
+      message, language, isValidTimezone(timeZone) ? timeZone : "UTC",
+    );
+    res.set("Cache-Control", "private, no-store").json({ success: true, data });
+  } catch (error) { next(error); }
+});
+
+const assistantImageSchema = z.object({
+  brief: z.string().trim().min(5).max(1200),
+  format: z.enum(Object.keys(AD_CREATIVE_FORMATS) as [AdCreativeFormat, ...AdCreativeFormat[]]).default("SQUARE"),
+}).strict();
+const imageLimiter = redisRateLimit({ name: "ai-assistant-image", windowMs: 60_000, max: 3, key: (req) => (req as RequestWithAuth).tenantId! });
+const imageGuards = [requireFeature("aiAssistant"), requireFeature("aiStudio"), requirePermission(Permissions.CAMPAIGN_CREATE)];
+
+router.get("/assistant/image", ...imageGuards, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try { res.set("Cache-Control", "private, no-store").json({ success: true, data: await getAdCreativeCapabilities(req.tenantId!) }); } catch (error) { next(error); }
+});
+
+router.post("/assistant/image", ...imageGuards, imageLimiter, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    if (req.actorUserId || req.impersonating) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "AI images are unavailable during a support session.");
+    const { brief, format } = assistantImageSchema.parse(req.body);
+    const result = await generateAdCreativeVariants({ tenantId: req.tenantId!, userId: req.userId!, format, brief });
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "CREATE", resource: "AssistantImage", newValues: { model: result.model, format, variantIds: result.variants.map((item) => item.id) }, ...extractRequestMeta(req) });
+    res.status(201).set("Cache-Control", "private, no-store").json({ success: true, data: result });
+  } catch (error) { next(error); }
+});
 
 // ----------------------------------------------------------------------------
 // V2: AI Smart Segmentation — natural language → audience preview

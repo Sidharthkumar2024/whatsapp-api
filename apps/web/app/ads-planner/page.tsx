@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import Image from "next/image";
 import { cloneElement, Suspense, useCallback, useEffect, useId, useRef, useState, type ReactElement } from "react";
 import { useSearchParams } from "next/navigation";
@@ -320,7 +321,7 @@ function Planner({ canView, canManage, canAi, canManageAi }: { canView: (p: Plat
 
 export default function AdsPlannerPage() {
   const auth = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "TEAM_LEAD"] });
-  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm">Loading Ads planner…</p>;
+  if (auth.loading || !auth.user) return <PortalLoading label="Loading Ads planner…" />;
   const { user, access, features, products, signOut } = auth;
   const can = (p: Permission) => RolePermissions[user.role].includes(p) && (!access || access.permissions.includes(p));
   const canView = (p: Platform) => features?.adsIntegration !== false && can(p === "META" ? Permissions.META_ADS_VIEW : Permissions.GOOGLE_ADS_VIEW);

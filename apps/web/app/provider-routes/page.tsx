@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { useScopedPlatformApi } from "../../src/hooks/useScopedPlatformApi";
 import { useAuth } from "../../src/hooks/useAuth";
 import { canEditPlatformOperations, platformActorUiKey } from "../../src/lib/platformNavigation";
@@ -73,7 +74,7 @@ interface ProviderIncident {
 
 export default function ProviderRoutesPage() {
   const auth = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
-  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm">Loading…</p>;
+  if (auth.loading || !auth.user) return <PortalLoading />;
   return <ProviderRoutesWorkspace key={platformActorUiKey(auth.user, auth.access?.permissions)} auth={auth} />;
 }
 

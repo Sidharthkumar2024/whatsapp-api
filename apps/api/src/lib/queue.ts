@@ -31,6 +31,7 @@ export const QueueNames = {
   TEMPLATE_STATUS_SYNC: "template-status-sync",
   SHEET_ROW_SEND: "sheet-row-send",
   LEAD_SOURCES: "lead-sources",
+  INTEGRATION_SYNC: "integration-sync",
   SOCIAL_PUBLISH: "social-publish",
   SEARCH_INDEX: "search-index",
   DEMO_EXPIRY: "demo-expiry",
@@ -82,7 +83,11 @@ export type LeadFollowUpJobData = { kind: "scan" };
 interface WebhookDeliveryData {
   webhookLogId: string;
 }
-export type WebhookJobData = WebhookDeliveryData;
+/** An event for a connected automation tool (Zapier, Make, Pabbly…). */
+interface AutomationDeliveryData {
+  automation: { tenantId: string; integrationId: string; event: string; id: string; occurredAt: string; data: Record<string, unknown> };
+}
+export type WebhookJobData = WebhookDeliveryData | AutomationDeliveryData;
 
 export type WabaTokenExpiryJobData = { kind: "scan" };
 export type TemplateStatusSyncJobData = { kind: "sweep" };
@@ -239,6 +244,10 @@ export function getLeadSourceQueue(): Queue<{ kind: "sweep" }> {
 }
 
 /** Google Sheets "send a template for each new row" sweep (ADR-084). */
+export function getIntegrationSyncQueue(): Queue<{ kind: "sweep" }> {
+  return makeQueue<{ kind: "sweep" }>(QueueNames.INTEGRATION_SYNC);
+}
+
 export function getSheetRowSendQueue(): Queue<{ kind: "sweep" }> {
   return makeQueue<{ kind: "sweep" }>(QueueNames.SHEET_ROW_SEND);
 }

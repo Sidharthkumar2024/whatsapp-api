@@ -10,6 +10,10 @@ import { ApiError, ErrorCodes } from "@nexaflow/shared";
 
 /** Suggested action keys for the admin UI. Costs stay admin-defined. */
 export const KNOWN_CREDIT_ACTIONS: { action: string; label: string }[] = [
+  { action: "ai.assistant", label: "Vani assistant question" },
+  { action: "ai.chat_reply", label: "AI chat reply" },
+  { action: "ai.writing", label: "AI writing (messages, broadcasts, ads)" },
+  { action: "ai.other", label: "Any other AI action" },
   { action: "ai.review_reply", label: "AI review reply" },
   { action: "ai.post", label: "AI post generation" },
   { action: "ai.caption", label: "AI caption generation" },

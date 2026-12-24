@@ -1,6 +1,7 @@
 "use client";
 
 import { CopyButton } from "../../src/components/CopyButton";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -106,7 +107,7 @@ export default function AutopilotPage() {
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
 
   return (
     <DashboardShell user={user} signOut={signOut}>

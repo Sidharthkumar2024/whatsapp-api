@@ -5,6 +5,7 @@
 // table, backed by GET /api/v1/flows/:id/analytics (FlowRun aggregation).
 
 import { useEffect, useState } from "react";
+import { PortalLoading } from "../../../../src/components/PortalLoading";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useAuth } from "../../../../src/hooks/useAuth";
@@ -203,7 +204,7 @@ export default function FlowAnalyticsPage() {
       .catch((e) => setErr(e instanceof ApiClientError ? e.message : "Load failed"));
   }, [user, id]);
 
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
 
   return (
     <DashboardShell user={user} signOut={signOut}>

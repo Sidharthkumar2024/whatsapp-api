@@ -3,6 +3,7 @@
 // Contacts → Groups. Static, named collections of contacts for targeting.
 
 import { FormEvent, useEffect, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -164,7 +165,7 @@ export default function ContactGroupsPage() {
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
 
   const memberIds = new Set(members.map((m) => m.contactId));
   const currentResults = contactResults?.key === searchKey ? contactResults : null;

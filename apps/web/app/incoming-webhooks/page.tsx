@@ -5,6 +5,7 @@
 // the X-Webhook-Token header; we send the chosen approved template.
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import Link from "next/link";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -110,7 +111,7 @@ export default function IncomingWebhooksPage() {
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
   const input = "mt-1 w-full rounded-xl border border-slate-300 px-2 py-1.5 text-sm";
 
   return (

@@ -15,9 +15,10 @@ export interface PlanCatalogRecord {
   adsIntegrationEnabled: boolean;
   creativeStudioEnabled: boolean;
   apiAccessEnabled: boolean;
+  entitlements?: unknown;
 }
 
-export interface PublicPlan extends PlanCatalogRecord {
+export interface PublicPlan extends Omit<PlanCatalogRecord, "entitlements"> {
   description: string;
   features: string[];
 }
@@ -51,6 +52,18 @@ export function defaultPlanDescription(name: string): string {
   }
 }
 
+/** The chat channels a plan includes, by the same rules that gate them. */
+function planChannels(entitlements: unknown): string {
+  const channels = (entitlements as { channels?: Record<string, { enabled?: boolean } | undefined> } | null | undefined)?.channels;
+  const names = [["INSTAGRAM", "Instagram"], ["FACEBOOK", "Messenger"], ["WEBCHAT", "website chat"]]
+    .filter(([key]) => channels?.[key]?.enabled !== false).map(([, name]) => name);
+  if (channels?.TELEGRAM?.enabled === true) names.push("Telegram");
+  const last = names.pop();
+  if (!last) return "";
+  const text = names.length ? `${names.join(", ")} and ${last}` : last;
+  return `${text[0].toUpperCase()}${text.slice(1)} in the same inbox`;
+}
+
 export function planFeatures(plan: PlanCatalogRecord): string[] {
   const capacity = plan.connectedNumberLimit == null ? [] : [
     `${plan.connectedNumberLimit.toLocaleString("en-IN")} connected WhatsApp ${plan.connectedNumberLimit === 1 ? "number" : "numbers"}`,
@@ -65,14 +78,17 @@ export function planFeatures(plan: PlanCatalogRecord): string[] {
       : "No configured contact limit",
   ];
   const apiFeatures = plan.apiAccessEnabled ? ["Scoped API keys and webhook tools"] : [];
+  const channels = planChannels(plan.entitlements);
+  const included = [...(channels ? [channels] : []), "Vani, your AI assistant: ask by voice or text"];
   switch (plan.name) {
     case "STARTER":
       return [
         "Guided onboarding checklist",
         "WhatsApp shared inbox",
         ...limits,
+        ...included,
         "No payment card required at signup",
-        "Nexa Flow branding",
+        "Nexadly branding",
       ];
     case "SOLO":
     case "GROWTH":
@@ -81,6 +97,8 @@ export function planFeatures(plan: PlanCatalogRecord): string[] {
       return [
         ...limits,
         "WhatsApp shared team inbox",
+        ...included,
+        "AI replies, chat summaries and message writing",
         "Conversation assignment and CRM",
         "WhatsApp templates and scheduled broadcasts",
         ...(plan.chatbotEnabled ? ["Visual workflow builder and automations"] : []),

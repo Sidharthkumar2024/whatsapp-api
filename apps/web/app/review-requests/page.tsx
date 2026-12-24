@@ -1,6 +1,7 @@
 "use client";
 
 import { phoneLabel } from "../../src/lib/contactIdentity";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import Link from "next/link";
 import { CalendarClock, RefreshCw, Send, Upload } from "lucide-react";
@@ -90,7 +91,7 @@ function isFutureDate(date: Date) {
 
 export default function ReviewRequestsPage() {
   const { user, access, features, products, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "TEAM_LEAD"] });
-  if (loading || !user) return <p className="p-5 text-sm text-[var(--nx-muted)]">Loading…</p>;
+  if (loading || !user) return <PortalLoading />;
   const can = (permission: Permission) => RolePermissions[user.role].includes(permission) && (!access || access.permissions.includes(permission));
   const hasAccess = can(Permissions.CAMPAIGN_CREATE) && features?.campaigns !== false && products?.campaigns !== false;
   return (

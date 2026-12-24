@@ -13,6 +13,7 @@
 // map cleanly). Finer (minutes) delays need a backend delaySeconds field.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PortalLoading } from "../../../../src/components/PortalLoading";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Clock3, MessageSquare, Plus, Trash2 } from "lucide-react";
@@ -363,7 +364,7 @@ export default function DripBuilderPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+    return <PortalLoading />;
   }
 
   const readOnly = sequence?.status === "ARCHIVED";

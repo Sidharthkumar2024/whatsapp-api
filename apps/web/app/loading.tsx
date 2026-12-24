@@ -1,9 +1,10 @@
 import { PageLoadingIndicator } from "@/components/PageLoadingIndicator";
+import { RouteLoading } from "@/components/RouteLoading";
 
 /** Prefetchable route fallback; does not fetch or expose account data. */
 export default function Loading() {
   return (
-    <div data-route-loading aria-busy="true" aria-label="Loading page" className="min-h-dvh bg-[var(--nx-canvas)] px-4 py-6 text-[var(--nx-text)] sm:px-6">
+    <RouteLoading><div data-route-loading aria-busy="true" aria-label="Loading page" className="min-h-dvh bg-[var(--nx-canvas)] px-4 py-6 text-[var(--nx-text)] sm:px-6">
       <div className="mx-auto max-w-7xl space-y-5">
         <PageLoadingIndicator />
         <div aria-hidden="true" className="space-y-5">
@@ -14,6 +15,6 @@ export default function Loading() {
           <div className="h-72 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)]" />
         </div>
       </div>
-    </div>
+    </div></RouteLoading>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import {
   AlertTriangle,
@@ -95,7 +96,7 @@ function StatusBadge({ state }: { state: CaseState }) {
 
 export default function DisplayNameStatusPage() {
   const auth = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
-  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm">Loading…</p>;
+  if (auth.loading || !auth.user) return <PortalLoading />;
   return <DisplayNameStatusWorkspace key={platformActorUiKey(auth.user, auth.access?.permissions)} auth={auth} />;
 }
 

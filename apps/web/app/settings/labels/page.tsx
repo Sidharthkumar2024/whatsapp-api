@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { Permissions, RolePermissions } from "@nexaflow/shared";
@@ -30,7 +31,7 @@ export default function LabelsSettingsPage() {
     required: true,
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
   });
-  if (loading || !user) return <p className="p-5 text-sm text-[var(--nx-muted)]">Loading…</p>;
+  if (loading || !user) return <PortalLoading />;
   const canManage = RolePermissions[user.role].includes(Permissions.TEAM_MANAGE) && (!access || access.permissions.includes(Permissions.TEAM_MANAGE));
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>

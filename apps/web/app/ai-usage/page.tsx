@@ -4,6 +4,7 @@
 // plus the monthly spending limit and per-chat AI reply limit (ADR-077).
 
 import { useEffect, useState, type FormEvent } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { useAuth } from "../../src/hooks/useAuth";
 import { AiKnowledgeNav } from "../../src/components/AiKnowledgeNav";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -107,7 +108,7 @@ export default function AiUsagePage() {
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
 
   const cards = report
     ? [

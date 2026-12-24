@@ -5,6 +5,7 @@
 // reply signature and a session length. Assign roles on Settings → Team.
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import Link from "next/link";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { useAuth } from "../../../src/hooks/useAuth";
@@ -104,7 +105,7 @@ export default function CustomRolesPage() {
     } finally { setBusy(false); }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
   const toggle = (key: string) => draft && setDraft({ ...draft, permissions: draft.permissions.includes(key) ? draft.permissions.filter((k) => k !== key) : [...draft.permissions, key] });
 
   return (

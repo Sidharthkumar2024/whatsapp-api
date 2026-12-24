@@ -91,3 +91,8 @@ describe("chatbot condition groups", () => {
     expect(matchesConditionGroups(conditions, await loadConditionFields(input))).toBe(false);
   });
 });
+
+it("matches greetings in English, Hinglish and Hindi as whole words", () => {
+  for (const [message, word] of [["Hi!", "hi"], ["HELLO bhai", "hello"], ["नमस्ते जी", "नमस्ते"], ["हेलो", "हेलो"], ["ye kitne ka hai?", "kitne ka"]]) expect(matchesTriggerKeyword(message, word)).toBe(true);
+  for (const [message, word] of [["this one", "hi"], ["shipping", "hi"], ["हायवे", "हाय"]]) expect(matchesTriggerKeyword(message, word)).toBe(false);
+});

@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   debit: vi.fn(),
   messageFindMany: vi.fn(),
   messageCount: vi.fn(),
+  messageFindFirst: vi.fn(),
   messageCreate: vi.fn(),
   contactCreateMany: vi.fn(),
   contactFindMany: vi.fn(),
@@ -81,6 +82,7 @@ vi.mock("@nexaflow/db", () => ({
       findMany: mocks.messageFindMany,
       create: mocks.messageCreate,
       count: mocks.messageCount,
+      findFirst: mocks.messageFindFirst,
     },
     contact: {
       createMany: mocks.contactCreateMany,
@@ -841,7 +843,40 @@ describe("findFailedRecipients", () => {
     expect(where.id).toEqual({ in: ["c1"] });
     expect(where.optedOut).toBe(false);
     expect(where.whatsappReachable).toBe(true);
-    expect(result).toEqual([{ id: "c1", phoneNumber: "+15550001111" }]);
+    expect(result).toEqual([{ id: "c1", phoneNumber: "+15550001111", withheld: false }]);
+  });
+
+  it("retries messages Meta withheld only after a day, and never after a delivery", async () => {
+    const at = (hours: number) => new Date(Date.now() - hours * 3_600_000);
+    const withheld = { status: "FAILED", failureReason: "Meta 131049: not delivered" };
+    mocks.messageFindMany.mockResolvedValue([
+      { ...withheld, metaMessageId: "w1", createdAt: at(25), conversation: { contactId: "ready" } },
+      { ...withheld, metaMessageId: "w2", createdAt: at(50), conversation: { contactId: "recent" } },
+      { ...withheld, metaMessageId: "w3", createdAt: at(2), conversation: { contactId: "recent" } },
+      { ...withheld, metaMessageId: "w4", createdAt: at(50), conversation: { contactId: "delivered" } },
+      { status: "DELIVERED", metaMessageId: "w5", createdAt: at(1), conversation: { contactId: "delivered" } },
+      { status: "FAILED", metaMessageId: null, createdAt: at(50), conversation: { contactId: "local" } },
+    ]);
+    mocks.contactFindMany.mockResolvedValue([{ id: "ready", phoneNumber: "+15550001111" }]);
+    const { findFailedRecipients } = await import("./campaign.service");
+    const result = await findFailedRecipients("t1", "camp1", { local: false });
+    expect(mocks.contactFindMany.mock.calls[0][0].where.id).toEqual({ in: ["ready"] });
+    expect(result).toEqual([{ id: "ready", phoneNumber: "+15550001111", withheld: true }]);
+  });
+
+  it.each([
+    { name: "plans one", change: {}, planned: true },
+    { name: "keeps a planned pass", change: { nextRetryAt: new Date() }, planned: false },
+    { name: "stops after three", change: { retryCount: 3 }, planned: false },
+    { name: "respects retry off", change: { targetContacts: JSON.stringify({ contactIds: ["c"], retryAfterHours: 0 }) }, planned: false },
+    { name: "waits for the broadcast to finish", change: { status: "RUNNING" }, planned: false },
+  ])("withheld retry: $name", async ({ change, planned }) => {
+    mocks.campaignFindUnique.mockResolvedValue({ tenantId: "t1", type: "BROADCAST", status: "COMPLETED", runEvery: null, retryCount: 0, nextRetryAt: null, targetContacts: JSON.stringify({ contactIds: ["c"], retryAfterHours: 4 }), ...change });
+    mocks.messageFindFirst.mockResolvedValue({ createdAt: new Date() });
+    const { scheduleLimitRetry } = await import("./campaign.service");
+    await scheduleLimitRetry("camp1");
+    expect(mocks.campaignUpdateMany).toHaveBeenCalledTimes(planned ? 1 : 0);
+    if (planned) expect(mocks.campaignUpdateMany.mock.calls[0][0].data.nextRetryAt.getTime()).toBeGreaterThan(Date.now() + 24 * 3_600_000);
   });
 
   it("returns [] and skips the contact query when nothing failed", async () => {

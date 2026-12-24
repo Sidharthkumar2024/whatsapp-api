@@ -1,6 +1,7 @@
 "use client";
 
 import { phoneLabel } from "../../src/lib/contactIdentity";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { useEffect, useMemo, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -236,7 +237,7 @@ export default function RetentionPage() {
   }, [summary]);
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading...</div>;
+    return <PortalLoading />;
   }
 
   return (

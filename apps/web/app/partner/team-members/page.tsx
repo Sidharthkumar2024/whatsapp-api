@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import {
   CheckCircle2,
   Clock3,
@@ -110,7 +111,7 @@ export default function PartnerTeamMembersPage() {
     roles: ["WHITE_LABEL_ADMIN"],
   });
   if (auth.loading || !auth.user) {
-    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading partner team…</div>;
+    return <PortalLoading label="Loading partner team…" />;
   }
   return <PartnerTeamMembersWorkspace key={platformActorUiKey(auth.user, auth.access?.permissions)} user={auth.user} signOut={auth.signOut} />;
 }

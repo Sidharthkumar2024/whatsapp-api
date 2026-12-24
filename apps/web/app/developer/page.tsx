@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import Link from "next/link";
 import { ArrowUpRight, BookOpen, Webhook } from "lucide-react";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -192,7 +193,7 @@ export default function DeveloperPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-8 text-sm text-[var(--nx-muted)]">Loading...</div>;
+    return <PortalLoading />;
   }
 
   const now = Date.now();

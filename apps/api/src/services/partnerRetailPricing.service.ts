@@ -152,7 +152,7 @@ export async function resolveCustomerPlanCatalog(tenantId: string, db: PricingDb
       const plan = publicPlan(price.plan)!;
       return {
         ...plan, displayName: price.displayName ?? plan.displayName, catalogSource: "PARTNER", currency: "INR",
-        features: plan.features.filter((feature) => feature !== "Nexa Flow branding"),
+        features: plan.features.filter((feature) => feature !== "Nexadly branding"),
         priceInPaisa: price.priceInPaisa, retailPriceId: price.id, retailPriceUpdatedAt: price.updatedAt,
       };
     }) };

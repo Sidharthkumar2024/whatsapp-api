@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { platformWebHost, type AuthUserPublic } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -112,7 +113,7 @@ export default function InboxPage() {
   }, [needsAgentInbox, router]);
 
   if (loading || !user || needsAgentInbox) {
-    return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+    return <PortalLoading />;
   }
 
   return (

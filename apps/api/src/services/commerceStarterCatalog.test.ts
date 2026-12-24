@@ -47,7 +47,7 @@ describe("commerce starter rendering", () => {
       const template = templates.find((item) => item.provider === provider && item.draft.name === node.config.templateName);
       expect(template?.draft.language).toBe(node.config.languageCode);
       expect(node.config.bodyParams).toHaveLength(template?.draft.samples.body.length ?? -1);
-      expect(["shopify_order_fulfilled", "shopify_payment_failed", "shiprocket_shipment_status"]).toContain(draft.trigger);
+      expect(["shopify_order_fulfilled", "cod_order_created", "shopify_payment_failed", "shiprocket_shipment_status"]).toContain(draft.trigger);
     }
   });
 

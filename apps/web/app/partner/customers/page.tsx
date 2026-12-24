@@ -1,6 +1,7 @@
 "use client";
 
 import { CopyButton } from "../../../src/components/CopyButton";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
@@ -562,7 +563,7 @@ export default function PartnerCustomersPage() {
   }, [customers]);
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
+    return <PortalLoading />;
   }
   if (!canManagePortfolio) {
     return (

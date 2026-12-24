@@ -4,13 +4,13 @@ import type { ReactNode } from "react";
 import { useAuth } from "../hooks/useAuth";
 import { AppShell } from "./AppShell";
 import { WorkspaceIdentity, workspaceIdentity } from "./WorkspaceIdentity";
-import { PageLoadingIndicator } from "./PageLoadingIndicator";
+import { PortalLoading } from "./PortalLoading";
 
 // The root layout survives same-origin navigation. Each page still applies
 // its own role and access checks while the shared navigation remains mounted.
 export default function WorkspaceFrame({ children }: { children: ReactNode }) {
   const { user, loading, features, products, signOut } = useAuth({ required: true });
-  if (loading || !user) return <PageLoadingIndicator />;
+  if (loading || !user) return <PortalLoading />;
   if (user.role !== "BUSINESS_ADMIN" && user.role !== "TEAM_LEAD") return <>{children}</>;
   const identity = workspaceIdentity(user);
   return (

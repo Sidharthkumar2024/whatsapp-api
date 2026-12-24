@@ -133,6 +133,30 @@ async function refreshCredential(
       }),
       signal: AbortSignal.timeout(15_000),
     });
+  } else if (row.provider === IntegrationProvider.PIPEDRIVE) {
+    response = await fetch("https://oauth.pipedrive.com/oauth/token", {
+      method: "POST",
+      redirect: "error",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        authorization: `Basic ${Buffer.from(`${envRequired("PIPEDRIVE_CLIENT_ID")}:${envRequired("PIPEDRIVE_CLIENT_SECRET")}`).toString("base64")}`,
+      },
+      body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken }),
+      signal: AbortSignal.timeout(15_000),
+    });
+  } else if (row.provider === IntegrationProvider.SALESFORCE) {
+    response = await fetch("https://login.salesforce.com/services/oauth2/token", {
+      method: "POST",
+      redirect: "error",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        client_id: envRequired("SALESFORCE_CLIENT_ID"),
+        client_secret: envRequired("SALESFORCE_CLIENT_SECRET"),
+        refresh_token: refreshToken,
+      }),
+      signal: AbortSignal.timeout(15_000),
+    });
   } else {
     return credential;
   }

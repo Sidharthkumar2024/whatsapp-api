@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { AuthUserPublic } from "@nexaflow/shared";
@@ -92,7 +93,7 @@ interface OnboardingSummary {
 
 export default function DashboardPage() {
   return (
-    <Suspense fallback={<div className="p-10 text-sm text-slate-500">Loading…</div>}>
+    <Suspense fallback={<PortalLoading />}>
       <DashboardContent />
     </Suspense>
   );
@@ -150,7 +151,7 @@ function DashboardContent() {
   }, [toPartnerHome, router]);
 
   if (loading || !user || toPartnerHome) {
-    return <div className="p-10 text-sm text-slate-500">{t("common.loading")}</div>;
+    return <PortalLoading />;
   }
 
   const businessWorkspace = user.role === "BUSINESS_ADMIN" || user.role === "TEAM_LEAD";
@@ -282,6 +283,47 @@ function PlatformAction({ icon: Icon, href, title, description }: (typeof platfo
   );
 }
 
+const WORK_LABELS: Record<string, [string, string]> = {
+  tickets: ["Support tickets without an answer", "Reply"],
+  planRequests: ["Customers asking for a plan", "Activate"],
+  recharges: ["Wallet recharges to approve", "Review"],
+  tokens: ["WhatsApp connections about to expire", "Open customers"],
+  domains: ["Custom domains with a problem", "Fix"],
+  applications: ["Partner applications", "Review"],
+  trials: ["Trials ending within 3 days", "Follow up"],
+  renewals: ["Plans ending within 7 days", "Renew"],
+  migrations: ["Number migrations in progress", "Continue"],
+};
+
+/** Everything waiting for a person, collected from the whole platform. */
+function AdminWorkQueue({ platformRole }: { platformRole: AuthUserPublic["platformRole"] }) {
+  const [items, setItems] = useState<Array<{ key: string; count: number; examples: string[]; href: string; urgent: boolean }> | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    api.get<{ items: NonNullable<typeof items> }>("/api/v1/admin/work-queue")
+      .then((data) => { if (alive) { setItems(data.items); setFailed(false); } })
+      .catch(() => { if (alive) setFailed(true); });
+    return () => { alive = false; };
+  }, [attempt]);
+  const visible = items?.filter((item) => WORK_LABELS[item.key] && showPlatformLink(platformRole, item.href));
+  return (
+    <section aria-labelledby="work-queue-heading" className="nx-surface mt-4 overflow-hidden">
+      <h2 id="work-queue-heading" className="border-b border-[var(--nx-border)] px-4 py-3 text-base font-semibold text-[var(--nx-text)] sm:px-5">Waiting for you</h2>
+      {failed ? <div className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm sm:px-5"><p role="status">This list could not be loaded.</p><button type="button" className="nx-workspace-button min-h-10 px-4" onClick={() => setAttempt((value) => value + 1)}>Load the list again</button></div>
+        : !visible ? <p role="status" className="p-4 text-sm text-[var(--nx-muted)] sm:px-5">Checking the platform…</p>
+        : !visible.length ? <p className="p-4 text-sm text-[var(--nx-muted)] sm:px-5">Nothing is waiting. You are up to date.</p>
+        : <ul className="divide-y divide-[var(--nx-border)]">{visible.map((item) => (
+          <li key={item.key}><Link href={item.href} className="flex min-h-14 items-center gap-4 px-4 py-3 hover:bg-[var(--nx-surface-raised)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--nx-focus-ring)] sm:px-5">
+            <span className={`grid h-8 min-w-8 shrink-0 place-items-center rounded-lg px-2 text-sm font-semibold tabular-nums ${item.urgent ? "bg-[#126641] text-white" : "bg-[var(--nx-surface-raised)] text-[var(--nx-text)]"}`}>{item.count}</span>
+            <span className="min-w-0 flex-1"><span className="block text-sm font-medium text-[var(--nx-text)]">{WORK_LABELS[item.key][0]}</span><span className="block truncate text-xs text-[var(--nx-muted)]">{item.examples.filter(Boolean).join(", ")}</span></span>
+            <span className="shrink-0 text-sm font-medium text-[var(--ag-green-strong)]">{WORK_LABELS[item.key][1]}</span>
+          </Link></li>))}</ul>}
+    </section>
+  );
+}
+
 function SuperAdminCards({
   summary,
   platformRole,
@@ -325,6 +367,7 @@ function SuperAdminCards({
           hint={t("dashboard.fromActiveSubs")}
         />}
       </div>}
+      <AdminWorkQueue platformRole={platformRole} />
       <div className="nx-sa-layout" data-layout={workflows.length > 0 && operations.length > 0 ? "split" : "single"}>
         {workflows.length > 0 && <section aria-labelledby="platform-actions-heading" className="nx-sa-panel">
           <h2 id="platform-actions-heading" className="nx-sa-section-title">Manage the platform</h2>
@@ -612,7 +655,7 @@ function BusinessCards({
         </div>
         <div className="mt-3 grid auto-rows-fr grid-cols-2 gap-3">
           {availableTools.map(({ title, description, href, icon: Icon }) => (
-            <Link key={href} href={href} className="min-w-0 sm:p-3 nx-workspace-button min-h-10 rounded-xl px-4">
+            <Link key={href} href={href} className="nx-card flex min-h-14 min-w-0 items-center gap-3 rounded-xl p-3 text-left transition-colors hover:border-[var(--nx-border-strong)] hover:bg-[var(--nx-surface-raised)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nx-focus-ring)] sm:p-4">
               <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]">
                 <Icon aria-hidden="true" className="h-4 w-4" />
               </span>

@@ -3,6 +3,7 @@
 // WhatsApp Commerce — manage catalogs and the products you can send in chat.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import Link from "next/link";
 import { ArrowUpRight, Link2, Trash2 } from "lucide-react";
 import { Permissions, RolePermissions } from "@nexaflow/shared";
@@ -31,7 +32,7 @@ export default function CommercePage() {
     required: true,
     roles: ["BUSINESS_ADMIN"],
   });
-  if (auth.loading || !auth.user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
+  if (auth.loading || !auth.user) return <PortalLoading />;
   const { user, features, products, access, signOut } = auth;
   const canManage = RolePermissions[user.role].includes(Permissions.COMMERCE_MANAGE) && (!access || access.permissions.includes(Permissions.COMMERCE_MANAGE));
   if (products?.commerce === false || features?.commerce === false || !canManage) return <DashboardShell user={user} features={features} products={products} signOut={signOut}>

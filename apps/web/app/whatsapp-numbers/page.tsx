@@ -5,6 +5,7 @@
 // WhatsApp setup.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import Link from "next/link";
 import { Activity, ChevronRight, ExternalLink, FileText, Inbox, LayoutGrid, List, MoreVertical, Plus, QrCode, RefreshCw, Search, Settings2, Smartphone, User } from "lucide-react";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -267,7 +268,7 @@ export default function WhatsAppNumbersPage() {
       (searchDigits && number.displayPhoneNumber?.replace(/\D/g, "").includes(searchDigits))));
   const atLimit = capacity?.limit != null && capacity.used >= capacity.limit;
 
-  if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>

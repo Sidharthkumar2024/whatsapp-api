@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import type { AuthUserPublic } from "@nexaflow/shared";
@@ -102,7 +103,7 @@ function parseColors(raw: string | null): BrandColors {
 export default function TenantDetailPage() {
   const params = useParams<{ id: string }>();
   const { user, access, loading, signOut } = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
   return <TenantDetailWorkspace key={`${platformActorUiKey(user, access?.permissions)}:${params?.id}`} id={params?.id} user={user} signOut={signOut} />;
 }
 
@@ -330,7 +331,7 @@ function TenantDetailWorkspace({ id, user, signOut }: { id?: string; user: AuthU
 
   if (invalidated) return <p role="status">The browser account changed. Reopen the tenant to continue.</p>;
   if (!tenant && !err)
-    return <div className="p-10 text-sm text-slate-500">Loading tenant…</div>;
+    return <PortalLoading label="Loading tenant…" />;
 
   const directory = tenant?.type === "WHITE_LABEL"
     ? { href: "/partner-overview", label: "Partners" }

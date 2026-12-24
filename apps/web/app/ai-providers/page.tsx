@@ -6,6 +6,7 @@
 // first; localisation + a vault-secret picker are follow-ups.
 
 import { Permissions, RolePermissions } from "@nexaflow/shared";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { FormEvent, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Plug, X } from "lucide-react";
 import { useSearchParams } from "next/navigation";
@@ -101,7 +102,7 @@ function textConnection(items: ProviderConfig[], key: string) {
 
 export default function AiProvidersPage() {
   const { user, access, features, loading, signOut } = useAuth({ required: true });
-  if (loading || !user) return <p className="p-8 text-sm text-[var(--nx-muted)]">Loading…</p>;
+  if (loading || !user) return <PortalLoading />;
 
   const canRead = RolePermissions[user.role].includes(Permissions.AI_PROVIDER_MANAGE) &&
     (!access || access.permissions.includes(Permissions.AI_PROVIDER_MANAGE));

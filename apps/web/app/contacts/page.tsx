@@ -1,6 +1,7 @@
 "use client";
 
 import { type ChangeEvent, FormEvent, Suspense, useEffect, useRef, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check, ClipboardPaste, Download, FileSpreadsheet, FileUp, Layers, Link2, MessageCircle, Pencil, Plus, Search, Sheet, Trash2, Upload, X } from "lucide-react";
@@ -100,7 +101,7 @@ const optInLabel = (s: string) => (s.startsWith("link:") ? `Opt-in link (${s.sli
 const today = () => new Date().toISOString().slice(0, 10);
 
 export default function ContactsPage() {
-  return <Suspense fallback={<p role="status" className="p-6 text-sm text-[var(--nx-muted)]">Loading contacts…</p>}><ContactsRoute /></Suspense>;
+  return <Suspense fallback={<PortalLoading />}><ContactsRoute /></Suspense>;
 }
 
 function ContactsRoute() {
@@ -292,7 +293,7 @@ function ContactsWorkspace({ initialSearch }: { initialSearch: string }) {
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
 
   return (
     <DashboardShell user={user} signOut={signOut} features={features}>

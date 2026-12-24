@@ -6,6 +6,7 @@
 // it's then required at login. English-first; localisation is a follow-up.
 
 import { FormEvent, useEffect, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import Link from "next/link";
 import { GoogleAuthIcon } from "../(auth)/GoogleAuthIcon";
 import { PasskeysPanel } from "./PasskeysPanel";
@@ -349,7 +350,7 @@ export default function SecurityPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-8 text-sm text-[var(--nx-muted)]">Loading...</div>;
+    return <PortalLoading />;
   }
 
   return (

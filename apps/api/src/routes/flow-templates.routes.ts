@@ -62,6 +62,11 @@ const starterTriggerSchema = z.object({
       "shopify_payment_failed",
       "woo_order_created",
       "woo_order_completed",
+      "woo_order_cancelled",
+      "shopify_order_cancelled",
+      "cod_order_created",
+      "calendly_booked",
+      "calendly_cancelled",
     ])
     .optional(),
   triggerKeywords: z.array(z.string().min(1).max(40)).max(20).optional(),

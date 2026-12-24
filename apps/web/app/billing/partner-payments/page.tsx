@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import Link from "next/link";
 import { ArrowLeft, CreditCard, ExternalLink, RefreshCw } from "lucide-react";
 import { DashboardShell } from "../../../src/components/DashboardShell";
@@ -177,7 +178,7 @@ export default function PartnerPaymentsPage() {
     }
   }
 
-  if (loading || !user) return <p className="p-8" role="status">Loading…</p>;
+  if (loading || !user) return <PortalLoading />;
 
   return (
     <DashboardShell user={user} signOut={signOut}>

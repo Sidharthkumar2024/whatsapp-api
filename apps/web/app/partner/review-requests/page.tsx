@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { RefreshCw } from "lucide-react";
 import { PartnerShell } from "../../../src/components/PartnerShell";
 import { useAuth } from "../../../src/hooks/useAuth";
@@ -30,7 +31,7 @@ const metrics = [
 
 export default function PartnerReviewRequestsPage() {
   const { user, loading, signOut } = useAuth({ required: true, roles: ["WHITE_LABEL_ADMIN"] });
-  if (loading || !user) return <p className="p-5 text-sm text-[var(--nx-muted)]">Loading…</p>;
+  if (loading || !user) return <PortalLoading />;
   return (
     <PartnerShell user={user} signOut={signOut}>
       <ReviewUsage key={user.tenantId + ":" + user.id} />

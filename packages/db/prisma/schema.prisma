@@ -166,6 +166,8 @@ model Tenant {
   aiCreditsPerMonth    Int     @default(1000)
   campaignLimit        Int     @default(100)
   featuresEnabled      String? // JSON: { chatbot, ads, creative_studio, ... }
+  /// Features the customer turned off for their own workspace. Only narrows what the platform allows (ADR-131).
+  customerFeaturesOff  String[] @default([])
 
   // T-052 slice 4: master switch for inbound auto-reply via the
   // tenant's default AiAgent. Off by default so tenants opt in
@@ -5720,6 +5722,14 @@ enum IntegrationProvider {
   PAYU
   HUBSPOT
   ZOHO_CRM
+  PIPEDRIVE
+  SALESFORCE
+  PABBLY
+  INTEGRATELY
+  VIASOCKET
+  ZOHO_FLOW
+  CALENDLY
+  SLACK
   CUSTOM_WEBHOOK
   /// Incoming webhook → WhatsApp template (ADR-082). Zapier, Make, Pabbly, n8n…
   INCOMING_WEBHOOK
@@ -6048,6 +6058,24 @@ model CmsContent {
 
   @@unique([type, slug, locale])
   @@index([type, status, sortOrder])
+}
+
+/// A message Super Admin shows inside the portals, now or at a set time (ADR-131).
+model PlatformAnnouncement {
+  id              String    @id @default(cuid())
+  title           String
+  body            String
+  /// EVERYONE | DIRECT_CUSTOMERS | PARTNERS. Customers of a white-label partner see EVERYONE only.
+  audience        String
+  /// INFO | IMPORTANT
+  tone            String    @default("INFO")
+  startsAt        DateTime
+  endsAt          DateTime?
+  createdByUserId String
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([startsAt, endsAt])
 }
 
 // Platform — Managed Services (agency service packages). Super-Admin
@@ -7429,6 +7457,8 @@ model PlatformSetting {
   invoiceFooterText String?
   // Applied to new direct software plan checkouts, in basis points.
   customerPlanCheckoutTaxBps Int?
+  // Charge AI use to the AI credit wallet (ADR-133).
+  aiCreditsEnabled Boolean @default(false)
 
   // Meta app-level credentials (WhatsApp Embedded Signup + webhooks).
   metaAppId                        String?

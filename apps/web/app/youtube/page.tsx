@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Plus, RefreshCw, Youtube } from "lucide-react";
 import { Permissions, RolePermissions } from "@nexaflow/shared";
@@ -31,7 +32,7 @@ function missingSocialProduct(error: unknown) { return error instanceof ApiClien
 
 export default function YouTubePage() {
   const auth = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "TEAM_LEAD"] });
-  if (auth.loading || !auth.user) return <p role="status" className="p-6 text-[var(--nx-muted)]">Loading YouTube…</p>;
+  if (auth.loading || !auth.user) return <PortalLoading label="Loading YouTube…" />;
   const { user, features, products, access, signOut } = auth;
   const allowed = products?.social_scheduling !== false && RolePermissions[user.role].includes(Permissions.SOCIAL_MANAGE) && (!access || access.permissions.includes(Permissions.SOCIAL_MANAGE));
   return <DashboardShell user={user} features={features} products={products} signOut={signOut}>

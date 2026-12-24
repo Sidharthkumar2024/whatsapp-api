@@ -4,6 +4,7 @@
 // Global request defaults live alongside the existing workload routing matrix.
 
 import { useEffect, useMemo, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import Link from "next/link";
 import { ExternalLink } from "lucide-react";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -200,7 +201,7 @@ export default function AiRoutingPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading...</div>;
+    return <PortalLoading />;
   }
 
   return (

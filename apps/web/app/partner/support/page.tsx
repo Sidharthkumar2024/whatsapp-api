@@ -1,6 +1,7 @@
 "use client";
 
 import { Mail, Book, MessageSquare, FileText } from "lucide-react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { PartnerShell } from "../../../src/components/PartnerShell";
 import { useAuth } from "../../../src/hooks/useAuth";
 
@@ -58,7 +59,7 @@ export default function SupportPage() {
   const { user, loading, signOut } = useAuth({ required: true, roles: ["WHITE_LABEL_ADMIN"] });
 
   if (loading || !user) {
-    return <div className="p-8 text-sm text-[var(--nx-muted)]">Loading...</div>;
+    return <PortalLoading />;
   }
 
   return (

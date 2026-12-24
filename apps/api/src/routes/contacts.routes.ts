@@ -309,8 +309,9 @@ router.post(
         });
       }
 
-      // Native CRM sync (T-039): push to connected HubSpot/Zoho. No-throw.
+      // CRM sync: push to the connected CRMs. No-throw.
       void syncContactToCrms(req.tenantId!, {
+        id: contact.id,
         name: contact.name,
         phoneNumber: contact.phoneNumber,
         email: contact.email,
@@ -464,6 +465,7 @@ router.patch(
           });
         }
         if (added.length > 0) {
+          void emitWebhookEvent(req.tenantId!, "CONTACT_TAGGED", { contactId: updated.id, phoneNumber: updated.phoneNumber, name: updated.name, addedTags: added, tags: updated.tags });
           void enrollContactForAddedTags({
             tenantId: req.tenantId!,
             contactId: updated.id,
@@ -474,6 +476,7 @@ router.patch(
 
       // Native CRM sync (T-039): re-push the updated contact. No-throw.
       void syncContactToCrms(req.tenantId!, {
+        id: updated.id,
         name: updated.name,
         phoneNumber: updated.phoneNumber,
         email: updated.email,

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { LayoutTemplate, Pencil, Plus, Search, X } from "lucide-react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -220,7 +221,7 @@ export default function TemplateStartersPage() {
     }
   }
 
-  if (loading || !user) return <p className="p-8 text-sm text-slate-500">Loading…</p>;
+  if (loading || !user) return <PortalLoading />;
 
   return (
     <DashboardShell user={user} features={features} products={products} signOut={signOut}>

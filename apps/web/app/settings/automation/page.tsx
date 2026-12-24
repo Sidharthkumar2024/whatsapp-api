@@ -4,6 +4,7 @@
 // actions through the workspace's inbound WhatsApp automation runner.
 
 import { FormEvent, useEffect, useRef, useState } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { FlaskConical, Pencil, Plus, Power, Tag, Trash2, X } from "lucide-react";
 import { Permissions, RolePermissions } from "@nexaflow/shared";
 import { useAuth } from "../../../src/hooks/useAuth";
@@ -317,7 +318,7 @@ export default function AutomationPage() {
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
   if (!canManageRules) return (
     <DashboardShell user={user} features={features} products={products} signOut={signOut}>
       <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Inbox rules</h1>

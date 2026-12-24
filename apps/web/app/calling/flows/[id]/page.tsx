@@ -5,6 +5,7 @@
 // saved flow is always runnable.
 
 import { useCallback, useEffect, useState } from "react";
+import { PortalLoading } from "../../../../src/components/PortalLoading";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useAuth } from "../../../../src/hooks/useAuth";
@@ -97,7 +98,7 @@ export default function CallFlowEditorPage() {
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
 
   const cfg = (n: CallNode, k: string) =>
     typeof n.config?.[k] === "string" ? (n.config[k] as string) : "";

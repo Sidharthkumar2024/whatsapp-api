@@ -4,6 +4,7 @@
 // Pick one or more lead sources; the segment shows a live match count.
 
 import { useEffect, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { useAuth } from "../../src/hooks/useAuth";
 import { LEAD_SOURCE_LABELS, leadSourceLabel } from "../../src/lib/leadSource";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -110,7 +111,7 @@ export default function SegmentsPage() {
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>

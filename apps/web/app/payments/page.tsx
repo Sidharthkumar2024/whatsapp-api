@@ -5,6 +5,7 @@
 // enablement/copy layer and still exposes the existing payment logs below.
 
 import { useEffect, useMemo, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import Link from "next/link";
 import { ChevronDown, ChevronUp, ExternalLink, Info } from "lucide-react";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -242,7 +243,7 @@ export default function PaymentsPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading...</div>;
+    return <PortalLoading />;
   }
 
   return (

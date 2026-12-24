@@ -8,6 +8,7 @@
 // supported via the same compose form.
 
 import { useState } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { PartnerShell } from "../../../src/components/PartnerShell";
 import { usePartnerTickets, type Status, type Priority } from "./usePartnerTickets";
@@ -73,7 +74,7 @@ export default function PartnerTicketsPage() {
   const [search, setSearch] = useState("");
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
+    return <PortalLoading />;
   }
 
   const filtered = tickets.filter(ticket => (filter === "ALL" || ticket.status === filter) && (priorityFilter === "ALL" || ticket.priority === priorityFilter) && `${ticket.subject} ${ticket.tenant.name}`.toLowerCase().includes(search.trim().toLowerCase()));

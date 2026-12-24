@@ -47,3 +47,10 @@ export function isConfirmedUnreachableRecipient(
 ): boolean {
   return errors?.some((error) => error.code === 131026) === true;
 }
+
+/** Meta withheld a marketing template because this person got too many. */
+export const META_MARKETING_LIMIT_CODE = 131049;
+
+export function isMarketingLimitFailure(errors: Array<{ code?: number }> | undefined): boolean {
+  return errors?.[0]?.code === META_MARKETING_LIMIT_CODE;
+}

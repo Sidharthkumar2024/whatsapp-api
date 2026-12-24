@@ -3,6 +3,7 @@
 // Partner Domain Health (PRD-v2 §5, Sprint 5 slice 2).
 //
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import Link from "next/link";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { PartnerShell } from "../../../src/components/PartnerShell";
@@ -337,7 +338,7 @@ export default function PartnerDomainsPage() {
   };
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
+    return <PortalLoading />;
   }
 
   const totals = rows.reduce(

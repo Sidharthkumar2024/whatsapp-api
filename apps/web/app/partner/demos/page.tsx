@@ -1,6 +1,7 @@
 "use client";
 
 import { Copy, Plus, RefreshCcw, Sparkles, Trash2 } from "lucide-react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { useEffect, useState } from "react";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { PartnerShell } from "../../../src/components/PartnerShell";
@@ -248,7 +249,7 @@ export default function PartnerDemosPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-center text-sm text-[var(--nx-muted)]">Loading demos...</div>;
+    return <PortalLoading label="Loading demos…" />;
   }
 
   return (

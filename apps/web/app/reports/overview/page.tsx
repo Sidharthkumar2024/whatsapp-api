@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { ArrowUpRight, BarChart2, Inbox, Megaphone, RefreshCw, Users } from "lucide-react";
 import Link from "next/link";
 import { DashboardShell } from "../../../src/components/DashboardShell";
@@ -50,7 +51,7 @@ export default function ReportsOverviewPage() {
     return () => controller.abort();
   }, [userId, request]);
 
-  if (loading || !user) return <div className="p-8 text-sm text-slate-500">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
   const refreshing = !snapshot && !error;
 
   return (

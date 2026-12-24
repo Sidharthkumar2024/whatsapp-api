@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { ChevronDown, RefreshCw } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -224,7 +225,7 @@ export default function WebhooksPage() {
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
   const selectedLogs = logResult?.webhookId === selectedId ? logResult : null;
   const visibleGroups = EVENT_GROUPS.map(({ label, events }) => ({
     label, events: events.filter(event => searchText(`${label} ${event}`).includes(searchText(eventSearch))),

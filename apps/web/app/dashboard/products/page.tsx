@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import {
   CheckCircle2,
   ExternalLink,
@@ -103,7 +104,7 @@ export default function DashboardProductsPage() {
     ) ?? [];
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading...</div>;
+    return <PortalLoading />;
   }
 
   return (

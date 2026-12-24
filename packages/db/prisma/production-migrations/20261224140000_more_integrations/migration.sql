@@ -1,0 +1,9 @@
+-- More connectors (ADR-132). Additive enum values only.
+ALTER TYPE "IntegrationProvider" ADD VALUE IF NOT EXISTS 'PIPEDRIVE';
+ALTER TYPE "IntegrationProvider" ADD VALUE IF NOT EXISTS 'SALESFORCE';
+ALTER TYPE "IntegrationProvider" ADD VALUE IF NOT EXISTS 'PABBLY';
+ALTER TYPE "IntegrationProvider" ADD VALUE IF NOT EXISTS 'INTEGRATELY';
+ALTER TYPE "IntegrationProvider" ADD VALUE IF NOT EXISTS 'VIASOCKET';
+ALTER TYPE "IntegrationProvider" ADD VALUE IF NOT EXISTS 'ZOHO_FLOW';
+ALTER TYPE "IntegrationProvider" ADD VALUE IF NOT EXISTS 'CALENDLY';
+ALTER TYPE "IntegrationProvider" ADD VALUE IF NOT EXISTS 'SLACK';

@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { AuthUserPublic } from "@nexaflow/shared";
@@ -19,7 +20,7 @@ export default function NewTenantPage() {
     roles: ["SUPER_ADMIN"],
   });
 
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
   return <NewTenantWorkspace key={platformActorUiKey(user, access?.permissions)} user={user} signOut={signOut} />;
 }
 

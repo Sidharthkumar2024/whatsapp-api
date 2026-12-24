@@ -4,6 +4,7 @@
 // link (phone + prefilled text). The QR SVG is rendered server-side.
 
 import { Download } from "lucide-react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { FormEvent, useEffect, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -175,7 +176,7 @@ export default function QrCodesPage() {
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>

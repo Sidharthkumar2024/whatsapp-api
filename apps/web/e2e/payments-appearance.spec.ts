@@ -54,7 +54,7 @@ for (const appearance of [
       await page.emulateMedia({ colorScheme: appearance.preference });
       const writes = await paymentFixture(page, baseURL!, appearance.preference);
       await page.goto("/payments", { waitUntil: "domcontentloaded" });
-      if (appearance.forceDark) await page.locator(".nx-console").evaluate(element => element.setAttribute("data-portal-appearance", "dark"));
+      if (appearance.forceDark) await page.locator(".nx-console:not([data-portal-loading])").evaluate(element => element.setAttribute("data-portal-appearance", "dark"));
       const theme = appearance.surface;
       const tax = page.getByLabel("Tax (%)", { exact: true });
       const notification = page.locator("article").filter({ has: page.getByRole("button", { name: /^Successful payment/ }) });

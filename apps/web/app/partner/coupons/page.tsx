@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { Plus } from "lucide-react";
 import { PartnerShell } from "../../../src/components/PartnerShell";
 import { useAuth } from "../../../src/hooks/useAuth";
@@ -142,7 +143,7 @@ export default function PartnerCouponsPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading coupons…</div>;
+    return <PortalLoading label="Loading coupons…" />;
   }
 
   return (

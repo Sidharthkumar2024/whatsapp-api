@@ -5,6 +5,7 @@
 // automatically when the customer replies with a number.
 
 import { phoneLabel } from "../../src/lib/contactIdentity";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { useEffect, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -54,7 +55,7 @@ export default function NpsPage() {
   }, [user]);
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+    return <PortalLoading />;
   }
 
   const s = data?.summary;

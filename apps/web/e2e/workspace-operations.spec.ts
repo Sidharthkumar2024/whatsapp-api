@@ -143,7 +143,7 @@ test("Shopify setup shows supported order triggers and opens a credential-free O
   await expect(shopifyAutomation).toHaveAttribute("href", "/chatbot");
   await expect(woocommerce.getByRole("link", { name: "Chatbot library", exact: true })).toHaveAttribute("href", "/chatbot");
   await shopify.getByText("Setup instructions", { exact: true }).click();
-  await expect(shopify.getByText(/The signed webhook URL below remains available for manual setup/)).toBeVisible();
+  await expect(shopify.getByText(/Order and checkout updates are turned on for you/)).toBeVisible();
   await expect(page).toHaveURL(/\/dashboard\/integrations$/);
   const connect = shopify.getByRole("button", { name: "Connect", exact: true });
   await connect.click();

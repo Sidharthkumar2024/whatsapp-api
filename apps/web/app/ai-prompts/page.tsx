@@ -4,6 +4,7 @@
 // AI features. Backed by /api/v1/admin/ai-prompts (+ /:id/preview).
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { canEditPlatformOperations, platformActorUiKey } from "../../src/lib/platformNavigation";
@@ -25,7 +26,7 @@ interface Template {
 
 export default function AiPromptsPage() {
   const auth = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
-  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm">Loading…</p>;
+  if (auth.loading || !auth.user) return <PortalLoading />;
   return <AiPromptsPageWorkspace key={platformActorUiKey(auth.user, auth.access?.permissions)} auth={auth} />;
 }
 
@@ -164,7 +165,7 @@ function AiPromptsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) 
 
   if (invalidated) return <p role="status" className="p-8 text-sm">The browser account changed. Reopen this page to continue.</p>;
   if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading...</div>;
+    return <PortalLoading />;
   }
 
   return (

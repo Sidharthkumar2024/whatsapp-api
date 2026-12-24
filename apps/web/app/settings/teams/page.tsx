@@ -1,6 +1,7 @@
 "use client";
 
 import type { FormEvent, KeyboardEvent } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
@@ -372,7 +373,7 @@ export default function TeamsSettingsPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+    return <PortalLoading />;
   }
 
   const seatLabel = roster.seats.unlimited

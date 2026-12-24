@@ -1,6 +1,7 @@
 "use client";
 
 import { phoneLabel } from "../../src/lib/contactIdentity";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, ArrowUpRight, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, Clock3, Link2, Plus, Users, X } from "lucide-react";
@@ -243,7 +244,7 @@ export default function AppointmentsPage() {
   }
 
   if (loading || !user)
-    return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+    return <PortalLoading />;
 
   return (
     <DashboardShell user={user} features={features} products={products} signOut={signOut}>

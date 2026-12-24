@@ -7,6 +7,7 @@
 // (GET/POST/PATCH/:id/deactivate).
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useMemo, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { canManagePlatformFinance, platformActorUiKey } from "../../src/lib/platformNavigation";
@@ -66,7 +67,7 @@ const EMPTY_FORM: CreateForm = {
 
 export default function CurrencyRatesPage() {
   const auth = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
-  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm">Loading…</p>;
+  if (auth.loading || !auth.user) return <PortalLoading />;
   return <CurrencyRatesPageWorkspace key={platformActorUiKey(auth.user, auth.access?.permissions)} auth={auth} />;
 }
 
@@ -178,7 +179,7 @@ function CurrencyRatesPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth>
 
   if (invalidated) return <p role="status" className="p-8 text-sm">The browser account changed. Reopen this page to continue.</p>;
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+    return <PortalLoading />;
   }
 
   return (

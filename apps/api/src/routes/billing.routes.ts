@@ -232,7 +232,7 @@ router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
       if (!base || catalog.source === "DIRECT") return base;
       const offer = catalog.plans.find(entry => entry?.id === plan.id);
       const name = paidOffer?.planDisplayName || offer?.displayName || base.displayName;
-      const features = offer?.features ?? (paidOffer ? base.features.filter(feature => feature !== "Nexa Flow branding") : base.features);
+      const features = offer?.features ?? (paidOffer ? base.features.filter(feature => feature !== "Nexadly branding") : base.features);
       return { ...base, displayName: name, features };
     };
     const checkoutAccess = canCheckOut(req) && catalog.source === "DIRECT";

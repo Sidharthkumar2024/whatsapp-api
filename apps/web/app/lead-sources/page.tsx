@@ -4,6 +4,7 @@
 // a lead arrives, and the leads received.
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { ArrowLeft, Check, Copy, Magnet, Plus, RefreshCw, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -340,6 +341,6 @@ function LeadSources() {
 
 export default function LeadSourcesPage() {
   const { user, features, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN"] });
-  if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
   return <DashboardShell user={user} features={features} signOut={signOut}><LeadSources key={user.id} /></DashboardShell>;
 }

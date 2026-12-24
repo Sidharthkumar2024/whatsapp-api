@@ -4,6 +4,7 @@
 // (ADR-074), and a status pipeline that can message the customer on each change.
 
 import { phoneLabel } from "../../../src/lib/contactIdentity";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { Eye, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Permissions, RolePermissions, type Permission } from "@nexaflow/shared";
@@ -61,7 +62,7 @@ export default function OrdersPage() {
     required: true,
     roles: ["BUSINESS_ADMIN"],
   });
-  if (auth.loading || !auth.user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
+  if (auth.loading || !auth.user) return <PortalLoading />;
   const { user, features, products, access, signOut } = auth;
   const can = (permission: Permission) => RolePermissions[user.role].includes(permission) && (!access || access.permissions.includes(permission));
   const canCommerce = products?.commerce !== false && can(Permissions.COMMERCE_MANAGE);

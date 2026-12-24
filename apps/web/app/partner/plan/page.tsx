@@ -4,6 +4,7 @@
 // trials and free accounts left, wallet balance, renewals due and charges.
 
 import { useEffect, useState } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import Link from "next/link";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { PartnerShell } from "../../../src/components/PartnerShell";
@@ -97,7 +98,7 @@ export default function PartnerPlanPage() {
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
   const tier = status?.tier;
   const firstPaymentRequired = status?.tierFee?.firstPaymentRequired === true;
 

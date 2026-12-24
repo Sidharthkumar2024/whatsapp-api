@@ -21,7 +21,7 @@ export function PublicPricingCatalog({ children }: { children: ReactNode }) {
   const [catalog, setCatalog] = useState(initialCatalog);
   const [chosenCycle, setCycle] = useState<string | null>(null);
   // Until the visitor chooses, open on a period that actually has paid plans.
-  const cycle = chosenCycle ?? ["monthly", "quarterly", "annual"].find(period => catalog.plans.some(p => p.priceInPaisa > 0 && billingPeriod(p) === period)) ?? "monthly";
+  const cycle = chosenCycle ?? ["monthly", "quarterly", "annual"].find(period => catalog.plans.some(p => p.priceInPaisa > 0 && !["ENTERPRISE", "CUSTOM"].includes(p.name) && billingPeriod(p) === period)) ?? "monthly";
 
   useEffect(() => {
     const controller = new AbortController();

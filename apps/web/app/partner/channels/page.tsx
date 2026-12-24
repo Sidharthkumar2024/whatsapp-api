@@ -12,6 +12,7 @@
 // GET /api/v1/partner/channels.
 
 import { useEffect, useState } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import Link from "next/link";
 import { RefreshCw, Search } from "lucide-react";
 import { useAuth } from "../../../src/hooks/useAuth";
@@ -112,7 +113,7 @@ export default function ChannelManagerPage() {
   };
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
+    return <PortalLoading />;
   }
 
   return (

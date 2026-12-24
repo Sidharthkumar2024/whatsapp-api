@@ -4,6 +4,7 @@
 // A user only ever sees their own notifications (server-scoped to the caller).
 
 import { useCallback, useEffect, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { refreshHeaderNotifications } from "../../src/components/HeaderAccountActions";
@@ -97,7 +98,7 @@ export default function NotificationsPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+    return <PortalLoading />;
   }
 
   const shown = unreadOnly ? items.filter((n) => !n.read) : items;

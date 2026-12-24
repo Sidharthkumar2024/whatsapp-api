@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { ArrowUpRight, CheckCircle, Download, Smartphone } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PartnerShell } from "../../../src/components/PartnerShell";
@@ -309,7 +310,7 @@ function AndroidAppWorkspace() {
 
 export default function PartnerAndroidAppPage() {
   const { user, loading, signOut } = useAuth({ required: true, roles: ["WHITE_LABEL_ADMIN"] });
-  if (loading || !user) return <p role="status" className="p-6 text-sm text-[var(--nx-muted)]">Loading partner workspace…</p>;
+  if (loading || !user) return <PortalLoading label="Loading partner workspace…" />;
 
   const isOwner = (user.partnerRole ?? "OWNER") === "OWNER";
   const canManage = isOwner && !isImpersonating(tokenStore.getAccess());

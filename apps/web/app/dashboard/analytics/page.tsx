@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import type { ReactNode } from "react";
 import {
   BarChart3,
@@ -277,7 +278,7 @@ export default function AnalyticsPage() {
   }, [summary]);
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading...</div>;
+    return <PortalLoading />;
   }
 
   const scheduleState = scheduleLoadError ? "Unavailable" : !scheduleLoaded ? "Loading…" : !schedule ? "Not scheduled" : schedule.enabled ? "Enabled" : "Disabled";

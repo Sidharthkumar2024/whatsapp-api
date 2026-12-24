@@ -90,7 +90,7 @@ describe("explicit Shopify webhook setup", () => {
     expect(m.query).not.toHaveBeenCalled();
   });
 
-  it("creates only six supported missing topics at the exact callback, with no write scope or message activation", async () => {
+  it("creates only the supported missing topics at the exact callback, with no write scope or message activation", async () => {
     const result = await setupShopifyWebhooks(input);
     expect(result.state).toBe("READY");
     expect(result.topics.every(topic => topic.status === "CREATED")).toBe(true);
@@ -102,7 +102,7 @@ describe("explicit Shopify webhook setup", () => {
     m.query.mockResolvedValueOnce(response(page([existing(), existing("ORDERS_PAID", { uri: "https://unrelated.example.test/hook" })])));
     const result = await setupShopifyWebhooks(input);
     expect(result.topics[0].status).toBe("READY");
-    expect(m.query.mock.calls.filter(call => call[1].includes("mutation"))).toHaveLength(5);
+    expect(m.query.mock.calls.filter(call => call[1].includes("mutation"))).toHaveLength(SHOPIFY_WEBHOOK_TOPICS.length - 1);
     expect(m.query.mock.calls.some(call => /Delete|Update/.test(call[1]))).toBe(false);
   });
 

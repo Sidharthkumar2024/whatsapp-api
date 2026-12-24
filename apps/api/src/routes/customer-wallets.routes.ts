@@ -46,6 +46,8 @@ import {
   sanitizeCustomerWalletSettings,
   type CustomerWalletSettingsPatch,
 } from "../services/customerWalletSettings.service";
+import { aiCreditPrices, isWalletBillingEnabled } from "../services/billing.service";
+import { aiCreditsEnabled, ensureMonthlyAiCredits } from "../services/aiCredits.service";
 import { updateWalletSettings, ensureWallet } from "../services/wallet.service";
 import { customerWalletView, hasVerifiedWalletPaymentMethod, walletPaymentMethodBinding } from "../services/walletPaymentMethod.service";
 import { prisma } from "@nexaflow/db";
@@ -67,9 +69,18 @@ import {
 const router = Router();
 router.use(requireAuth, requireTenantScope);
 
-function requireAvailableRechargeWallet(role: RequestWithAuth["userRole"], walletType: WalletType): void {
-  if (role === UserRole.BUSINESS_ADMIN && walletType === WalletType.AI_CREDIT) {
-    throw new ApiError(ErrorCodes.FORBIDDEN, 403, "AI wallet top-ups are no longer available in the customer portal.");
+/**
+ * Money goes only into a wallet that something can spend. Customers pay Meta
+ * for messages directly, so with message billing off a WhatsApp top-up would
+ * sit unused; AI credits can be bought once Super Admin turns them on.
+ */
+async function requireAvailableRechargeWallet(role: RequestWithAuth["userRole"], walletType: WalletType): Promise<void> {
+  if (role !== UserRole.BUSINESS_ADMIN) return;
+  if (walletType === WalletType.AI_CREDIT && !(await aiCreditsEnabled())) {
+    throw new ApiError(ErrorCodes.FORBIDDEN, 403, "AI credits are not on sale yet. AI use is not charged to this wallet.");
+  }
+  if (walletType === WalletType.WHATSAPP_USAGE && !isWalletBillingEnabled()) {
+    throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Meta bills your WhatsApp messages directly, so this wallet does not need money.");
   }
 }
 
@@ -134,18 +145,29 @@ router.get(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const tenantId = req.tenantId!;
-      const [primaryWallet, aiWallet] = await Promise.all([
+      const aiCredits = await aiCreditsEnabled();
+      if (aiCredits) await ensureMonthlyAiCredits(tenantId);
+      const [usageWallet, aiWallet, tenant, prices] = await Promise.all([
         ensureWallet(tenantId, WalletType.WHATSAPP_USAGE),
-        req.userRole === UserRole.BUSINESS_ADMIN
+        req.userRole === UserRole.BUSINESS_ADMIN && !aiCredits
           ? prisma.wallet.findUnique({ where: { tenantId_type: { tenantId, type: WalletType.AI_CREDIT } } })
           : ensureWallet(tenantId, WalletType.AI_CREDIT),
+        prisma.tenant.findUnique({ where: { id: tenantId }, select: { aiCreditsPerMonth: true } }),
+        aiCredits ? aiCreditPrices() : [],
       ]);
+      const messageBilling = isWalletBillingEnabled();
+      // The balance shown first is the one that pays for something.
+      const primaryWallet = aiCredits && !messageBilling && aiWallet ? aiWallet : usageWallet;
       res.json({
         success: true,
         data: {
-          wallets: aiWallet ? [customerWalletView(primaryWallet), customerWalletView(aiWallet)] : [customerWalletView(primaryWallet)],
+          wallets: [usageWallet, ...(aiWallet ? [aiWallet] : [])].map(customerWalletView),
           primaryWallet: customerWalletView(primaryWallet),
           aiWallet: aiWallet ? customerWalletView(aiWallet) : null,
+          aiCreditsEnabled: aiCredits,
+          messageBillingEnabled: messageBilling,
+          monthlyAiCredits: aiCredits ? tenant?.aiCreditsPerMonth ?? 0 : 0,
+          aiPrices: prices,
         },
       });
     } catch (err) {
@@ -160,7 +182,7 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = rechargeSchema.parse(req.body);
-      requireAvailableRechargeWallet(req.userRole, body.walletType);
+      await requireAvailableRechargeWallet(req.userRole, body.walletType);
 
       const result =
         body.gateway === "STRIPE"
@@ -518,7 +540,7 @@ router.post(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const body = rechargeRequestCreateSchema.parse(req.body);
-      requireAvailableRechargeWallet(req.userRole, body.walletType);
+      await requireAvailableRechargeWallet(req.userRole, body.walletType);
       const created = await createRechargeRequest({
         tenantId: req.tenantId!,
         amount: body.amount,

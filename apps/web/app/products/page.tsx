@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -86,7 +87,7 @@ export default function ProductsAdminPage() {
     required: true,
     roles: ["SUPER_ADMIN"],
   });
-  if (auth.loading || !auth.user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (auth.loading || !auth.user) return <PortalLoading />;
   return <ProductsAdminWorkspace key={platformActorUiKey(auth.user)} auth={{ ...auth, user: auth.user }} />;
 }
 function ProductsAdminWorkspace({ auth }: { auth: PageAuth }) {

@@ -1,6 +1,7 @@
 "use client";
 
 import { MarketingLimit } from "./MarketingLimit";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, CalendarClock, CheckCheck, Eye, FileText, Layers, Megaphone, Plus, RefreshCw, Search, Send, X } from "lucide-react";
@@ -374,7 +375,7 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
 
   if (loading || !user)
     return (
-      <div className="p-10 text-sm text-slate-500">{t("common.loading")}</div>
+      <PortalLoading />
     );
 
   return (

@@ -14,6 +14,7 @@
 // is the friendly, preview-driven path.
 
 import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { useRouter } from "next/navigation";
 import { hasGroupedTemplateButtons, WA_TEMPLATE_BUTTON_LIMITS } from "@nexaflow/shared";
 import Link from "next/link";
@@ -753,7 +754,7 @@ export default function CreateTemplatePage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading...</div>;
+    return <PortalLoading />;
   }
 
   return (

@@ -840,3 +840,26 @@ describe("Shopify recovery confirmation", () => {
     expect(fetchMock).toHaveBeenCalledTimes(5);
   });
 });
+
+describe("Calendly bookings and signatures", () => {
+  it("accepts only a fresh, correctly signed delivery", async () => {
+    const { verifyCalendlySignature, normalizeStoreUrl } = await import("./oneClickConnect.service");
+    const body = Buffer.from('{"event":"invitee.created"}');
+    const now = 1_790_000_000_000;
+    const sign = (t: number) => `t=${t},v1=${crypto.createHmac("sha256", "key").update(`${t}.${body}`).digest("hex")}`;
+    expect(verifyCalendlySignature(body, sign(now / 1000), "key", now)).toBe(true);
+    expect(verifyCalendlySignature(body, sign(now / 1000 - 301), "key", now)).toBe(false);
+    expect(verifyCalendlySignature(body, sign(now / 1000), "other", now)).toBe(false);
+    expect(verifyCalendlySignature(body, sign(now / 1000), "", now)).toBe(false);
+    expect(normalizeStoreUrl("mystore.com/shop/")).toBe("https://mystore.com");
+    expect(normalizeStoreUrl("https://mystore.com/store/wp-admin/")).toBe("https://mystore.com/store");
+    for (const bad of ["http://mystore.com", "https://user@mystore.com", "localhost", "https://mystore.com:8443", ""]) expect(() => normalizeStoreUrl(bad)).toThrow("web address");
+  });
+  it("skips a moved booking's cancellation and a booking without a number", async () => {
+    const { handleCalendlyEvent } = await import("./integrationEvents.service");
+    const send = (event: string, payload: Record<string, unknown>) => handleCalendlyEvent({ tenantId: "t1", integrationId: "i1", body: { event, payload: { uri: "https://api.calendly.com/x", ...payload } } });
+    await expect(send("invitee.canceled", { rescheduled: true, text_reminder_number: "+919999988888" })).resolves.toEqual({ outcome: "skipped_unhandled_topic" });
+    await expect(send("invitee.created", {})).resolves.toEqual({ outcome: "skipped_no_phone" });
+    await expect(send("routing_form", {})).resolves.toEqual({ outcome: "skipped_unhandled_topic" });
+  });
+});

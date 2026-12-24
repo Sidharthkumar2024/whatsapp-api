@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { Permissions, RolePermissions } from "@nexaflow/shared";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -16,7 +17,7 @@ type Tab = typeof tabs[number]["key"];
 
 export default function WhatsAppAdsPage() {
   const { user, access, features, products, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "TEAM_LEAD"] });
-  if (loading || !user) return <p className="p-10 text-sm text-[var(--nx-muted)]">Loading…</p>;
+  if (loading || !user) return <PortalLoading />;
   const canView = [Permissions.META_ADS_VIEW, Permissions.CONVERSATION_READ].every(permission => RolePermissions[user.role].includes(permission) && (!access || access.permissions.includes(permission)));
   return <DashboardShell user={user} features={features} products={products} signOut={signOut}>
     <header className="mb-6"><h1 className="text-2xl font-semibold text-[var(--nx-text)]">WhatsApp ads</h1><p className="mt-1 text-sm text-[var(--nx-muted)]">Prepare your WhatsApp handoff, then review the conversations recorded from ads.</p></header>

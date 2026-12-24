@@ -34,7 +34,8 @@ import {
 import { api } from "../lib/api";
 import { PRODUCT_NAME } from "../lib/brand";
 import { ImpersonationBanner } from "./ImpersonationBanner";
-import { PortalAppearance, usePortalAppearance } from "./PortalAppearance";
+import { GlobalAnnouncement } from "./GlobalAnnouncement";
+import { PortalAppearance, usePortalAppearance, useRememberPortalTheme } from "./PortalAppearance";
 import "../styles/console.css";
 
 interface MenuItemOverride {
@@ -161,6 +162,7 @@ export function PartnerShell({
 
   const appearance = usePortalAppearance();
   const theme = appearance.dark ? "dark" : "light";
+  useRememberPortalTheme(theme);
   const [menuConfig, setMenuConfig] = useState<MenuConfig>({});
   const [brandLogo, setBrandLogo] = useState<string>("");
   const [brandName, setBrandName] = useState<string>("");
@@ -738,7 +740,7 @@ export function PartnerShell({
           aria-label="Partner workspace"
           className={`nx-portal-content min-h-0 min-w-0 flex-1 overflow-y-auto p-4 pb-8 sm:p-6 lg:p-8 ${style.main}`}
         >
-          <div className="w-full min-w-0">{children}</div>
+          <div className="w-full min-w-0"><GlobalAnnouncement siteNotice={false} />{children}</div>
         </main>
       </div>
     </div>

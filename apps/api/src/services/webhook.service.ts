@@ -12,6 +12,7 @@ import {
   type WebhookJobData,
 } from "../lib/queue";
 import { resolvePublicWebhookDestination } from "../lib/ssrfGuard";
+import { automationDeliveries, deliverAutomationEvent } from "./automationConnector.service";
 
 /**
  * Outbound webhook system (V2 §3.3.6 "webhook builder").
@@ -178,6 +179,20 @@ export async function emitWebhookEvent(
   event: WebhookEvent,
   payload: Record<string, unknown>,
 ): Promise<void> {
+  // Connected automation tools get the same events, always through the queue.
+  try {
+    for (const automation of await automationDeliveries(tenantId, event, payload)) {
+      await getWebhookQueue().add("automation", { automation }, {
+        jobId: makeBullJobId("automation", automation.id),
+        attempts: 5,
+        backoff: { type: WEBHOOK_BACKOFF, delay: 0 },
+        removeOnComplete: true,
+        removeOnFail: { age: 7 * 24 * 60 * 60 },
+      });
+    }
+  } catch (err) {
+    console.error("[webhook:automation]", err instanceof Error ? err.message : err);
+  }
   try {
     const subs = await prisma.webhook.findMany({
       where: { tenantId, isActive: true, events: { has: event } },
@@ -248,6 +263,15 @@ async function enqueueWebhookRetry(
 async function processWebhookDelivery(
   job: { data: WebhookJobData; attemptsMade: number },
 ): Promise<void> {
+  if ("automation" in job.data) {
+    try {
+      return await deliverAutomationEvent(job.data.automation);
+    } catch (error) {
+      // Disconnected, switched off or not in the plan: trying again cannot help.
+      if (error instanceof ApiError && (error.statusCode === 403 || error.statusCode === 404)) throw new UnrecoverableError(error.message);
+      throw error;
+    }
+  }
   const { webhookLogId } = job.data;
   const log = await prisma.webhookLog.findUnique({
     where: { id: webhookLogId },

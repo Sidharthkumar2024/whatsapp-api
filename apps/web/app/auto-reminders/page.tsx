@@ -6,6 +6,7 @@
 // paid": the customer sends a reference and the team confirms (ADR-090).
 
 import { phoneLabel } from "../../src/lib/contactIdentity";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { Suspense, type KeyboardEvent, type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ArrowUpRight, BarChart3, Bell, Cake, CalendarCheck, CalendarClock, Clock3, FileText, FlaskConical, GraduationCap, Heart, List, MessageCircle, Pencil, Plus, Receipt, Repeat2, Settings2, ShoppingCart, Trash2, Wallet, X, type LucideIcon } from "lucide-react";
@@ -335,7 +336,7 @@ function AlreadyPaidFields({ config, set }: { config: Record<string, unknown>; s
 }
 
 export default function AutoRemindersPage() {
-  return <Suspense fallback={<div className="p-10 text-sm text-slate-500">Loading…</div>}><AutoReminders /></Suspense>;
+  return <Suspense fallback={<PortalLoading />}><AutoReminders /></Suspense>;
 }
 
 function AutoReminders() {
@@ -555,7 +556,7 @@ function AutoReminders() {
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>

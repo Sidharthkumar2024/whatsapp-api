@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
 
@@ -266,7 +267,7 @@ export default function PartnerPortalNative() {
   }, [active, user, tenantId]);
 
   if (loading || !user) {
-    return <div style={{ background: C.bg, color: C.muted, minHeight: "100vh", padding: 32, fontFamily: FONT }}>Loading…</div>;
+    return <PortalLoading />;
   }
 
   return (

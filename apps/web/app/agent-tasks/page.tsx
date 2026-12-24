@@ -3,6 +3,7 @@
 // Team tasks use the existing tenant-scoped task API. Agents progress their
 // own work; managers can create and delete tasks for active team members.
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { ClipboardList, RefreshCw, Search } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -134,7 +135,7 @@ export default function AgentTasksPage() {
     }
   }
 
-  if (loading || !user) return <p className="p-10 text-sm text-[var(--nx-muted)]">Loading tasks…</p>;
+  if (loading || !user) return <PortalLoading label="Loading tasks…" />;
   const query = search.trim().toLowerCase();
   const visibleTasks = tasks.filter(task => [task.title, task.description, task.assigneeName].some(value => value?.toLowerCase().includes(query)));
   const content = (

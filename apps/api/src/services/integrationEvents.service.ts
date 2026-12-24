@@ -9,6 +9,7 @@ import { assertOwnedIntegrationDispatchAllowed } from "./planIntegrationAccess.s
 //   shopify-order            orders/create
 //   shopify-order-paid       orders/paid
 //   shopify-order-fulfilled  orders/fulfilled
+//   shopify-order-cancelled  orders/cancelled
 //   shopify-payment-failed   order_transactions/create
 //   woo-order                WooCommerce order created
 //   woo-order-<status>       WooCommerce status changes (processing, completed…)
@@ -19,6 +20,7 @@ import { assertOwnedIntegrationDispatchAllowed } from "./planIntegrationAccess.s
 // ============================================================================
 
 import crypto from "node:crypto";
+import { isCashOnDelivery, storePhone } from "../lib/storePhone";
 import { Prisma, prisma } from "@nexaflow/db";
 import { z } from "zod";
 import { isConversationChatbotPaused } from "./chatbotPause.service";
@@ -78,13 +80,6 @@ interface StoreEventInput {
   vars: Record<string, unknown>; // handed to the flow trigger
 }
 
-function normalizeStorePhone(raw: string | null | undefined): string | null {
-  if (typeof raw !== "string") return null;
-  const digits = raw.replace(/[^\d+]/g, "").replace(/^\+/, "");
-  if (!/^[1-9]\d{6,14}$/.test(digits)) return null;
-  return `+${digits}`;
-}
-
 function upsertStoreContact(
   db: Pick<Prisma.TransactionClient, "contact">,
   input: StoreEventInput,
@@ -134,20 +129,20 @@ interface ShopifyPayload {
     email?: string | null;
     first_name?: string | null;
     last_name?: string | null;
-    default_address?: { phone?: string | null };
+    default_address?: { phone?: string | null; country_code?: string | null };
   };
-  billing_address?: { phone?: string | null; name?: string | null };
-  shipping_address?: { phone?: string | null };
+  billing_address?: { phone?: string | null; name?: string | null; country_code?: string | null };
+  shipping_address?: { phone?: string | null; country_code?: string | null };
+  payment_gateway_names?: unknown;
 }
 
 function shopifyPhone(p: ShopifyPayload): string | null | undefined {
-  return (
-    p.phone ??
-    p.customer?.phone ??
-    p.customer?.default_address?.phone ??
-    p.billing_address?.phone ??
-    p.shipping_address?.phone
-  );
+  const { default_address: home } = p.customer ?? {};
+  const country = p.shipping_address?.country_code ?? p.billing_address?.country_code ?? home?.country_code;
+  return storePhone(p.phone, country) ?? storePhone(p.customer?.phone, country) ??
+    storePhone(home?.phone, home?.country_code ?? country) ??
+    storePhone(p.billing_address?.phone, p.billing_address?.country_code ?? country) ??
+    storePhone(p.shipping_address?.phone, country);
 }
 
 function shopifyName(p: ShopifyPayload): string | null {
@@ -162,6 +157,7 @@ const SHOPIFY_ORDERS = {
   "orders/create": { tag: "shopify-order", trigger: "shopify_order_created" },
   "orders/paid": { tag: "shopify-order-paid", trigger: "shopify_order_paid" },
   "orders/fulfilled": { tag: "shopify-order-fulfilled", trigger: "shopify_order_fulfilled" },
+  "orders/cancelled": { tag: "shopify-order-cancelled", trigger: "shopify_order_cancelled" },
 } as const;
 
 const SHOPIFY_PAYMENT_FAILED = "shopify_payment_failed";
@@ -201,13 +197,14 @@ function recoveryKey(value: unknown): string | null {
   }
 }
 
+const shopifyAddressPhone = z.object({ phone: z.string().nullable(), countryCodeV2: z.string().nullish() }).nullable();
 const shopifyRecoveryResponse = z.object({
   errors: z.array(z.unknown()).optional(),
   data: z.object({ abandonedCheckouts: z.object({
     nodes: z.array(z.object({
       abandonedCheckoutUrl: z.string(), completedAt: z.string().nullable(), updatedAt: z.string(),
-      billingAddress: z.object({ phone: z.string().nullable() }).nullable(),
-      shippingAddress: z.object({ phone: z.string().nullable() }).nullable(),
+      billingAddress: shopifyAddressPhone,
+      shippingAddress: shopifyAddressPhone,
     })),
     pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
   }) }).optional(),
@@ -215,7 +212,7 @@ const shopifyRecoveryResponse = z.object({
 
 const SHOPIFY_RECOVERY_QUERY = `query NexaFlowRecoverableCheckouts($query: String!, $after: String) {
   abandonedCheckouts(first: 50, after: $after, query: $query, sortKey: CREATED_AT) {
-    nodes { abandonedCheckoutUrl completedAt updatedAt billingAddress { phone } shippingAddress { phone } }
+    nodes { abandonedCheckoutUrl completedAt updatedAt billingAddress { phone countryCodeV2 } shippingAddress { phone countryCodeV2 } }
     pageInfo { hasNextPage endCursor }
   }
 }`;
@@ -325,7 +322,7 @@ export async function verifyShopifyCheckoutRecovery(args: {
   const { tenantId, integrationId, checkoutToken } = args;
   const key = recoveryKey(args.checkoutUrl);
   const createdAt = checkoutDate(args.checkoutCreatedAt);
-  const expectedPhone = normalizeStorePhone(args.expectedPhone);
+  const expectedPhone = storePhone(args.expectedPhone);
   if (!key || !createdAt || !expectedPhone || !/^[a-f0-9]{64}$/.test(checkoutToken)) return null;
 
   const completion = () => prisma.integrationObjectLink.findFirst({
@@ -349,7 +346,8 @@ export async function verifyShopifyCheckoutRecovery(args: {
       const match = checkouts.nodes.find((checkout) => recoveryKey(checkout.abandonedCheckoutUrl) === key);
       if (match) {
         const updatedAt = checkoutDate(match.updatedAt);
-        const currentPhone = normalizeStorePhone(match.billingAddress?.phone) ?? normalizeStorePhone(match.shippingAddress?.phone);
+        const currentPhone = storePhone(match.billingAddress?.phone, match.billingAddress?.countryCodeV2) ??
+          storePhone(match.shippingAddress?.phone, match.shippingAddress?.countryCodeV2);
         if (match.completedAt !== null || !updatedAt || updatedAt < createdAt || currentPhone !== expectedPhone || await completion()) return null;
         const stillConnected = await prisma.integration.findFirst({
           where: { ...shopifyIntegrationWhere({ ...args, secretId: oauth.secretId }), authMethod: "OAUTH" }, select: { id: true },
@@ -397,7 +395,7 @@ async function handleShopifyCheckout(args: {
   const closed = Boolean(payload.completed_at || payload.closed_at);
   const createdAt = checkoutDate(payload.created_at);
   const updatedAt = checkoutDate(payload.updated_at);
-  const phone = normalizeStorePhone(shopifyPhone(payload));
+  const phone = storePhone(shopifyPhone(payload));
   if (!closed) {
     if (!createdAt || !updatedAt || updatedAt < createdAt || updatedAt.getTime() > Date.now() + 5 * 60_000 ||
         !recoveryKey(payload.abandoned_checkout_url)) return { outcome: "skipped_invalid_payload" };
@@ -457,17 +455,21 @@ function shopifyGraphqlId(value: unknown, kind: "Order" | "OrderTransaction"): s
   return /^[1-9]\d{0,19}$/.test(id) ? id : null;
 }
 
+/** A new order to be paid at the door, from either store. */
+const COD_TRIGGER = "cod_order_created" as const;
+type WooTrigger = "woo_order_created" | "woo_order_completed" | "woo_order_cancelled";
+
 async function scheduleStoreFlows(
   tx: Prisma.TransactionClient,
   input: StoreEventInput,
   contactId: string,
   tagged: boolean,
-  trigger?: ShopifyStoreTrigger | "woo_order_created" | "woo_order_completed",
+  triggers: ReadonlyArray<ShopifyStoreTrigger | WooTrigger | typeof COD_TRIGGER | "calendly_booked" | "calendly_cancelled"> = [],
 ) {
   const select = { id: true };
   const scope = { tenantId: input.tenantId, isActive: true };
-  const orderFlows = trigger ? await tx.chatbotFlow.findMany({
-    where: { ...scope, trigger }, select, take: MAX_RUNS_PER_EVENT,
+  const orderFlows = triggers.length ? await tx.chatbotFlow.findMany({
+    where: { ...scope, trigger: triggers.length === 1 ? triggers[0] : { in: [...triggers] } }, select, take: MAX_RUNS_PER_EVENT,
   }) : [];
   const tagFlows = tagged ? await tx.chatbotFlow.findMany({
     where: {
@@ -495,10 +497,10 @@ async function scheduleStoreFlows(
 
 async function applyShopifyEvent(
   input: StoreEventInput,
-  event: { id: string; trigger: ShopifyStoreTrigger; secretId?: string | null; checkoutToken?: string | null; requireConsent?: boolean; unpaidOrderId?: string },
+  event: { id: string; trigger: ShopifyStoreTrigger; secretId?: string | null; checkoutToken?: string | null; requireConsent?: boolean; unpaidOrderId?: string; cashOnDelivery?: boolean },
 ): Promise<IntegrationEventOutcome> {
   const { id, trigger, secretId, checkoutToken, requireConsent } = event;
-  const phoneNumber = normalizeStorePhone(input.phone);
+  const phoneNumber = storePhone(input.phone);
   if (!phoneNumber && !checkoutToken && trigger !== "shopify_order_created") return { outcome: "skipped_no_phone" };
 
   return prisma.$transaction(async (tx) => {
@@ -540,13 +542,12 @@ async function applyShopifyEvent(
       data: { tags: { push: input.tag } },
     });
     if (!await isConversationChatbotPaused({ tenantId: input.tenantId, contactId: contact.id }, tx)) {
-      await scheduleStoreFlows(tx, input, contact.id, tagged > 0, trigger);
+      await scheduleStoreFlows(tx, input, contact.id, tagged > 0, event.cashOnDelivery ? [trigger, COD_TRIGGER] : [trigger]);
     }
     return { outcome: "processed", tag: input.tag, contactId: contact.id } as const;
   });
 }
 
-const shopifyAddressPhone = z.object({ phone: z.string().nullable() }).nullable();
 const shopifyPaymentResponse = z.object({
   errors: z.array(z.unknown()).optional(),
   data: z.object({ node: z.object({
@@ -564,7 +565,7 @@ const SHOPIFY_PAYMENT_QUERY = `query NexaFlowPaymentTransaction($id: ID!) {
     ... on OrderTransaction {
       id kind status errorCode
       amountSet { presentmentMoney { amount currencyCode } }
-      order { id name fullyPaid cancelledAt phone billingAddress { phone } shippingAddress { phone } }
+      order { id name fullyPaid cancelledAt phone billingAddress { phone countryCodeV2 } shippingAddress { phone countryCodeV2 } }
     }
   }
 }`;
@@ -601,8 +602,8 @@ async function handleShopifyPaymentFailure(args: ShopifyEventArgs): Promise<Inte
       transaction.kind !== kind.toUpperCase() || transaction.status !== status.toUpperCase()) {
     return { outcome: "skipped_invalid_payload" };
   }
-  const phone = normalizeStorePhone(order.phone) ?? normalizeStorePhone(order.billingAddress?.phone) ??
-    normalizeStorePhone(order.shippingAddress?.phone);
+  const phone = storePhone(order.phone, order.billingAddress?.countryCodeV2) ?? storePhone(order.billingAddress?.phone, order.billingAddress?.countryCodeV2) ??
+    storePhone(order.shippingAddress?.phone, order.shippingAddress?.countryCodeV2);
   const { amount, currencyCode } = transaction.amountSet.presentmentMoney;
   return applyShopifyEvent({
     tenantId: args.tenantId, integrationId: args.integrationId,
@@ -621,14 +622,16 @@ export async function handleShopifyEvent(args: ShopifyEventArgs): Promise<Integr
   }
   if (args.topic === "checkouts/create" || args.topic === "checkouts/update") return handleShopifyCheckout(args);
   if (args.topic === "order_transactions/create") return handleShopifyPaymentFailure(args);
-  if (args.topic !== "orders/create" && args.topic !== "orders/paid" && args.topic !== "orders/fulfilled") {
+  if (args.topic !== "orders/create" && args.topic !== "orders/paid" && args.topic !== "orders/fulfilled" && args.topic !== "orders/cancelled") {
     return { outcome: "skipped_unhandled_topic" };
   }
   // Shopify authenticates the body, while the topic header selects a handler.
   if (args.topic === "orders/fulfilled" && (args.payload.fulfillment_status !== "fulfilled" || args.payload.cancelled_at)) {
     return { outcome: "skipped_invalid_payload" };
   }
+  if (args.topic === "orders/cancelled" && !args.payload.cancelled_at) return { outcome: "skipped_invalid_payload" };
   const { tag, trigger } = SHOPIFY_ORDERS[args.topic];
+  const cashOnDelivery = isCashOnDelivery(args.payload.payment_gateway_names);
   const checkoutToken = checkoutHash(args.payload.checkout_token);
   const input: StoreEventInput = {
     tenantId: args.tenantId,
@@ -642,19 +645,22 @@ export async function handleShopifyEvent(args: ShopifyEventArgs): Promise<Integr
       shopifyTopic: args.topic,
       orderId: args.payload.id ?? null,
       orderName: args.payload.name ?? null,
+      cashOnDelivery: cashOnDelivery ? "yes" : "no",
       total: args.payload.total_price ?? null,
       currency: args.payload.currency ?? null,
       checkoutUrl: args.payload.abandoned_checkout_url ?? null,
     },
   };
   const orderId = shopifyOrderId(args.payload);
-  if (!normalizeStorePhone(input.phone) && !checkoutToken && (args.topic !== "orders/create" || !orderId)) {
+  if (!storePhone(input.phone) && !checkoutToken && (args.topic !== "orders/create" || !orderId)) {
     return { outcome: "skipped_no_phone" };
   }
   if (!orderId) return { outcome: "skipped_invalid_payload" };
   input.vars.orderId = orderId;
+  input.vars.orderName ??= `#${orderId}`;
   const result = await applyShopifyEvent(input, {
-    id: orderId, trigger, secretId: args.secretId, checkoutToken, requireConsent: args.topic === "orders/fulfilled",
+    id: orderId, trigger, secretId: args.secretId, checkoutToken, requireConsent: args.topic === "orders/fulfilled" || args.topic === "orders/cancelled",
+    cashOnDelivery: cashOnDelivery && args.topic === "orders/create",
   });
   if (args.topic === "orders/create" && (result.outcome === "processed" || result.outcome === "skipped_no_phone" || result.outcome === "skipped_duplicate")) {
     void enqueueBusinessWhatsAppAlert({
@@ -682,9 +688,10 @@ export async function handleShopifyEvent(args: ShopifyEventArgs): Promise<Integr
 // ----------------------------------------------------------------------------
 
 /** Pure: which order trigger a Woo delivery fires, if any (ADR-085). */
-export function wooOrderTrigger(topic: string, status: string): "woo_order_created" | "woo_order_completed" | undefined {
+export function wooOrderTrigger(topic: string, status: string): WooTrigger | undefined {
   if (topic === "order.created") return "woo_order_created";
   if (topic === "order.updated" && status === "completed") return "woo_order_completed";
+  if (topic === "order.updated" && status === "cancelled") return "woo_order_cancelled";
   return undefined;
 }
 
@@ -699,7 +706,10 @@ interface WooPayload {
     email?: string | null;
     first_name?: string | null;
     last_name?: string | null;
+    country?: string | null;
   };
+  payment_method?: unknown;
+  payment_method_title?: unknown;
 }
 
 export async function handleWooEvent(args: {
@@ -730,10 +740,11 @@ export async function handleWooEvent(args: {
     .join(" ")
     .trim();
 
+  const cashOnDelivery = isCashOnDelivery(args.payload.payment_method, args.payload.payment_method_title);
   const input: StoreEventInput = {
     tenantId: args.tenantId,
     integrationId: args.integrationId,
-    phone: args.payload.billing?.phone,
+    phone: storePhone(args.payload.billing?.phone, args.payload.billing?.country),
     name: name || null,
     email: args.payload.billing?.email ?? null,
     tag,
@@ -741,13 +752,14 @@ export async function handleWooEvent(args: {
     vars: {
       wooTopic: args.topic,
       orderId: args.payload.id ?? null,
-      orderNumber: args.payload.number ?? null,
+      orderNumber: args.payload.number ?? args.payload.id ?? null,
+      cashOnDelivery: cashOnDelivery ? "yes" : "no",
       orderStatus: status || null,
       total: args.payload.total ?? null,
       currency: args.payload.currency ?? null,
     },
   };
-  const phoneNumber = normalizeStorePhone(input.phone);
+  const phoneNumber = storePhone(input.phone);
   // Order triggers (ADR-085): a new order, and an order marked completed.
   // Each fires once per order, like Shopify's.
   const wooTrigger = wooOrderTrigger(args.topic, status);
@@ -776,7 +788,7 @@ export async function handleWooEvent(args: {
       where: { id: contact.id, tenantId: input.tenantId, NOT: { tags: { has: input.tag } } },
       data: { tags: { push: input.tag } },
     });
-    let orderTrigger: "woo_order_created" | "woo_order_completed" | undefined;
+    let orderTrigger: WooTrigger | undefined;
     if (wooTrigger && orderKey) {
       const { count: claimed } = await tx.integrationObjectLink.createMany({
         data: { tenantId: input.tenantId, integrationId: input.integrationId, objectType: wooTrigger, localId: orderKey, remoteId: orderKey },
@@ -787,7 +799,7 @@ export async function handleWooEvent(args: {
     // Preserve one run per newly applied tag (and per order event) and
     // persist it with that tag.
     if ((tagged || orderTrigger) && !await isConversationChatbotPaused({ tenantId: input.tenantId, contactId: contact.id }, tx)) {
-      await scheduleStoreFlows(tx, input, contact.id, tagged > 0, orderTrigger);
+      await scheduleStoreFlows(tx, input, contact.id, tagged > 0, !orderTrigger ? [] : cashOnDelivery && orderTrigger === "woo_order_created" ? [orderTrigger, COD_TRIGGER] : [orderTrigger]);
     }
     return { outcome: "processed", tag: input.tag, contactId: contact.id } as const;
   });
@@ -818,6 +830,76 @@ export async function handleWooEvent(args: {
     }
   }
   return result;
+}
+
+// ----------------------------------------------------------------------------
+// Calendly
+// ----------------------------------------------------------------------------
+
+const calendlyDelivery = z.object({
+  event: z.string(),
+  payload: z.object({
+    uri: z.string().min(1).max(500),
+    name: z.string().nullish(),
+    email: z.string().nullish(),
+    timezone: z.string().nullish(),
+    text_reminder_number: z.string().nullish(),
+    rescheduled: z.boolean().nullish(),
+    cancel_url: z.string().nullish(),
+    reschedule_url: z.string().nullish(),
+    questions_and_answers: z.array(z.object({ question: z.string().nullish(), answer: z.string().nullish() })).nullish(),
+    scheduled_event: z.object({ name: z.string().nullish(), start_time: z.string().nullish() }).nullish(),
+  }),
+});
+
+function meetingTime(start: string | null | undefined, timeZone: string | null | undefined): string | null {
+  const date = checkoutDate(start);
+  if (!date) return null;
+  const options = { dateStyle: "medium", timeStyle: "short" } as const;
+  try { return new Intl.DateTimeFormat("en-IN", { ...options, timeZone: timeZone || "UTC" }).format(date); }
+  catch { return new Intl.DateTimeFormat("en-IN", { ...options, timeZone: "UTC" }).format(date); }
+}
+
+/** A booking or a cancellation. Moving a booking arrives as a new booking. */
+export async function handleCalendlyEvent(args: { tenantId: string; integrationId: string; body: unknown }): Promise<IntegrationEventOutcome> {
+  const parsed = calendlyDelivery.safeParse(args.body);
+  if (!parsed.success) return { outcome: "skipped_invalid_payload" };
+  const { event, payload } = parsed.data;
+  if (event !== "invitee.created" && event !== "invitee.canceled") return { outcome: "skipped_unhandled_topic" };
+  if (event === "invitee.canceled" && payload.rescheduled) return { outcome: "skipped_unhandled_topic" };
+  const trigger = event === "invitee.created" ? "calendly_booked" as const : "calendly_cancelled" as const;
+  // The number is in the reminder field, or in a question that asks for it.
+  const answer = payload.questions_and_answers?.find((item) => /phone|mobile|whatsapp|contact number/i.test(item.question ?? ""))?.answer;
+  const phoneNumber = storePhone(payload.text_reminder_number) ??
+    storePhone(answer, payload.timezone === "Asia/Kolkata" || payload.timezone === "Asia/Calcutta" ? "IN" : null);
+  if (!phoneNumber) return { outcome: "skipped_no_phone" };
+  const input: StoreEventInput = {
+    tenantId: args.tenantId, integrationId: args.integrationId, phone: phoneNumber, name: payload.name, email: payload.email,
+    tag: trigger === "calendly_booked" ? "calendly-booked" : "calendly-cancelled", source: "CALENDLY",
+    vars: {
+      meetingName: payload.scheduled_event?.name ?? null, meetingTime: meetingTime(payload.scheduled_event?.start_time, payload.timezone),
+      cancelUrl: payload.cancel_url ?? null, rescheduleUrl: payload.reschedule_url ?? null,
+    },
+  };
+  return prisma.$transaction(async (tx) => {
+    const { count: active } = await tx.integration.updateMany({
+      where: { id: args.integrationId, tenantId: args.tenantId, provider: "CALENDLY", status: "CONNECTED", tenant: { status: "ACTIVE" } },
+      data: { lastSyncedAt: new Date(), error: null },
+    });
+    if (!active) return { outcome: "skipped_integration_inactive" } as const;
+    const { count: claimed } = await tx.integrationObjectLink.createMany({
+      data: { tenantId: args.tenantId, integrationId: args.integrationId, objectType: trigger, localId: payload.uri, remoteId: payload.uri }, skipDuplicates: true,
+    });
+    if (!claimed) return { outcome: "skipped_duplicate" } as const;
+    const contact = await upsertStoreContact(tx, input, phoneNumber);
+    const { count: tagged } = await tx.contact.updateMany({
+      where: { id: contact.id, tenantId: args.tenantId, NOT: { tags: { has: input.tag } } }, data: { tags: { push: input.tag } },
+    });
+    if (!await isConversationChatbotPaused({ tenantId: args.tenantId, contactId: contact.id }, tx)) {
+      await scheduleStoreFlows(tx, input, contact.id, tagged > 0, [trigger]);
+    }
+    return { outcome: "processed", tag: input.tag, contactId: contact.id } as const;
+  });
 }
 
 // ----------------------------------------------------------------------------
@@ -970,12 +1052,12 @@ export interface ResolvedIntegration {
 
 export async function resolveIntegrationForEvent(
   integrationId: string,
-  provider: "SHOPIFY" | "WOOCOMMERCE" | "SHIPROCKET",
+  provider: "SHOPIFY" | "WOOCOMMERCE" | "SHIPROCKET" | "CALENDLY",
 ): Promise<ResolvedIntegration | null> {
   const integration = await prisma.integration.findFirst({
     where: {
       id: integrationId, provider, status: "CONNECTED",
-      ...(provider === "SHOPIFY" ? { tenant: { status: "ACTIVE" } } : {}),
+      ...(provider === "SHOPIFY" || provider === "CALENDLY" ? { tenant: { status: "ACTIVE" } } : {}),
     },
     select: { id: true, tenantId: true, provider: true, secretId: true, authMethod: true, config: true },
   });
@@ -1000,6 +1082,9 @@ export async function resolveIntegrationForEvent(
         webhookSecret = null;
       }
     }
+  }
+  if (provider === "CALENDLY") {
+    try { webhookSecret = (JSON.parse(webhookSecret ?? "{}") as { signingKey?: string }).signingKey ?? null; } catch { webhookSecret = null; }
   }
   if (provider === "SHOPIFY") {
     if (integration.authMethod === "OAUTH") {

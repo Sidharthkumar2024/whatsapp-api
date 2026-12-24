@@ -4,6 +4,7 @@
 // and a live WhatsApp-chat preview. Publishing maps to a Meta WhatsApp Flow.
 
 import { useEffect, useRef, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { ArrowDown, ArrowLeft, ArrowUp, ClipboardList, Copy, Download, Eye, FileCode2, GripVertical, LayoutTemplate, Pencil, Plus, RefreshCw, Save, Search, Send, Settings, Trash2 } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { BLANK_FORM_STARTER, FORM_STARTER_CATEGORIES, FORM_STARTERS, type FormStarter } from "../../src/lib/formStarters";
@@ -539,7 +540,7 @@ export default function WhatsAppFormsPage() {
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>

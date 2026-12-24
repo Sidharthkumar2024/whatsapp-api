@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -133,7 +134,7 @@ export default function ChatbotStartersPage() {
     setLoadAttempt((attempt) => attempt + 1);
   }
 
-  if (loading || !user) return <p className="p-8 text-sm text-[var(--nx-muted)]">Loading…</p>;
+  if (loading || !user) return <PortalLoading />;
 
   return (
     <DashboardShell user={user} features={features} products={products} signOut={signOut}>

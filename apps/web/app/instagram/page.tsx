@@ -7,6 +7,7 @@
 // show how often they fired plus recent replies.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import Link from "next/link";
 import { Activity, ArrowLeft, Bot, CheckCircle2, EyeOff, Facebook, GitBranch, Instagram, Layers, Link2, MessageSquare, Pencil, Plus, RefreshCw, Search, Send, Settings2, ShieldCheck, Sparkles, ThumbsUp, Trash2 } from "lucide-react";
 import { Permissions, RolePermissions, type Permission } from "@nexaflow/shared";
@@ -111,7 +112,7 @@ export default function InstagramPage() {
     required: true,
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
   });
-  if (auth.loading || !auth.user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (auth.loading || !auth.user) return <PortalLoading />;
   if (!channelEnabled(auth.features, "INSTAGRAM") && !channelEnabled(auth.features, "FACEBOOK")) return <DashboardShell user={auth.user} features={auth.features} signOut={auth.signOut}><p role="status" className="nx-surface p-5 text-[var(--nx-text)]">Social messaging channels are disabled for this business account.</p></DashboardShell>;
   return <InstagramWorkspace key={`${auth.user.id}:${auth.user.tenantId}:${auth.user.role}:${channelEnabled(auth.features, "INSTAGRAM")}:${channelEnabled(auth.features, "FACEBOOK")}:${channelEnabled(auth.features, "WHATSAPP")}`} auth={auth} />;
 }

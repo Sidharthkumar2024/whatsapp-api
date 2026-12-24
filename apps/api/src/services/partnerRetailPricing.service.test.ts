@@ -76,11 +76,11 @@ describe("effective software catalogs", () => {
     const { plans } = await resolveCustomerPlanCatalog("customer-a");
     expect(plans[0]).toMatchObject({ id: plan.id, name: "STARTER", displayName: "Studio Inbox", connectedNumberLimit: 5 });
     expect(plans[0].features).toContain("WhatsApp shared inbox");
-    expect(plans[0].features).not.toContain("Nexa Flow branding");
+    expect(plans[0].features).not.toContain("Nexadly branding");
     m.tenant.mockResolvedValueOnce({ id: "direct-a", type: "DIRECT", status: "ACTIVE", parentTenantId: null });
     m.plans.mockResolvedValue([starterPlan]);
     expect((await resolveCustomerPlanCatalog("direct-a")).plans[0]).toMatchObject({
-      displayName: "Free Forever", features: expect.arrayContaining(["Nexa Flow branding"]),
+      displayName: "Free Forever", features: expect.arrayContaining(["Nexadly branding"]),
     });
   });
 

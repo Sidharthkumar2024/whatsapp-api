@@ -484,6 +484,7 @@ const addTagHandler: NodeHandler = {
       where: { id: c.id, tenantId: ctx.tenantId, NOT: { tags: { has: tag } } },
       data: { tags: { push: tag } },
     });
+    void emitWebhookEvent(ctx.tenantId, "CONTACT_TAGGED", { contactId: c.id, phoneNumber: c.phoneNumber, name: c.name, addedTags: [tag], tags: [...c.tags, tag] });
     return { nextNodeId: node.next ?? null, trail: { tagged: tag } };
   },
 };

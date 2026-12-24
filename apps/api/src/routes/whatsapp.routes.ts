@@ -4,6 +4,7 @@ import { enqueueBusinessWhatsAppAlert } from "../services/businessWhatsAppAlerts
 import { raw, Router, Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { Prisma, prisma } from "@nexaflow/db";
+import { scheduleLimitRetry } from "../services/campaign.service";
 import {
   ApiError,
   ErrorCodes,
@@ -67,6 +68,7 @@ import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import {
   isConfirmedUnreachableRecipient,
   metaFailureReason,
+  isMarketingLimitFailure,
   resolveDeliveryStatus,
 } from "../services/whatsappDeliveryStatus.service";
 import {
@@ -279,6 +281,10 @@ async function processDeliveryStatus(
   if (!transitioned) {
     if (attempt >= 3) throw new Error("Concurrent WhatsApp delivery status could not be saved.");
     return processDeliveryStatus(status, wabaId, phoneNumberId, attempt + 1);
+  }
+
+  if (existing.campaignId && next === MessageStatus.FAILED && isMarketingLimitFailure(status.errors)) {
+    await scheduleLimitRetry(existing.campaignId).catch((error) => console.warn("[campaign] retry could not be planned", error));
   }
 
   emitToConversation(existing.conversation.tenantId, existing.conversation.id, "message:status", {

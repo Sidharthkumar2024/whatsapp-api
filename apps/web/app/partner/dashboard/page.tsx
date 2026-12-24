@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { useEffect, useState } from "react";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { PartnerShell } from "../../../src/components/PartnerShell";
@@ -132,7 +133,7 @@ export default function PartnerDashboardPage() {
   }, [user]);
 
   if (loading || !user) {
-    return <div className="p-10 text-center text-sm text-[var(--nx-muted)]">Loading Agency Dashboard…</div>;
+    return <PortalLoading label="Loading Agency Dashboard…" />;
   }
 
   const billingCurrency = data?.billingCurrency ?? "INR";

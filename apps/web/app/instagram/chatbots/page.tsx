@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bot, GitBranch, Instagram, Plus, RefreshCw } from "lucide-react";
 import { Permissions, RolePermissions, type Permission } from "@nexaflow/shared";
@@ -131,7 +132,7 @@ function InstagramChatbotWorkspace({ visual, ai, canEdit }: { visual: boolean; a
 
 export default function InstagramChatbotsPage() {
   const auth = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "TEAM_LEAD"] });
-  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm text-[var(--nx-muted)]">Loading Instagram chatbots…</p>;
+  if (auth.loading || !auth.user) return <PortalLoading label="Loading Instagram chatbots…" />;
   const { user, access, features, products, signOut } = auth;
   const can = (permission: Permission) => RolePermissions[user.role].includes(permission) && (!access || access.permissions.includes(permission));
   const instagram = channelEnabled(features, "INSTAGRAM");

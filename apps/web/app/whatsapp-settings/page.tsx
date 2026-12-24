@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { Activity, AlertTriangle, ArrowDown, ArrowRightLeft, CheckCircle2, ChevronDown, CreditCard, ExternalLink, Info, MessageCircle, Settings2, ShieldCheck, Smartphone, X } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -389,7 +390,7 @@ export default function WhatsAppSettingsPage() {
   }, [registrationConnection, signupPhone, config?.phoneNumberId]);
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading...</div>;
+    return <PortalLoading />;
   }
 
   const billingStatus = billingCheck?.connection === directConnection ? billingCheck : null;

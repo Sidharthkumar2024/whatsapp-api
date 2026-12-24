@@ -10,6 +10,7 @@
 // and audience export. The token is encrypted server-side.
 
 import { FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import Link from "next/link";
 import { Permissions, RolePermissions } from "@nexaflow/shared";
 import { useCustomerTextAi } from "../../src/hooks/useCustomerTextAi";
@@ -761,7 +762,7 @@ export default function MetaAdsPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+    return <PortalLoading />;
   }
 
   return (

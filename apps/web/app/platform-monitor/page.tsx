@@ -8,6 +8,7 @@
 // operator ack / resolve / snooze / dismiss them inline.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { useAuth } from "../../src/hooks/useAuth";
 import { canEditPlatformOperations, platformActorUiKey } from "../../src/lib/platformNavigation";
 import { useScopedPlatformApi } from "../../src/hooks/useScopedPlatformApi";
@@ -73,7 +74,7 @@ function formatDateTime(iso: string): string {
 
 export default function PlatformMonitorPage() {
   const auth = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
-  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm">Loading…</p>;
+  if (auth.loading || !auth.user) return <PortalLoading />;
   return <PlatformMonitorWorkspace key={platformActorUiKey(auth.user, auth.access?.permissions)} auth={auth} />;
 }
 

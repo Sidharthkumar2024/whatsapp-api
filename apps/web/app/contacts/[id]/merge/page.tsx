@@ -1,6 +1,7 @@
 "use client";
 
 import { phoneLabel } from "../../../../src/lib/contactIdentity";
+import { PortalLoading } from "../../../../src/components/PortalLoading";
 import { Permissions } from "@nexaflow/shared";
 import { ArrowLeft, ChevronLeft, ChevronRight, Link2, Search, User } from "lucide-react";
 import Link from "next/link";
@@ -121,7 +122,7 @@ export default function MergeContactPage() {
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
 
   return (
     <DashboardShell user={user} features={features} products={products} signOut={signOut}>

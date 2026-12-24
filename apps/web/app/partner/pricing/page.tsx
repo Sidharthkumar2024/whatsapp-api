@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw, Save, Tag } from "lucide-react";
 import { useAuth } from "../../../src/hooks/useAuth";
@@ -92,7 +93,7 @@ export default function PartnerRetailPricingPage() {
     } finally { setSaving(null); }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading customer pricing…</div>;
+  if (loading || !user) return <PortalLoading label="Loading customer pricing…" />;
   const reseller = catalog?.model === "RESELLER";
   const whiteLabel = catalog?.model === "WHITE_LABEL";
   return (

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../../src/lib/api";
@@ -73,7 +74,7 @@ export default function DashboardSettingsPage() {
   }
 
   if (loading || !user) {
-    return <p className="p-10 text-sm text-[var(--nx-muted)]">Loading…</p>;
+    return <PortalLoading />;
   }
 
   return (

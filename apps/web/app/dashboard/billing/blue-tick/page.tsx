@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PortalLoading } from "../../../../src/components/PortalLoading";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { DashboardShell } from "../../../../src/components/DashboardShell";
 import { useAuth } from "../../../../src/hooks/useAuth";
@@ -154,7 +155,7 @@ export default function BlueTickAssistancePage() {
     }));
   }
 
-  if (loading || !user) return <p className="p-5 text-sm text-[var(--nx-muted)]">Loading…</p>;
+  if (loading || !user) return <PortalLoading />;
 
   const quote = billing?.quote;
   const orderInProgress = billing?.orders.some(blocksNewOrder);

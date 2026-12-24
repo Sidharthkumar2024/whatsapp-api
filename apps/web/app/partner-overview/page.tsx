@@ -4,6 +4,7 @@
 // Partner balances and org counts, with manual credits for finance operators.
 
 import Link from "next/link";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { useEffect, useMemo, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -118,7 +119,7 @@ export default function PartnerOverviewPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading...</div>;
+    return <PortalLoading />;
   }
 
   return (

@@ -9,7 +9,7 @@ describe("supported plan entitlements", () => {
     const policy = parsePlanEntitlements({ version: 1, channels: { WHATSAPP: { connectionLimit: null } } });
     expect(intersectWhatsAppPlanLimit(5, policy)).toBe(5);
   });
-  it.each([{}, { version: 2 }, { version: 1, channels: { SLACK: { enabled: true } } }, { version: 1, channels: { WEBCHAT: { connectionLimit: 2 } } }, { version: 1, integrations: { allowedTypes: ["SALESFORCE"] } }, { version: 1, integrations: { allowedTypes: ["SHOPIFY", "SHOPIFY"] } }, { version: 1, channels: { INSTAGRAM: { connectionLimit: -1 } } }])("fails closed for unsupported or corrupt policy %j", value => {
+  it.each([{}, { version: 2 }, { version: 1, channels: { SLACK: { enabled: true } } }, { version: 1, channels: { WEBCHAT: { connectionLimit: 2 } } }, { version: 1, integrations: { allowedTypes: ["UNKNOWN_CRM"] } }, { version: 1, integrations: { allowedTypes: ["SHOPIFY", "SHOPIFY"] } }, { version: 1, channels: { INSTAGRAM: { connectionLimit: -1 } } }])("fails closed for unsupported or corrupt policy %j", value => {
     expect(() => parsePlanEntitlements(value)).toThrow();
     expect(planEntitlementsSchema.safeParse(value).success).toBe(false);
   });

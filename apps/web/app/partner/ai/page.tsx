@@ -19,6 +19,7 @@
 //      playground that would 404 against a partner-tenant context.
 
 import { CopyButton } from "../../../src/components/CopyButton";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "../../../src/hooks/useAuth";
@@ -148,7 +149,7 @@ export default function PartnerAiPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
+    return <PortalLoading />;
   }
 
   return (

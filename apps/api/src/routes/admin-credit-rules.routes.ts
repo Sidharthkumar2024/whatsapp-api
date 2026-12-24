@@ -11,6 +11,7 @@ import { UserRole } from "@nexaflow/shared";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
 import { requireRole } from "../middleware/rbac";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
+import { aiCreditsEnabled, setAiCreditsEnabled } from "../services/aiCredits.service";
 import {
   KNOWN_CREDIT_ACTIONS,
   createRule,
@@ -42,6 +43,29 @@ const updateSchema = z
     isActive: z.boolean().optional(),
   })
   .refine((b) => Object.keys(b).length > 0, { message: "PATCH body must include a field." });
+
+router.get("/ai-credits", async (_req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    res.json({ success: true, data: { enabled: await aiCreditsEnabled() } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put("/ai-credits", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const { enabled } = z.object({ enabled: z.boolean() }).strict().parse(req.body);
+    const before = await aiCreditsEnabled();
+    await setAiCreditsEnabled(enabled);
+    await logAudit({
+      tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "AiCreditBilling", resourceId: "platform",
+      oldValues: { enabled: before }, newValues: { enabled }, ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data: { enabled } });
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.get("/", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {

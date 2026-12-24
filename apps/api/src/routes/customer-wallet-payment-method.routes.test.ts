@@ -11,10 +11,11 @@ const mocks = vi.hoisted(() => ({
   getRazorpayPayment: vi.fn(), getRazorpayOrder: vi.fn(), createRazorpayOrder: vi.fn(), createRazorpayCustomer: vi.fn(),
 }));
 vi.mock("@nexaflow/db", () => ({ prisma: {
-  tenant: { findUniqueOrThrow: async () => ({ name: "Fixture workspace" }) },
+  tenant: { findUnique: async () => null, findUniqueOrThrow: async () => ({ name: "Fixture workspace" }) },
   user: { findUnique: async () => ({ email: "billing@example.test", name: "Operator" }) },
   wallet: { findUnique: async () => null },
 } }));
+vi.mock("../services/aiCredits.service", () => ({ aiCreditsEnabled: async () => false, ensureMonthlyAiCredits: vi.fn() }));
 vi.mock("../middleware/auth", () => ({
   requireAuth: (_req: Request, _res: Response, next: NextFunction) => next(),
   requireTenantScope: (_req: Request, _res: Response, next: NextFunction) => next(),

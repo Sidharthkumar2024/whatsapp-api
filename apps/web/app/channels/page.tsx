@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import Link from "next/link";
 import Image from "next/image";
 import { ArrowUpRight, Globe2, Mail, Megaphone, MessageSquare, PhoneCall, RefreshCw, Send, Share2, ShieldCheck, ShoppingBag, Youtube } from "lucide-react";
@@ -256,7 +257,7 @@ function ChannelsWorkspace({ access }: { access: Access }) {
 
 export default function ChannelsPage() {
   const auth = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "TEAM_LEAD"] });
-  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm">Loading channels…</p>;
+  if (auth.loading || !auth.user) return <PortalLoading label="Loading channels…" />;
   const { user, features, products, access: permissions, signOut } = auth;
   const can = (permission: Permission) => RolePermissions[user.role].includes(permission) && (!permissions || permissions.permissions.includes(permission));
   const visible = { whatsapp: channelEnabled(features, "WHATSAPP"), instagram: channelEnabled(features, "INSTAGRAM"), facebook: channelEnabled(features, "FACEBOOK"), webchat: channelEnabled(features, "WEBCHAT"), telegram: channelEnabled(features, "TELEGRAM") };

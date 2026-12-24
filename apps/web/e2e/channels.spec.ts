@@ -117,12 +117,11 @@ test("empty accounts provide actual setup links and do not imply web chat is ins
     await route.fulfill({ json: { success: true, data: empty[path] } });
     return true;
   } });
-  // Social publishing is hidden by default; Messenger setup must stay reachable.
   await page.goto("/channels");
   await expect(page.getByRole("link", { name: "Set up WhatsApp", exact: true })).toBeVisible();
   await expect(card(page, "Instagram DMs").getByRole("button", { name: "Connect Instagram inbox now", exact: true })).toBeVisible();
   await expect(card(page, "Facebook Messenger").getByRole("button", { name: "Connect Messenger now", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Open publishing connections", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Open publishing connections", exact: true })).toHaveCount(1);
   await expect(card(page, "Website live chat").getByText(/cannot confirm whether the script is installed/)).toBeVisible();
   // Nothing on the screen asks for an ID, a token or a webhook address.
   await expect(page.locator("main").getByRole("textbox")).toHaveCount(0);

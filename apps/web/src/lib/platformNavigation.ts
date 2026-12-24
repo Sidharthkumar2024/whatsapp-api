@@ -5,7 +5,7 @@ const operatorLinks = {
     "/dashboard", "/tenants", "/white-label-customers", "/partner-overview", "/platform-settings",
     "/display-name-status", "/number-migrations", "/platform-health",
     "/platform-monitor", "/provider-routes", "/platform-operations", "/audit-logs",
-    "/platform-staff", "/platform-support", "/domains", "/secret-vault", "/partner-health",
+    "/platform-staff", "/platform-support", "/domains", "/secret-vault", "/partner-health", "/number-health", "/announcements",
     "/storage-config", "/google-login-config", "/smtp-config",
     "/template-starters", "/chatbot-starters", "/ai-providers", "/ai-routing", "/ai-prompts", "/ai-template-categories", "/cms", "/languages",
   ]),
@@ -17,7 +17,7 @@ const operatorLinks = {
   ]),
   SUPPORT: new Set([
     "/dashboard", "/tenants", "/white-label-customers", "/partner-overview", "/number-migrations",
-    "/platform-monitor", "/audit-logs", "/platform-staff", "/platform-support", "/partner-health", "/platform-health",
+    "/platform-monitor", "/audit-logs", "/platform-staff", "/platform-support", "/partner-health", "/platform-health", "/number-health",
   ]),
 };
 

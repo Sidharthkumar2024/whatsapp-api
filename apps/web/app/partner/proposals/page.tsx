@@ -10,6 +10,7 @@ import {
   Sparkles,
   XCircle,
 } from "lucide-react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { PartnerShell } from "../../../src/components/PartnerShell";
@@ -184,7 +185,7 @@ export default function PartnerProposalsPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-center text-sm text-[var(--nx-muted)]">Loading proposals...</div>;
+    return <PortalLoading label="Loading proposals…" />;
   }
 
   const preview = draft?.content;

@@ -5,6 +5,7 @@
 // ?contactId= for links from a contact.
 
 import { useEffect, useRef, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -95,7 +96,7 @@ export default function CustomerTimelinePage() {
   }, [userId]);
 
   if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading...</div>;
+    return <PortalLoading />;
   }
 
   return (

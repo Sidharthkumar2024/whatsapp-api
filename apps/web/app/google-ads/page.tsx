@@ -8,6 +8,7 @@
 // Marketing API. Slice 2 will wire the full OAuth consent flow.
 
 import { FormEvent, useEffect, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { Permissions, RolePermissions } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -215,7 +216,7 @@ export default function GoogleAdsPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+    return <PortalLoading />;
   }
 
   return (

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { IndianRupee, Search, Target, Trophy } from "lucide-react";
 import { AgentShell } from "../../../src/components/AgentShell";
 import { useAuth } from "../../../src/hooks/useAuth";
@@ -69,7 +70,7 @@ function currency(value: number | null): string {
 
 export default function AgentLeadsPage() {
   const auth = useAuth({ required: true, roles: ["AGENT"] });
-  if (auth.loading || !auth.user) return <p className="p-10 text-sm text-[var(--nx-muted)]">Loading…</p>;
+  if (auth.loading || !auth.user) return <PortalLoading />;
   return <AgentLeadsWorkspace key={platformActorUiKey(auth.user, auth.access?.permissions)} user={auth.user} signOut={auth.signOut} />;
 }
 

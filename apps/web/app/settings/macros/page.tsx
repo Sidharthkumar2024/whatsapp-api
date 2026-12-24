@@ -4,6 +4,7 @@
 // apply to a conversation in one click.
 
 import { FormEvent, useEffect, useState } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../../src/lib/api";
@@ -162,7 +163,7 @@ export default function MacrosPage() {
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>

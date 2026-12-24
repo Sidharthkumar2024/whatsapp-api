@@ -6,6 +6,7 @@
 // content only — no backend calls beyond what DashboardShell needs.
 
 import { useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import Link from "next/link";
 import { ArrowUpRight, BookOpen, KeyRound, Webhook } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -394,7 +395,7 @@ export default function ApiDocsPage() {
   });
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+    return <PortalLoading />;
   }
 
   return (

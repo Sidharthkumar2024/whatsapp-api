@@ -6,6 +6,7 @@
 // Backed by GET/PUT /api/v1/admin/smtp-config + POST /test.
 
 import { FormEvent, useEffect, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -125,7 +126,7 @@ export default function SmtpConfigPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading...</div>;
+    return <PortalLoading />;
   }
 
   const inputCls = "mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm";

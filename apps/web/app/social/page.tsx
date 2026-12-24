@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Permissions, RolePermissions, validateMediaUpload } from "@nexaflow/shared";
 import { MarketingChannelsNav } from "../../src/components/MarketingChannelsNav";
@@ -161,7 +162,7 @@ export default function SocialPage() {
     required: true,
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
   });
-  if (loading || !user) return <div className="p-5 text-sm text-[var(--nx-muted)]">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
 
   return (
     <DashboardShell user={user} features={features} products={products} signOut={signOut}>

@@ -5,6 +5,7 @@
 // /api/v1/admin/cms. Public surface reads published rows at /api/v1/public/cms.
 
 import { FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { canEditPlatformOperations, platformActorUiKey } from "../../src/lib/platformNavigation";
@@ -45,7 +46,7 @@ const STATUS_STYLES: Record<string, string> = {
 
 export default function CmsPage() {
   const auth = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
-  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm">Loading…</p>;
+  if (auth.loading || !auth.user) return <PortalLoading />;
   return <CmsPageWorkspace key={platformActorUiKey(auth.user, auth.access?.permissions)} auth={auth} />;
 }
 
@@ -287,7 +288,7 @@ function CmsPageWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
 
   if (invalidated) return <p role="status" className="p-8 text-sm">The browser account changed. Reopen this page to continue.</p>;
   if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading...</div>;
+    return <PortalLoading />;
   }
 
   return (

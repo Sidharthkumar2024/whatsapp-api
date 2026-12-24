@@ -59,9 +59,14 @@ const rows: ComparisonRow[] = [
     value: (plan) => formatPlanNumber(plan.campaignLimit),
   },
   {
-    label: "AI usage",
+    label: "Vani AI assistant",
     kind: "text",
-    value: () => "AI tools when configured",
+    value: () => "Voice and text",
+  },
+  {
+    label: "Instagram, Messenger and website chat",
+    kind: "text",
+    value: (plan) => plan.features.find((feature) => feature.endsWith("in the same inbox"))?.replace(" in the same inbox", "") ?? "Not included",
   },
   {
     label: "Chatbot and workflow automation",

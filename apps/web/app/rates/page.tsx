@@ -7,6 +7,7 @@
 // /api/v1/admin/rates (GET/POST/PATCH/:id/deactivate).
 
 import { useEffect, useMemo, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -203,7 +204,7 @@ export default function RatesPage() {
   const activeCount = useMemo(() => rows.filter((r) => r.isActive).length, [rows]);
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+    return <PortalLoading />;
   }
 
   return (

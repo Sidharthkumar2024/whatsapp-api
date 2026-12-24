@@ -6,6 +6,7 @@
 // a masked last4 unless you explicitly reveal. English-first.
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { Permissions, RolePermissions, type AuthUserPublic } from "@nexaflow/shared";
 import { canEditPlatformOperations, canRevealPlatformSecrets, platformActorUiKey } from "../../src/lib/platformNavigation";
 import { useScopedUiSession } from "../../src/hooks/useScopedUiSession";
@@ -31,7 +32,7 @@ interface Secret {
 
 export default function SecretVaultPage() {
   const { user, access, features, loading, signOut } = useAuth({ required: true });
-  if (loading || !user) return <div className="p-8 text-sm text-slate-500">Loading...</div>;
+  if (loading || !user) return <PortalLoading />;
   const canRead = RolePermissions[user.role].includes(Permissions.SECRET_VAULT_MANAGE) && (!access || access.permissions.includes(Permissions.SECRET_VAULT_MANAGE));
   const canEdit = canRead && (user.role !== "SUPER_ADMIN" || canEditPlatformOperations(user.platformRole));
   const canReveal = canRead && (user.role !== "SUPER_ADMIN" || canRevealPlatformSecrets(user.platformRole));

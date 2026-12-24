@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { CheckCircle2, CreditCard, Send, Sparkles } from "lucide-react";
 import { CustomerInvoices } from "../../../src/components/CustomerInvoices";
 import { DashboardShell } from "../../../src/components/DashboardShell";
@@ -419,7 +420,7 @@ export default function DashboardBillingPage() {
       : `${connectedNumberUsage.toLocaleString("en-IN")} / ${formatConnectedNumberLimit(connectedNumberLimit)}`;
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-[var(--nx-muted)]">{t("common.loading")}</div>;
+    return <PortalLoading />;
   }
 
   return (

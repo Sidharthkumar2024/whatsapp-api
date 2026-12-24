@@ -5,6 +5,7 @@
 // endpoint (GET /api/v1/agent-performance?sinceDays=N).
 
 import { useEffect, useState } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { ReportsTabs } from "../../../src/components/ReportsTabs";
 import { useAuth } from "../../../src/hooks/useAuth";
@@ -59,7 +60,7 @@ export default function ReportsAgentsPage() {
   }, [user, days]);
 
   if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading...</div>;
+    return <PortalLoading />;
   }
 
   return (

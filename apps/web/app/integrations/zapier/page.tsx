@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { useEffect, useState, type FormEvent } from "react";
 import { DashboardShell } from "../../../src/components/DashboardShell";
 import { useAuth } from "../../../src/hooks/useAuth";
@@ -67,7 +68,7 @@ export default function ZapierIntegrationPage() {
     }
   }
 
-  if (loading || !user) return <p className="p-8 text-sm text-slate-500">Loading…</p>;
+  if (loading || !user) return <PortalLoading />;
   const apiBase = resolveApiBase();
 
   return (
@@ -105,7 +106,7 @@ export default function ZapierIntegrationPage() {
             </li>
           ))}
         </ul>
-        <p className="mt-3 text-sm text-slate-600">To send customer events automatically, add your Catch Hook on the <Link href="/webhooks" className="font-medium text-emerald-700 underline">Webhooks</Link> page and select the events your Zap needs.</p>
+        <p className="mt-3 text-sm text-slate-600">Leads, bookings, form answers and other events start your Zap by themselves. Choose them under this connection in <Link href="/dashboard/integrations" className="font-medium text-emerald-700 underline">Integrations</Link>.</p>
       </section>
 
       <section className="mt-4 rounded-lg border border-slate-200 bg-white p-5">

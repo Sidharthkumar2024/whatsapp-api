@@ -37,12 +37,14 @@ import {
   RECURRING_CAMPAIGN_GRACE_MS,
 } from "./campaignRecurrence.service";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { META_MARKETING_LIMIT_CODE } from "./whatsappDeliveryStatus.service";
 import { variableNumbers } from "./whatsappTemplate.service";
 import {
   ComplianceScope,
   complianceStopMessage,
   runComplianceCheck,
 } from "./compliance.service";
+import { emitWebhookEvent } from "./webhook.service";
 import { loadRecipientDetails, needsPersonalization, personalizeParams } from "./campaignPersonalize";
 import {
   getCampaignQueue,
@@ -246,6 +248,12 @@ export async function resolveAudience(
 // format, a brief provider blip) from silently dropping recipients, without
 // hammering permanently-invalid numbers.
 const MAX_AUTO_RETRIES = 1;
+// Meta withholds a marketing template from a person who already got too many
+// (error 131049). It asks senders to wait at least 24 hours, so these get their
+// own, longer retry: up to three passes, a day or more apart.
+const MAX_LIMIT_RETRIES = 3;
+const LIMIT_RETRY_HOURS = 24;
+const META_LIMIT_FAILURE = `Meta ${META_MARKETING_LIMIT_CODE}:`;
 export const CAMPAIGN_RETRY_HOURS: readonly number[] = [0, 4, 6, 12, 24, 48];
 const retryHours = (audience: CampaignAudience) =>
   audience.retryAfterHours !== undefined && CAMPAIGN_RETRY_HOURS.includes(audience.retryAfterHours) ? audience.retryAfterHours : 24;
@@ -474,30 +482,38 @@ async function allowPersonalizedSend(campaign: { id: string; tenantId: string },
   return false;
 }
 
-/** Contacts whose local dispatch failed before Meta accepted the message.
- * Provider-accepted rows carry a Meta id and are terminal for retry purposes,
- * even when a later delivery callback marks them FAILED. */
+/** Contacts to send again. Two groups qualify: sends that failed before Meta
+ * accepted them, and sends Meta later withheld under its marketing limit at
+ * least a day ago. Anyone with any other accepted message is left alone. */
 export async function findFailedRecipients(
   tenantId: string,
   campaignId: string,
-): Promise<Array<{ id: string; phoneNumber: string }>> {
+  opts: { local: boolean } = { local: true },
+): Promise<Array<{ id: string; phoneNumber: string; withheld: boolean }>> {
   const rows = await prisma.message.findMany({
     where: { campaignId, direction: MessageDirection.OUTBOUND },
     select: {
       status: true,
       metaMessageId: true,
+      failureReason: true,
+      createdAt: true,
       conversation: { select: { contactId: true } },
     },
   });
+  const waitedSince = Date.now() - LIMIT_RETRY_HOURS * 3_600_000;
   const failed = new Set<string>();
-  const providerAccepted = new Set<string>();
+  const accepted = new Set<string>();
+  const withheld = new Map<string, number>();
   for (const m of rows) {
     const contactId = m.conversation?.contactId;
     if (!contactId) continue;
-    if (m.metaMessageId) providerAccepted.add(contactId);
+    if (m.metaMessageId && m.status === MessageStatus.FAILED && m.failureReason?.startsWith(META_LIMIT_FAILURE)) {
+      withheld.set(contactId, Math.max(withheld.get(contactId) ?? 0, m.createdAt.getTime()));
+    } else if (m.metaMessageId) accepted.add(contactId);
     else if (m.status === MessageStatus.FAILED) failed.add(contactId);
   }
-  const retryIds = [...failed].filter((id) => !providerAccepted.has(id));
+  const retryIds = [...new Set([...(opts.local ? failed : []), ...withheld.keys()])]
+    .filter((id) => !accepted.has(id) && (withheld.get(id) ?? 0) <= waitedSince);
   if (retryIds.length === 0) return [];
   const contacts = await prisma.contact.findMany({
     where: {
@@ -507,7 +523,32 @@ export async function findFailedRecipients(
     },
     select: { id: true, phoneNumber: true },
   });
-  return contacts;
+  return contacts.map((contact) => ({ ...contact, withheld: withheld.has(contact.id) }));
+}
+
+/** Plan the next pass for messages Meta withheld. Safe to call for every
+ * delivery report: a pass that is already planned is never moved. */
+export async function scheduleLimitRetry(campaignId: string): Promise<void> {
+  const campaign = await prisma.campaign.findUnique({
+    where: { id: campaignId },
+    select: { tenantId: true, type: true, description: true, status: true, runEvery: true, retryCount: true, nextRetryAt: true, targetContacts: true },
+  });
+  if (!campaign || campaign.nextRetryAt || campaign.status !== CampaignStatus.COMPLETED || campaign.retryCount >= MAX_LIMIT_RETRIES) return;
+  if (isReviewCampaign(campaign) || readCampaignRecurrence(campaign.runEvery)) return;
+  const hours = retryHours(parseAudience(campaign.targetContacts));
+  if (hours === 0) return;
+  const last = await prisma.message.findFirst({
+    where: { campaignId, direction: MessageDirection.OUTBOUND, status: MessageStatus.FAILED, failureReason: { startsWith: META_LIMIT_FAILURE } },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true },
+  });
+  if (!last) return;
+  // A little over the wait, so a pass never lands just inside Meta's 24 hours.
+  const wait = Math.max(hours, LIMIT_RETRY_HOURS) * 3_600_000 + 10 * 60_000;
+  await prisma.campaign.updateMany({
+    where: { id: campaignId, tenantId: campaign.tenantId, status: CampaignStatus.COMPLETED, retryCount: campaign.retryCount, nextRetryAt: null },
+    data: { nextRetryAt: new Date(Math.max(last.createdAt.getTime(), Date.now() - 3_600_000) + wait) },
+  });
 }
 
 /** Contacts Meta has already accepted for this campaign. A paused campaign can
@@ -940,11 +981,16 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
       nextRetryAt,
     },
   });
+  if (finalStatus === CampaignStatus.COMPLETED) {
+    void emitWebhookEvent(campaign.tenantId, "CAMPAIGN_COMPLETED", { campaignId: campaign.id, name: campaign.name, sentCount: acceptedContactIds.size + sent, failedCount: failed });
+  }
+  // A delivery report can arrive before the broadcast finishes.
+  if (!nextRetryAt) await scheduleLimitRetry(campaign.id);
 }
 
 /**
  * Automatic retry pass: re-send the broadcast to the recipients whose first
- * send failed. Runs once per campaign (retryCount caps it), records a SENT
+ * send failed or was withheld by Meta. retryCount caps the passes. Records a SENT
  * message on recovery so the contact drops out of the failed set, and always
  * clears nextRetryAt so it can't loop. Halts cleanly on throttle/wallet limits.
  */
@@ -962,7 +1008,7 @@ export async function retryCampaign(campaignId: string): Promise<void> {
       where: { id: campaign.id, tenantId: campaign.tenantId, retryCount: campaign.retryCount, nextRetryAt: campaign.nextRetryAt },
       data: { nextRetryAt: null },
     });
-  if (readCampaignRecurrence(campaign.runEvery) || campaign.retryCount >= MAX_AUTO_RETRIES) return void (await clear());
+  if (readCampaignRecurrence(campaign.runEvery) || campaign.retryCount >= MAX_LIMIT_RETRIES) return void (await clear());
   const audience = parseAudience(campaign.targetContacts);
   if (retryHours(audience) === 0 || campaign.status === CampaignStatus.PAUSED) return void (await clear());
   if (!(await campaignWorkspaceAvailable(campaign.tenantId))) return void (await clear());
@@ -1025,10 +1071,11 @@ export async function retryCampaign(campaignId: string): Promise<void> {
   )
     return;
 
-  const recipients = await findFailedRecipients(campaign.tenantId, campaign.id);
+  const recipients = await findFailedRecipients(campaign.tenantId, campaign.id, { local: campaign.retryCount < MAX_AUTO_RETRIES });
   const throttleOpts = { phoneNumberId };
   const renderedBody = renderCampaignTemplateBody(campaign.template.bodyText, audience.bodyParams);
   let recovered = 0;
+  let newlySent = 0; // withheld messages were already counted as sent
 
   const personal = needsPersonalization(audience);
   const details = personal ? await loadRecipientDetails(campaign.tenantId, recipients.map((c) => c.id)) : null;
@@ -1085,6 +1132,7 @@ export async function retryCampaign(campaignId: string): Promise<void> {
         metaMessageId,
       });
       recovered += 1;
+      if (!contact.withheld) newlySent += 1;
     } catch (err) {
       const reason =
         err instanceof Error ? err.message.slice(0, 500) : "retry failed";
@@ -1100,10 +1148,11 @@ export async function retryCampaign(campaignId: string): Promise<void> {
   await prisma.campaign.update({
     where: { id: campaign.id },
     data: {
-      sentCount: { increment: recovered },
+      sentCount: { increment: newlySent },
       failedCount: recovered > 0 ? { decrement: recovered } : undefined,
     },
   });
+  await scheduleLimitRetry(campaign.id);
 }
 
 // ----------------------------------------------------------------------------

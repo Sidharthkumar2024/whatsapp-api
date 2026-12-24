@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import Link from "next/link";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -79,6 +80,11 @@ const FLOW_TRIGGERS = [
   { value: "shopify_payment_failed", label: "Shopify payment failed" },
   { value: "woo_order_created", label: "WooCommerce new order" },
   { value: "woo_order_completed", label: "WooCommerce order completed" },
+  { value: "woo_order_cancelled", label: "WooCommerce order cancelled" },
+  { value: "shopify_order_cancelled", label: "Shopify order cancelled" },
+  { value: "cod_order_created", label: "Cash on delivery order" },
+  { value: "calendly_booked", label: "Calendly booking" },
+  { value: "calendly_cancelled", label: "Calendly cancellation" },
   { value: "incoming_webhook", label: "Incoming webhook" },
   { value: "scheduled_date", label: "Scheduled date and time" },
   { value: "appointment_booked", label: "Appointment booked" },
@@ -314,7 +320,7 @@ export default function FlowsPage() {
 
   const selectedPreview = preview && preview.flowId === detail?.id ? preview.result : null;
 
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
 
   return (
     <DashboardShell user={user} signOut={signOut}>

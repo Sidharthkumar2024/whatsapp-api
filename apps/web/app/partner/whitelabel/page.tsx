@@ -14,6 +14,7 @@
 // duplicating that flow.
 
 import { FormEvent, useEffect, useState } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import Link from "next/link";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { PartnerShell } from "../../../src/components/PartnerShell";
@@ -276,7 +277,7 @@ export default function WhitelabelPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-center text-sm text-[var(--nx-muted)]">Loading Configuration Panel…</div>;
+    return <PortalLoading label="Loading Configuration Panel…" />;
   }
 
   if (!plan?.tier?.whiteLabel || plan.tier.isActive === false || plan.tierFee?.firstPaymentRequired) {

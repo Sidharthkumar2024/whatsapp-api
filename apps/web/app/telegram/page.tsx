@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Permissions, RolePermissions } from "@nexaflow/shared";
 import { Send, RefreshCw } from "lucide-react";
@@ -20,7 +21,7 @@ const dateLabel = (value: string | null) => value ? new Date(value).toLocaleStri
 
 export default function TelegramPage() {
   const auth = useAuth({ required: true });
-  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm">Loading Telegram…</p>;
+  if (auth.loading || !auth.user) return <PortalLoading label="Loading Telegram…" />;
   const canRead = RolePermissions[auth.user.role].includes(Permissions.CONVERSATION_READ) && (!auth.access || auth.access.permissions.includes(Permissions.CONVERSATION_READ));
   return <DashboardShell user={auth.user} features={auth.features} products={auth.products} signOut={auth.signOut}>
     <header className="mb-6 flex flex-wrap items-start justify-between gap-4"><div><p className="text-xs font-semibold uppercase tracking-wider text-[var(--ag-green-strong)]">Conversations</p><h1 className="mt-1 text-2xl font-semibold text-[var(--nx-text)]">Telegram</h1><p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--nx-muted)]">Connect your bot, receive private chats and prepare plain-text replies or scheduled messages.</p></div><Link href="/channels" className={button}>Connected channels</Link></header>

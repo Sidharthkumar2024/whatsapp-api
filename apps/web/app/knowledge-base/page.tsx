@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { useAuth } from "../../src/hooks/useAuth";
 import { AiDeleteButton } from "../../src/components/AiDeleteButton";
 import { AiKnowledgeNav } from "../../src/components/AiKnowledgeNav";
@@ -335,7 +336,7 @@ export default function KnowledgeBasePage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading...</div>;
+    return <PortalLoading />;
   }
 
   return (

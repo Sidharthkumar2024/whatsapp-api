@@ -3,6 +3,7 @@
 // Persisted call snapshots and existing Twilio click-to-call controls.
 
 import { CopyButton } from "../../src/components/CopyButton";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Download, History, Radio, RefreshCw, Settings } from "lucide-react";
@@ -42,7 +43,7 @@ interface CallFlow {
 
 export default function CallingPage() {
   const { user, features, loading, signOut } = useAuth({ required: true, roles: ["SUPER_ADMIN", "BUSINESS_ADMIN"] });
-  if (loading || !user) return <div className="p-8 text-sm text-slate-500">Loading...</div>;
+  if (loading || !user) return <PortalLoading />;
   return <DashboardShell user={user} features={features} signOut={signOut}>
     <CallingWorkspace key={`${user.tenantId}:${user.id}`} />
   </DashboardShell>;

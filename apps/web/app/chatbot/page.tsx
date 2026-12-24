@@ -5,6 +5,7 @@
 // WhatsApp Forms (Meta native interactive forms at /whatsapp-forms).
 
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import Link from "next/link";
 import { ArrowLeft, ArrowUpRight, BellRing, BookOpen, Bot as BotIcon, ClipboardList, Download, GitBranch, LayoutTemplate, MessageCircle, Plus, RefreshCw, Repeat2, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -54,6 +55,7 @@ const triggerLabels: Record<string, string> = {
   shopify_order_created: "Shopify order created", shopify_order_paid: "Shopify payment confirmed",
   shopify_order_fulfilled: "Shopify order fulfilled", shopify_payment_failed: "Shopify payment failed",
   woo_order_created: "WooCommerce order created", woo_order_completed: "WooCommerce order completed",
+  cod_order_created: "Cash on delivery order", calendly_booked: "Calendly booking", calendly_cancelled: "Calendly cancellation", shopify_order_cancelled: "Shopify order cancelled", woo_order_cancelled: "WooCommerce order cancelled",
 };
 
 const industryLabel = (value: string) => value === "ecommerce" ? "E-commerce" : value.replace(/[-_]/g, " ").replace(/\b\w/g, char => char.toUpperCase());
@@ -260,7 +262,7 @@ export default function ChatbotPage() {
     URL.revokeObjectURL(href);
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
 
   return (
     <DashboardShell user={user} features={features} products={products} signOut={signOut}>

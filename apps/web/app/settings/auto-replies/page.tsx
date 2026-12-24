@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { ArrowUpRight, Clock3, MessageCircle, Moon, Save } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { useAuth } from "../../../src/hooks/useAuth";
@@ -135,7 +136,7 @@ export default function AutoRepliesPage() {
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>

@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState, useRef } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { useAuth } from "../../src/hooks/useAuth";
 import { canUsePlatformSupport, platformActorUiKey } from "../../src/lib/platformNavigation";
 import { useScopedPlatformApi } from "../../src/hooks/useScopedPlatformApi";
@@ -124,7 +125,7 @@ function nextForwardStatus(meta?: StatusMeta): MigrationStatus | null {
 
 export default function NumberMigrationsPage() {
   const auth = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
-  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm">Loading…</p>;
+  if (auth.loading || !auth.user) return <PortalLoading />;
   return <NumberMigrationsWorkspace key={platformActorUiKey(auth.user, auth.access?.permissions)} auth={auth} />;
 }
 

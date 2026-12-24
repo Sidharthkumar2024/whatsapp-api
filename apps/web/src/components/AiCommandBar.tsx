@@ -148,7 +148,7 @@ export function AiCommandBar() {
 
   return (
     <>
-      {!hidden && <div className={`mb-2 flex justify-end ${open ? "invisible" : ""}`} aria-label="AI drafting tools" aria-hidden={open || undefined}>
+      {!hidden && <div className={`flex justify-end ${open ? "invisible" : ""}`} aria-label="AI drafting tools" aria-hidden={open || undefined}>
         <div className="pointer-events-auto inline-flex max-w-full items-center gap-0.5 rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-0.5 shadow-sm">
           <button ref={launcher} type="button" onClick={show} aria-label="Draft with AI" aria-haspopup="dialog" title="Draft with AI (⌘J / Ctrl+J)" className="inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-[var(--nx-text)] hover:bg-[var(--nx-surface-raised)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nx-console-accent,#16a34a)]">
             <Sparkles aria-hidden="true" className="size-3.5 text-[var(--nx-console-accent,#16a34a)]" />

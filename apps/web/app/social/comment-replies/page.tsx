@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Permissions, RolePermissions } from "@nexaflow/shared";
 import { DashboardShell } from "../../../src/components/DashboardShell";
@@ -30,7 +31,7 @@ const loadError = (error: unknown) => error instanceof ApiClientError && error.s
 
 export default function CommentRepliesPage() {
   const { user, access, features, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "TEAM_LEAD"] });
-  if (loading || !user) return <p className="p-5">Loading…</p>;
+  if (loading || !user) return <PortalLoading />;
   const permitted = RolePermissions[user.role].includes(Permissions.SOCIAL_MANAGE) && (!access || access.permissions.includes(Permissions.SOCIAL_MANAGE));
   return <DashboardShell user={user} features={features} signOut={signOut}>{permitted ? <Workspace key={`${user.tenantId}:${user.id}`} /> : <p role="status">Your role cannot manage Social Publishing.</p>}</DashboardShell>;
 }

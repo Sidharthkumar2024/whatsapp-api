@@ -130,7 +130,7 @@ const en: Dict = {
   "nav.workflow_builder": "Workflow Builder",
   "nav.ai_agents": "AI Agents",
   "nav.ai_studio": "AI Studio",
-  "nav.wallet_recharge": "Wallet / Recharge",
+  "nav.wallet_recharge": "Wallet & AI credits",
   "nav.plan_billing": "Plan / Billing",
   "nav.my_products": "My Products",
   "nav.analytics": "Analytics",

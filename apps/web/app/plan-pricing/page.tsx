@@ -4,6 +4,7 @@
 // Preserve the older planning matrix without presenting it as live pricing.
 
 import Link from "next/link";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -49,7 +50,7 @@ const FIELDS: { key: keyof Row; label: string }[] = [
 
 export default function PlanPricingPage() {
   const auth = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
-  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm">Loading…</p>;
+  if (auth.loading || !auth.user) return <PortalLoading />;
   return <PlanPricingWorkspace key={platformActorUiKey(auth.user, auth.access?.permissions)} auth={auth} />;
 }
 
@@ -137,7 +138,7 @@ function PlanPricingWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) {
 
   if (invalidated) return <p role="status" className="p-8 text-sm">The browser account changed. Reopen pricing to continue.</p>;
   if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading...</div>;
+    return <PortalLoading />;
   }
 
   return (

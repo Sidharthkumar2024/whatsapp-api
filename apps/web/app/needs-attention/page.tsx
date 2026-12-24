@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import Link from "next/link";
 import { AlertCircle, ArrowRight, RefreshCw } from "lucide-react";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -54,7 +55,7 @@ export default function NeedsAttentionPage() {
     return () => request.abort();
   }, [scope, key]);
 
-  if (loading || !user) return <p role="status" className="p-6 text-sm text-[var(--nx-muted)]">Loading workspace…</p>;
+  if (loading || !user) return <PortalLoading label="Loading workspace…" />;
   const Shell = user.role === "AGENT" ? AgentShell : DashboardShell;
   return <Shell user={user} signOut={signOut} features={features}>
     <div className="mx-auto w-full max-w-6xl space-y-6 p-4 text-[var(--nx-text)] sm:p-6">

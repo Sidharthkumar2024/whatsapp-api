@@ -1,6 +1,7 @@
 "use client";
 
 import { CalendarDays, Tag } from "lucide-react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { useEffect, useState } from "react";
 import { Permissions, RolePermissions } from "@nexaflow/shared";
 import { DashboardShell } from "../../../src/components/DashboardShell";
@@ -67,7 +68,7 @@ export default function ReportsLabelsPage() {
     return () => controller.abort();
   }, [userId, tenantId, days, retry]);
 
-  if (loading || !user) return <div className="p-8 text-sm text-[var(--nx-muted)]">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
 
   return (
     <DashboardShell user={user} features={features} products={products} signOut={signOut}>

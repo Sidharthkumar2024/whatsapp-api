@@ -5,6 +5,7 @@
 // All write paths go through routes shipped in slices 1-4.
 
 import { FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { Bot, FlaskConical, Plus, RefreshCw, Search, Settings2, X } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { AiDeleteButton } from "../../src/components/AiDeleteButton";
@@ -546,7 +547,7 @@ export default function AiAgentsPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading...</div>;
+    return <PortalLoading />;
   }
 
   const defaultAgent = knownDefault?.status === "ACTIVE" ? knownDefault : null;

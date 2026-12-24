@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { Permissions, RolePermissions } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -175,7 +176,7 @@ export default function CallAssistantsPage() {
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
 
   const canManageProviders = RolePermissions[user.role].includes(Permissions.AI_PROVIDER_MANAGE) &&
     (!access || access.permissions.includes(Permissions.AI_PROVIDER_MANAGE));

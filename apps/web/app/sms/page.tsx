@@ -3,6 +3,7 @@
 // SMS gateway — configure a provider, send a test SMS, and review the send log.
 
 import { useCallback, useEffect, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { Clock, FileText, History, MessageSquare, Settings2 } from "lucide-react";
 import { Permissions, RolePermissions, isGsm7Text, smsSegments } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -45,7 +46,7 @@ export default function SmsPage() {
     required: true,
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
   });
-  if (auth.loading || !auth.user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
+  if (auth.loading || !auth.user) return <PortalLoading />;
   const canManage = RolePermissions[auth.user.role].includes(Permissions.TEAM_MANAGE) && (!auth.access || auth.access.permissions.includes(Permissions.TEAM_MANAGE));
   if (!canManage) return <DashboardShell user={auth.user} features={auth.features} products={auth.products} signOut={auth.signOut}><p className="nx-surface p-5 text-[var(--nx-muted)]">Your role does not have access to manage SMS.</p></DashboardShell>;
   const canSend = RolePermissions[auth.user.role].includes(Permissions.CAMPAIGN_SEND) && (!auth.access || auth.access.permissions.includes(Permissions.CAMPAIGN_SEND));

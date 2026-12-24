@@ -1,6 +1,7 @@
 "use client";
 
 import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { useRouter } from "next/navigation";
 import { languageName } from "@/lib/templateLanguages";
 import { TemplateLanguage } from "./TemplateLanguage";
@@ -917,7 +918,7 @@ export default function CreateBroadcastPage() {
   }
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading...</div>;
+    return <PortalLoading />;
   }
   const canCreateTemplate = permissions.includes(Permissions.TEMPLATE_SUBMIT) &&
     (!access || access.permissions.includes(Permissions.TEMPLATE_SUBMIT));
@@ -1491,7 +1492,7 @@ export default function CreateBroadcastPage() {
                         {RETRY_HOURS.map((hours) => <option key={hours} value={hours}>{hours === 0 ? "Don’t re-attempt" : `After ${hours} hours`}</option>)}
                       </select>
                     </label>
-                    <p id="broadcast-retry-hint" className="mt-2 text-xs text-[var(--nx-muted)]">Retries once after the initial send. Meta-accepted messages and recipients who opted out are excluded.</p>
+                    <p id="broadcast-retry-hint" className="mt-2 text-xs text-[var(--nx-muted)]">Failed sends get one more try after this time. If Meta holds a marketing message back because that person already got too many, it is sent again up to 3 times, a day or more apart. Delivered messages and people who opted out are never retried.</p>
                   </div>
                 )}
                 {isRecurring && (

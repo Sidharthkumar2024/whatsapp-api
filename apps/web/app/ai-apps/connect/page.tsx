@@ -63,7 +63,7 @@ export default function ConnectAiAppPage() {
   const plain = "nx-workspace-button min-h-10 rounded-xl px-4";
   return (
     <main className="flex min-h-dvh items-center justify-center bg-[var(--nx-bg)] p-4">
-      <div className="w-full max-w-md rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-6 text-[var(--nx-text)]">
+      <div className="w-full max-w-md rounded-2xl border border-[var(--nx-border)] bg-white p-6 text-slate-950 [--nx-border:#e2e8f0] [--nx-muted:#475569] [--nx-surface:#fff] [--nx-text:#020617]">
         <h1 className="break-words text-xl font-semibold">{app ? `Connect ${app.appName}?` : "Connect an AI app"}</h1>
         {error && <p role="alert" className="mt-4 rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
         {step === "loading" && <p role="status" className="mt-3 text-sm text-[var(--nx-muted)]">Checking the request…</p>}

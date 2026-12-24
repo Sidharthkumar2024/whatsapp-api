@@ -15,6 +15,8 @@ import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { simulateFlow } from "../services/flow/simulator";
 import { listNodeTypes } from "../services/flow/nodes";
 import { generateFlowFromPrompt } from "../services/flow/flowGenerator.service";
+import { FLOW_LANGUAGES, flowLanguageSchema, translateFlow } from "../services/flow/flowTranslate.service";
+import { hasConfiguredAiClient } from "../services/ai.service";
 import { requireFeature } from "../services/features.service";
 import { summarizeFlowRuns } from "../services/flowAnalytics.service";
 import { listNativeChannelOptions, NATIVE_AI_CHANNELS } from "../services/aiAgentChannelBinding.service";
@@ -224,6 +226,33 @@ router.post(
     }
   },
 );
+
+// POST /flows/:id/translate — a translated copy, always an unpublished draft (ADR-134).
+router.post("/:id/translate", requirePermission(Permissions.FLOW_PUBLISH), async (req: RequestWithAuth, res, next) => {
+  try {
+    const { language } = z.object({ language: flowLanguageSchema }).strict().parse(req.body);
+    const source = await prisma.chatbotFlow.findFirst({ where: { id: req.params.id, tenantId: req.tenantId! } });
+    if (!source) throw flowNotFound();
+    if (!hasConfiguredAiClient()) throw new ApiError(ErrorCodes.CONFLICT, 409, "AI translation is not set up on this platform yet.");
+    const content = draftContent(source);
+    const result = await translateFlow(req.tenantId!, language, {
+      nodes: JSON.parse(content.nodes), fallbackMessage: content.fallbackMessage ?? null, trigger: content.trigger, triggerKeywords: content.triggerKeywords,
+    });
+    validateFlowDefinition({ nodes: result.nodes, edges: content.edges ? JSON.parse(content.edges) : undefined });
+    const label = ` (${FLOW_LANGUAGES[language].split(" (")[0]})`;
+    const created = await prisma.chatbotFlow.create({ data: {
+      tenantId: req.tenantId!, name: `${source.name.slice(0, 120 - label.length)}${label}`, description: source.description,
+      isActive: false, isPublished: false, whatsappEnabled: source.whatsappEnabled, timeoutMinutes: content.timeoutMinutes,
+      fallbackMessage: result.fallbackMessage, runLimits: source.runLimits ?? { ...DEFAULT_RUN_LIMITS },
+      trigger: content.trigger, triggerKeywords: result.triggerKeywords, nodes: JSON.stringify(result.nodes), edges: content.edges,
+    } });
+    await logAudit({
+      tenantId: req.tenantId!, userId: req.userId!, action: "CREATE", resource: "ChatbotFlow", resourceId: created.id,
+      newValues: { name: created.name, translatedFrom: source.id, language }, ...extractRequestMeta(req),
+    });
+    res.status(201).json({ success: true, data: { id: created.id, name: created.name, translated: result.translated, untranslated: result.untranslated, review: result.review } });
+  } catch (err) { next(err); }
+});
 
 // GET /flows/:id
 router.get(

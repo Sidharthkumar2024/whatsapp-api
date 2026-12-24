@@ -1,6 +1,7 @@
 "use client";
 
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import Link from "next/link";
 import { BookOpen, ExternalLink, Phone, RefreshCw, Settings2 } from "lucide-react";
 import { WHATSAPP_HISTORY_STATUSES, whatsAppHistoryDuration, whatsAppHistoryQuery, whatsAppHistoryStatus, whatsAppHistoryTone, type WhatsAppHistoryFilters, type WhatsAppHistoryResponse } from "@nexaflow/shared";
@@ -20,7 +21,7 @@ export default function WhatsAppCallsPage() {
   const { user, features, loading, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN", "TEAM_LEAD", "AGENT"] });
   const tenantId = user?.tenantId, userId = user?.id, role = user?.role;
   const account = useMemo<CallAccount | null>(() => tenantId && userId && role ? { key: `${tenantId}:${userId}:${role}`, tenantId, userId, role } : null, [tenantId, userId, role]);
-  if (loading || !user || !account) return <p role="status" className="p-6 text-sm text-[var(--nx-muted)]">Loading WhatsApp Calling…</p>;
+  if (loading || !user || !account) return <PortalLoading label="Loading WhatsApp Calling…" />;
   return <DashboardShell user={user} features={features} signOut={signOut}>
     <WhatsAppCallHistory key={account.key} account={account} />
   </DashboardShell>;

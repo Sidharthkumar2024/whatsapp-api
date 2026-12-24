@@ -6,6 +6,7 @@
 // see how they stack against peers without a manager surfacing it.
 
 import { useEffect, useMemo, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -110,7 +111,7 @@ export default function TeamPerformancePage() {
   }, [summary]);
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">{t("common.loading")}</div>;
+    return <PortalLoading />;
   }
 
   return (

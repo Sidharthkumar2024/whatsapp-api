@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import Link from "next/link";
 import { ArrowUpRight, Plus, RefreshCw } from "lucide-react";
 import { Permissions, RolePermissions, type Permission } from "@nexaflow/shared";
@@ -39,7 +40,7 @@ export default function KanbanPage() {
     required: true,
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD", "AGENT"],
   });
-  if (loading || !user) return <p className="p-5 text-sm text-[var(--nx-muted)]">Loading…</p>;
+  if (loading || !user) return <PortalLoading />;
   const can = (permission: Permission) => RolePermissions[user.role].includes(permission) && (!access || access.permissions.includes(permission));
   const canRead = can(Permissions.CONVERSATION_READ) && features?.crm !== false;
   return (

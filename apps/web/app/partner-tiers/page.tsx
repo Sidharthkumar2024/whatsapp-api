@@ -4,6 +4,7 @@
 // assign a tier to each partner, and set each plan's partner level.
 
 import { useCallback, useEffect, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -30,7 +31,7 @@ const toPaise = (rupees: string) => Math.max(0, Math.round(Number(rupees || 0) *
 type PageAuth = ReturnType<typeof useAuth> & { user: NonNullable<ReturnType<typeof useAuth>["user"]> };
 export default function PartnerTiersPage() {
   const auth = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
-  if (auth.loading || !auth.user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (auth.loading || !auth.user) return <PortalLoading />;
   return <PartnerTiersWorkspace key={platformActorUiKey(auth.user)} auth={{ ...auth, user: auth.user }} />;
 }
 function PartnerTiersWorkspace({ auth }: { auth: PageAuth }) {

@@ -6,6 +6,12 @@ const mocks = vi.hoisted(() => ({
   integrationUpdate: vi.fn(),
   secretUpdate: vi.fn(),
   transaction: vi.fn(),
+  linkFindFirst: vi.fn(),
+  linkUpsert: vi.fn(),
+  linkDeleteMany: vi.fn(),
+  contactFindUnique: vi.fn(),
+  contactUpdate: vi.fn(),
+  contactCreate: vi.fn(),
   contactFindMany: vi.fn(),
   resolveSecretValue: vi.fn(),
 }));
@@ -20,7 +26,8 @@ vi.mock("@nexaflow/db", async (importOriginal) => {
         findFirst: mocks.integrationFindFirst,
         update: mocks.integrationUpdate,
       },
-      contact: { findMany: mocks.contactFindMany },
+      contact: { findMany: mocks.contactFindMany, findUnique: mocks.contactFindUnique, update: mocks.contactUpdate, create: mocks.contactCreate },
+      integrationObjectLink: { findFirst: mocks.linkFindFirst, upsert: mocks.linkUpsert, deleteMany: mocks.linkDeleteMany },
       secretVaultEntry: { update: mocks.secretUpdate },
       $transaction: mocks.transaction,
     },
@@ -37,11 +44,11 @@ import {
   buildHubspotPayload,
   buildZohoPayload,
   splitName,
-  pushToHubspot,
   pullContactsFromCrm,
   syncAllContactsToCrm,
   syncContactToCrms,
 } from "./crmSync.service";
+import { CRM_CLIENTS, crmOrigin, soqlString } from "./crmClients";
 
 const contact = { name: "Asha Rao", phoneNumber: "+919812345678", email: "asha@example.com" };
 
@@ -67,9 +74,9 @@ describe("buildHubspotPayload", () => {
     });
   });
   it("omits email when absent", () => {
-    const p = buildHubspotPayload({ name: "Sam", phoneNumber: "+100" });
+    const p = buildHubspotPayload({ name: "Sam", phoneNumber: "+9198123456" });
     expect(p.properties).not.toHaveProperty("email");
-    expect(p.properties.phone).toBe("+100");
+    expect(p.properties.phone).toBe("+9198123456");
   });
 });
 
@@ -85,41 +92,105 @@ describe("buildZohoPayload", () => {
     expect(p.duplicate_check_fields).toEqual(["Email", "Phone"]);
   });
   it("falls back to phone for Last_Name and de-dupes on Phone only", () => {
-    const p = buildZohoPayload({ name: "", phoneNumber: "+100" });
-    expect(p.data[0].Last_Name).toBe("+100");
+    const p = buildZohoPayload({ name: "", phoneNumber: "+9198123456" });
+    expect(p.data[0].Last_Name).toBe("+9198123456");
     expect(p.duplicate_check_fields).toEqual(["Phone"]);
   });
 });
 
-describe("pushToHubspot", () => {
-  const realFetch = global.fetch;
+describe("CRM clients", () => {
   const fetchMock = vi.fn();
+  const cred = { token: "tok", config: { apiDomain: "https://acme.pipedrive.com" } };
+  beforeEach(() => { fetchMock.mockReset(); vi.stubGlobal("fetch", fetchMock); });
+  afterEach(() => vi.unstubAllGlobals());
+  const calls = () => fetchMock.mock.calls.map(([url, init]) => `${init.method ?? "GET"} ${url}`);
+
+  it("updates the HubSpot person with the same phone instead of adding another", async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ results: [{ id: "77" }] })).mockResolvedValueOnce(Response.json({ id: "77" }));
+    await expect(CRM_CLIENTS.HUBSPOT!.push(cred, contact, null)).resolves.toBe("77");
+    expect(calls()).toEqual(["POST https://api.hubapi.com/crm/v3/objects/contacts/search", "PATCH https://api.hubapi.com/crm/v3/objects/contacts/77"]);
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe("Bearer tok");
+  });
+  it("updates the HubSpot person named in an email conflict", async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ results: [] }))
+      .mockResolvedValueOnce(new Response('{"message":"Contact already exists. Existing ID: 501"}', { status: 409 }))
+      .mockResolvedValueOnce(Response.json({ id: "501" }));
+    await expect(CRM_CLIENTS.HUBSPOT!.push(cred, contact, null)).resolves.toBe("501");
+    expect(calls()[2]).toBe("PATCH https://api.hubapi.com/crm/v3/objects/contacts/501");
+  });
+  it("creates again when the remembered record was deleted, and reports other errors", async () => {
+    fetchMock.mockResolvedValueOnce(new Response("gone", { status: 404 })).mockResolvedValueOnce(Response.json({ results: [] })).mockResolvedValueOnce(Response.json({ id: "9" }));
+    await expect(CRM_CLIENTS.HUBSPOT!.push(cred, contact, "8")).resolves.toBe("9");
+    fetchMock.mockResolvedValueOnce(new Response("bad token", { status: 401 }));
+    await expect(CRM_CLIENTS.HUBSPOT!.push(cred, contact, "8")).rejects.toThrow("HubSpot 401");
+  });
+  it("reads the next HubSpot page and only recent changes when asked", async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ results: [{ id: "1", properties: { firstname: "Asha", phone: "+91 98123 45678" } }], paging: { next: { after: "abc" } } }));
+    const page = await CRM_CLIENTS.HUBSPOT!.page(cred, null, null);
+    expect(page).toMatchObject({ next: "abc", contacts: [{ remoteId: "1", phoneNumber: "+919812345678", name: "Asha" }] });
+    fetchMock.mockResolvedValueOnce(Response.json({ results: [] }));
+    await CRM_CLIENTS.HUBSPOT!.page(cred, "abc", new Date(1000));
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({ after: "abc", filterGroups: [{ filters: [{ value: "1000" }] }] });
+  });
+  it("reports a contact Zoho refuses inside a successful answer", async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ data: [{ status: "error", message: "duplicate data" }] }));
+    await expect(CRM_CLIENTS.ZOHO_CRM!.push({ token: "t", config: {} }, contact, null)).rejects.toThrow("duplicate data");
+  });
+  it("finds a Pipedrive person by phone and leaves their other numbers alone", async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ data: { items: [{ item: { id: 12 } }] } })).mockResolvedValueOnce(Response.json({ data: { id: 12 } }));
+    await expect(CRM_CLIENTS.PIPEDRIVE!.push(cred, contact, null)).resolves.toBe("12");
+    expect(calls()[0]).toContain("https://acme.pipedrive.com/api/v2/persons/search?term=%2B919812345678&fields=phone&exact_match=true");
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ name: "Asha Rao" });
+  });
+  it("reads Salesforce pages only from its own data path", async () => {
+    const sf = { token: "t", config: { apiDomain: "https://acme.my.salesforce.com" } };
+    fetchMock.mockResolvedValueOnce(Response.json({ records: [{ Id: "003", Name: "Asha", MobilePhone: "919812345678" }], nextRecordsUrl: "/services/data/v60.0/query/01g-2000" }));
+    await expect(CRM_CLIENTS.SALESFORCE!.page(sf, null, null)).resolves.toMatchObject({ next: "/services/data/v60.0/query/01g-2000", contacts: [{ remoteId: "003" }] });
+    await expect(CRM_CLIENTS.SALESFORCE!.page(sf, "https://attacker.test/", null)).rejects.toThrow("unexpected next page");
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(soqlString("O'Neil\\")).toBe("'O\\'Neil\\\\'");
+  });
+  it.each(["https://acme.pipedrive.com.attacker.test", "http://acme.pipedrive.com", "https://a@acme.pipedrive.com", "https://attackerpipedrive.com", undefined])("refuses the account address %s", (value) => {
+    expect(() => crmOrigin(value, ".pipedrive.com", "Pipedrive")).toThrow("Reconnect Pipedrive");
+  });
+});
+
+describe("two-way contact sync", () => {
+  const fetchMock = vi.fn();
+  const remote = (over = {}) => Response.json({ results: [{ id: "1", properties: { firstname: "Asha", lastname: "Rao", phone: "+919812345678", lastmodifieddate: "2026-12-20T00:00:00Z", ...over } }] });
   beforeEach(() => {
-    global.fetch = fetchMock as unknown as typeof fetch;
-    fetchMock.mockReset();
+    Object.values(mocks).forEach((m) => (m as ReturnType<typeof vi.fn>).mockReset());
+    fetchMock.mockReset(); vi.stubGlobal("fetch", fetchMock);
+    mocks.integrationFindFirst.mockResolvedValue({ id: "i1", tenantId: "t1", provider: "HUBSPOT", authMethod: "MANUAL", secretId: "s", config: {} });
+    mocks.resolveSecretValue.mockResolvedValue("tok");
   });
-  afterEach(() => {
-    global.fetch = realFetch;
-  });
+  afterEach(() => vi.unstubAllGlobals());
 
-  it("treats a 409 (already exists) as success", async () => {
-    fetchMock.mockResolvedValue(new Response("conflict", { status: 409 }));
-    const r = await pushToHubspot("tok", contact);
-    expect(r.ok).toBe(true);
+  it("keeps a name edited here when the CRM record has not changed since", async () => {
+    fetchMock.mockResolvedValue(remote());
+    mocks.contactFindUnique.mockResolvedValue({ id: "c1", name: "Asha R (VIP)", email: null });
+    mocks.linkFindFirst.mockResolvedValue({ remoteUpdatedAt: new Date("2026-12-20T00:00:00Z") });
+    await expect(pullContactsFromCrm("t1", "i1")).resolves.toMatchObject({ total: 1, updated: 0, skipped: 1, more: false });
+    expect(mocks.contactUpdate).not.toHaveBeenCalled();
   });
-
-  it("returns an error result on a 4xx (not 409)", async () => {
-    fetchMock.mockResolvedValue(new Response("bad token", { status: 401 }));
-    const r = await pushToHubspot("tok", contact);
-    expect(r.ok).toBe(false);
-    expect(r.error).toContain("HubSpot 401");
+  it("writes nothing when both sides already match, so syncs do not chase each other", async () => {
+    fetchMock.mockResolvedValue(remote());
+    mocks.contactFindUnique.mockResolvedValue({ id: "c1", name: "Asha Rao", email: null });
+    mocks.linkFindFirst.mockResolvedValue(null);
+    await pullContactsFromCrm("t1", "i1");
+    expect(mocks.contactUpdate).not.toHaveBeenCalled();
+    expect(mocks.linkUpsert).toHaveBeenCalledOnce();
   });
-
-  it("sends a Bearer token", async () => {
-    fetchMock.mockResolvedValue(new Response("{}", { status: 201 }));
-    await pushToHubspot("sekret", contact);
-    const [, init] = fetchMock.mock.calls[0];
-    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer sekret");
+  it("goes on after one contact cannot be saved", async () => {
+    fetchMock.mockResolvedValue(remote());
+    mocks.contactFindUnique.mockResolvedValue(null);
+    mocks.contactCreate.mockRejectedValue(new Error("unique"));
+    await expect(pullContactsFromCrm("t1", "i1")).resolves.toMatchObject({ failed: 1, created: 0 });
+  });
+  it("does not send web chat or username contacts as phone numbers", async () => {
+    mocks.contactFindMany.mockResolvedValue([{ id: "c", name: "Visitor", phoneNumber: "whatsapp:US.123", email: null }]);
+    await expect(syncAllContactsToCrm("t1", "i1")).resolves.toEqual({ total: 1, synced: 0, skipped: 1, failed: 0 });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 
@@ -144,11 +215,11 @@ describe("syncContactToCrms", () => {
   });
 
   it("pushes to a connected HubSpot and records sync health", async () => {
+    fetchMock.mockImplementation(async () => Response.json({ results: [] }));
     const integration = { id: "i1", provider: IntegrationProvider.HUBSPOT, secretId: "s1", config: null };
     mocks.integrationFindMany.mockResolvedValue([integration]);
     mocks.integrationFindFirst.mockResolvedValue(integration);
     mocks.resolveSecretValue.mockResolvedValue("hub-token");
-    fetchMock.mockResolvedValue(new Response("{}", { status: 201 }));
 
     const r = await syncContactToCrms("t1", contact);
     expect(r).toEqual([{ integrationId: "i1", provider: IntegrationProvider.HUBSPOT, ok: true }]);
@@ -265,7 +336,7 @@ describe("syncContactToCrms", () => {
     mocks.contactFindMany.mockResolvedValue([contact]);
     mocks.resolveSecretValue.mockResolvedValue(JSON.stringify({ accessToken: "test-access" }));
 
-    await expect(syncAllContactsToCrm("t1", "i2")).resolves.toEqual({ total: 1, synced: 0, failed: 1 });
+    await expect(syncAllContactsToCrm("t1", "i2")).resolves.toEqual({ total: 1, synced: 0, skipped: 0, failed: 1 });
     await expect(pullContactsFromCrm("t1", "i2")).rejects.toThrow("Unsupported Zoho CRM API origin");
     expect(fetchMock).not.toHaveBeenCalled();
   });

@@ -3402,3 +3402,40 @@ Those forms are gone; each channel has one "Connect now" button.
 - The "Feature previews" pages only described tools that could not be used. They are
   removed and old links open the dashboard.
 - The logo is now a vector (`nexadly-mark.svg`); the PNG sizes are exported from it.
+
+## ADR-130 — Ask Vani, portal loading and withheld-message retry (2026-12-24)
+
+- **Vani** is the product's own AI assistant (`workspaceAssistant.service.ts`). It answers from workspace data by voice or text. It reads and drafts; it never sends, calls or changes anything. Model output is Zod-checked.
+- Every portal shows a loading screen in the current theme instead of a blank page.
+- A broadcast message Meta withholds (error 131049) is tried again later by itself, for a limited number of attempts, and never for opted-out contacts.
+
+## ADR-131 — Feature switches, work queue, number health, announcements (2026-12-24)
+
+- A feature shows to a customer only when Super Admin allows it. Customers can then turn it off for themselves (`Tenant.customerFeaturesOff`); they can never turn on what the platform or plan refuses.
+- Super Admin gets a work queue of what waits for a person, a page for WhatsApp number health, and announcements to customers and partners.
+
+## ADR-132 — Connections without manual setup (2026-12-24)
+
+- CRMs (HubSpot, Zoho CRM, Pipedrive, Salesforce), Calendly and Slack connect by sign-in. WooCommerce connects by approving access in the store; its keys are used once to create webhooks and are not stored. Shopify webhooks are created right after sign-in. Each store or account keeps one connection when it is approved again.
+- Each sign-in needs the platform's own app and these settings: `HUBSPOT_*`, `ZOHO_*`, `PIPEDRIVE_CLIENT_ID/SECRET`, `SALESFORCE_CLIENT_ID/SECRET`, `CALENDLY_CLIENT_ID/SECRET`, `SLACK_CLIENT_ID/SECRET`. Redirect: `<API>/api/v1/integrations/oauth/<provider>/callback`. WooCommerce needs only a public HTTPS API address.
+- CRMs sync every few minutes by themselves, matching people by phone first. Automation tools receive only the events the customer picks. These tools still need the web address they give out.
+- Store phone numbers are read with the order's country. New triggers: cash on delivery, cancelled orders, Calendly booking and cancellation.
+
+## ADR-133 — AI credits are separate from message billing (2026-12-24)
+
+- **Context**: customers pay Meta for messages, so money added to the WhatsApp wallet paid for nothing.
+- **Decision**: `PlatformSetting.aiCreditsEnabled` (Super Admin, off by default) charges AI use to the `AI_CREDIT` wallet only. `WALLET_BILLING_ENABLED` stays off and direct Meta billing is untouched. Prices come from Credit rules (`ai.assistant`, `ai.chat_reply`, `ai.writing`, `ai.other`). The plan's `aiCreditsPerMonth` is added once per month as a ledger entry; unused credits stay. Calls on the customer's own AI key are not charged. A finished AI answer is always charged (as ADR-109).
+- Business users can add money only to a wallet that pays for something.
+
+
+## ADR-134 — One-click chatbot translation makes a draft copy
+
+**Decision.** `POST /flows/:id/translate` (FLOW_PUBLISH, `flows` feature) copies the saved chatbot into one of a fixed list of languages. The copy is always an unpublished draft; the original is never changed.
+
+**What the model sees.** Only the words a customer reads, picked from an allow-list of settings per step type. Step IDs, routes, variables, links, conditions, template names and AI instructions are never sent and cannot be changed by the answer. The answer is Zod-checked. A line stays in its original language when a placeholder or link changed, it is longer than WhatsApp allows, or it would repeat a button title; those steps are reported.
+
+**For the owner to check.** Conditions compare words, templates need Meta's approval per language, and AI instructions keep their language, so these steps are listed after a translation. Trigger words are translated too.
+
+**Cost.** Usage is logged as `chatbot_translation` and priced as `ai.writing`, one charge per call (about 40 lines or 3,000 characters).
+
+**Calendly.** Its sign-in requires PKCE (S256), so the connector now sends a code challenge and verifier.

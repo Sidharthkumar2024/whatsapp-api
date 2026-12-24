@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import Link from "next/link";
 import { PartnerShell } from "../../../src/components/PartnerShell";
 import { useAuth } from "../../../src/hooks/useAuth";
@@ -33,7 +34,7 @@ export default function PartnerPaymentGatewaysPage() {
     try { await api.post(`/api/v1/partner-merchant-gateways/${row.id}/disable`, {}); setNotice("New payments are off. Existing payments can still be reconciled."); await reload(); }
     catch (e) { setError(e instanceof ApiClientError ? e.message : "Unable to turn off new payments."); } finally { setBusy(false); }
   }
-  if (loading || !user) return <p className="p-8">Loading…</p>;
+  if (loading || !user) return <PortalLoading />;
   return <PartnerShell user={user} signOut={signOut}>
     <header className="mb-6"><h1 className="text-2xl font-semibold">Payment gateways</h1><p className="mt-2 text-sm text-[var(--nx-muted)]">Collect customer subscription payments in your own merchant account. Your Nexadly account costs are paid separately.</p></header>
     {!owner ? <p>Only the partner owner can manage merchant payments.</p> : <>

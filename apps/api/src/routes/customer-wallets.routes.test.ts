@@ -10,17 +10,17 @@ import { ApiError, UserRole, WalletType } from "@nexaflow/shared";
 import customerWallets from "./customer-wallets.routes";
 
 const mocks = vi.hoisted(() => ({
-  findWallet: vi.fn(), ensureWallet: vi.fn(), stripeRecharge: vi.fn(), razorpayRecharge: vi.fn(), bankRecharge: vi.fn(),
+  findWallet: vi.fn(), ensureWallet: vi.fn(), stripeRecharge: vi.fn(), razorpayRecharge: vi.fn(), bankRecharge: vi.fn(), setting: vi.fn(), adjust: vi.fn(),
 }));
 vi.mock("@nexaflow/db", async (importOriginal) => ({
   ...await importOriginal<typeof import("@nexaflow/db")>(),
-  prisma: { wallet: { findUnique: mocks.findWallet } },
+  prisma: { wallet: { findUnique: mocks.findWallet }, tenant: { findUnique: async () => ({ aiCreditsPerMonth: 300, status: "ACTIVE" }) }, platformSetting: { findUnique: mocks.setting }, creditRule: { findMany: async () => [] } },
 }));
 vi.mock("../middleware/auth", () => ({
   requireAuth: (_req: Request, _res: Response, next: NextFunction) => next(),
   requireTenantScope: (_req: Request, _res: Response, next: NextFunction) => next(),
 }));
-vi.mock("../services/wallet.service", () => ({ ensureWallet: mocks.ensureWallet, updateWalletSettings: vi.fn() }));
+vi.mock("../services/wallet.service", () => ({ ensureWallet: mocks.ensureWallet, updateWalletSettings: vi.fn(), adjustWalletIdempotent: mocks.adjust }));
 vi.mock("../services/paymentOrder.service", () => ({ initiateStripeRecharge: mocks.stripeRecharge, initiateRazorpayRecharge: mocks.razorpayRecharge }));
 vi.mock("../services/rechargeRequest.service", () => ({ createRechargeRequest: mocks.bankRecharge, listRechargeRequests: vi.fn() }));
 
@@ -123,7 +123,7 @@ describe("rechargeSchema", () => {
   });
 });
 
-describe("Customer AI wallet retirement", () => {
+describe("Customer AI wallet", () => {
   let server: Server;
   let base: string;
   const primaryWallet = { id: "whatsapp-wallet", type: WalletType.WHATSAPP_USAGE };
@@ -162,9 +162,10 @@ describe("Customer AI wallet retirement", () => {
   it("keeps existing balances readable without provisioning a new customer AI wallet", async () => {
     const primary = { ...primaryWallet, ...savedMethodStatus };
     const ai = { ...existingAiWallet, ...savedMethodStatus };
+    const off = { aiCreditsEnabled: false, messageBillingEnabled: false, monthlyAiCredits: 0, aiPrices: [] };
     const first = await fetch(base);
     expect(first.status).toBe(200);
-    expect((await first.json()).data).toEqual({ wallets: [primary], primaryWallet: primary, aiWallet: null });
+    expect((await first.json()).data).toEqual({ wallets: [primary], primaryWallet: primary, aiWallet: null, ...off });
     expect(mocks.ensureWallet).toHaveBeenCalledTimes(1);
     expect(mocks.ensureWallet).toHaveBeenCalledWith("tenant-a", WalletType.WHATSAPP_USAGE);
     expect(mocks.findWallet).toHaveBeenCalledWith({ where: { tenantId_type: { tenantId: "tenant-a", type: WalletType.AI_CREDIT } } });
@@ -172,14 +173,14 @@ describe("Customer AI wallet retirement", () => {
     mocks.findWallet.mockResolvedValue({ ...existingAiWallet, autoRechargePaymentMethodToken: "legacy-token", autoRechargePaymentMethodBinding: "stale-binding" });
     const legacy = await fetch(base);
     const legacyAiWallet = { ...ai, autoRechargePaymentMethodNeedsVerification: true };
-    expect((await legacy.json()).data).toEqual({ wallets: [primary, legacyAiWallet], primaryWallet: primary, aiWallet: legacyAiWallet });
+    expect((await legacy.json()).data).toEqual({ wallets: [primary, legacyAiWallet], primaryWallet: primary, aiWallet: legacyAiWallet, ...off });
   });
 
   it.each([
     ["/recharge", { gateway: "RAZORPAY", idempotencyKey: "wallet-fixture-razorpay" }],
     ["/recharge", { gateway: "STRIPE", idempotencyKey: "wallet-fixture-stripe" }],
     ["/recharge-requests", { reference: "wallet-fixture-transfer" }],
-  ])("rejects a new customer AI top-up at %s before creating a payment", async (path, options) => {
+  ])("rejects an AI top-up at %s while AI credits are off", async (path, options) => {
     const response = await fetch(`${base}${path}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -189,5 +190,29 @@ describe("Customer AI wallet retirement", () => {
     expect(mocks.stripeRecharge).not.toHaveBeenCalled();
     expect(mocks.razorpayRecharge).not.toHaveBeenCalled();
     expect(mocks.bankRecharge).not.toHaveBeenCalled();
+  });
+
+  it("refuses money for the WhatsApp wallet, which pays for nothing while Meta bills directly", async () => {
+    const response = await fetch(`${base}/recharge`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ amount: 5000, idempotencyKey: "wallet-fixture-usage" }) });
+    expect(response.status).toBe(403);
+    expect((await response.json()).message).toContain("Meta bills your WhatsApp messages directly");
+    expect(mocks.razorpayRecharge).not.toHaveBeenCalled();
+  });
+
+  it("shows AI credits first, adds the monthly credits and accepts a top-up once they are on", async () => {
+    const { setAiCreditsEnabled } = await import("../services/aiCredits.service");
+    const { prisma } = await import("@nexaflow/db");
+    Object.assign(prisma.platformSetting, { upsert: vi.fn() });
+    await setAiCreditsEnabled(true);
+    try {
+      mocks.ensureWallet.mockImplementation(async (_tenant: string, type: WalletType) => type === WalletType.AI_CREDIT ? existingAiWallet : primaryWallet);
+      const data = (await (await fetch(base)).json()).data;
+      expect(data).toMatchObject({ aiCreditsEnabled: true, monthlyAiCredits: 300, primaryWallet: { id: "ai-wallet" } });
+      expect(data.aiPrices).toHaveLength(4);
+      expect(mocks.adjust).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "tenant-a", amountCredits: 300, referenceType: "PlanAiCredits" }));
+      mocks.bankRecharge.mockResolvedValue({ id: "request" });
+      await fetch(`${base}/recharge-requests`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ amount: 5000, walletType: WalletType.AI_CREDIT, reference: "bank-ref" }) });
+      expect(mocks.bankRecharge).toHaveBeenCalledWith(expect.objectContaining({ walletType: WalletType.AI_CREDIT }));
+    } finally { await setAiCreditsEnabled(false); }
   });
 });

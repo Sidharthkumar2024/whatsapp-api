@@ -5,6 +5,7 @@
 // cancel a single unpaid earning (e.g. after a refund).
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -23,7 +24,7 @@ const money = (minor: number, currency: string) =>
 
 export default function CustomerReferralsAdminPage() {
   const auth = useAuth({ required: true, roles: ["SUPER_ADMIN"] });
-  if (auth.loading || !auth.user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (auth.loading || !auth.user) return <PortalLoading />;
   return <CustomerReferralsWorkspace key={platformActorUiKey(auth.user)} auth={{ ...auth, user: auth.user }} />;
 }
 function CustomerReferralsWorkspace({ auth }: { auth: ReturnType<typeof useAuth> & { user: NonNullable<ReturnType<typeof useAuth>["user"]> } }) {

@@ -6,6 +6,7 @@
 // it shows on, and CSV import/export.
 
 import * as Dialog from "@radix-ui/react-dialog";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { type ChangeEvent, type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowLeft, ArrowUp, Download, FileText, Image, Link2, Plus, Smile, Trash2, Upload, Video, Volume2, X } from "lucide-react";
 import Link from "next/link";
@@ -370,7 +371,7 @@ export default function QuickRepliesPage() {
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
   const q = search.trim().toLowerCase();
   const shown = (items ?? []).filter((reply) => !q || [reply.shortcut, reply.title, ...stepsOf(reply).flatMap(({ text, caption }) => [text, caption])]
     .some((value) => value?.toLowerCase().includes(q)));

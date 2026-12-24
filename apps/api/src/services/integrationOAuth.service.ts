@@ -14,6 +14,9 @@ import { ApiError, ErrorCodes, Permissions, RolePermissions } from "@nexaflow/sh
 import { decryptTokenIfNeeded, encryptToken } from "../lib/tokenCrypto";
 import { shopifyBindingProof, shopifyDomain } from "../lib/shopifyDomain";
 import { normalizeZohoAccountsUrl, resolveZohoCrmApiOrigin } from "../lib/zohoDomains";
+import { DEFAULT_AUTOMATION_EVENTS } from "./automationConnector.service";
+import { normalizeStoreUrl, publicApiBase, setupCalendlyWebhook, setupWooWebhooks, wooAuthorizeUrl } from "./oneClickConnect.service";
+import { crmOrigin } from "./crmClients";
 import { getApiUrl, getWebUrl } from "./platformSettings.service";
 
 const STATE_TTL_MS = 10 * 60 * 1000;
@@ -29,6 +32,11 @@ export const OAUTH_CONNECTOR_PROVIDERS = [
   IntegrationProvider.HUBSPOT,
   IntegrationProvider.ZOHO_CRM,
   IntegrationProvider.SHOPIFY,
+  IntegrationProvider.PIPEDRIVE,
+  IntegrationProvider.SALESFORCE,
+  IntegrationProvider.WOOCOMMERCE,
+  IntegrationProvider.CALENDLY,
+  IntegrationProvider.SLACK,
 ] as const;
 
 type OAuthProvider = (typeof OAUTH_CONNECTOR_PROVIDERS)[number];
@@ -91,6 +99,17 @@ function zohoCredentials() {
   return { clientId, clientSecret };
 }
 
+const APP_NAMES = { PIPEDRIVE: "Pipedrive", SALESFORCE: "Salesforce", CALENDLY: "Calendly", SLACK: "Slack" } as const;
+
+function appCredentials(provider: keyof typeof APP_NAMES) {
+  const clientId = envCredential(`${provider}_CLIENT_ID`);
+  const clientSecret = envCredential(`${provider}_CLIENT_SECRET`);
+  if (!clientId || !clientSecret) {
+    throw new ApiError(ErrorCodes.CONFLICT, 409, `${APP_NAMES[provider]} OAuth is not configured.`);
+  }
+  return { clientId, clientSecret };
+}
+
 function shopifyCredentials() {
   const clientId = envCredential("SHOPIFY_CLIENT_ID");
   const clientSecret = envCredential("SHOPIFY_CLIENT_SECRET");
@@ -112,7 +131,7 @@ function normalizeShopDomain(raw: string) {
   return value;
 }
 
-async function callbackUrl(kind: "google" | "hubspot" | "zoho" | "shopify") {
+async function callbackUrl(kind: "google" | "hubspot" | "zoho" | "shopify" | "pipedrive" | "salesforce" | "calendly" | "slack") {
   const base = (await getApiUrl()).replace(/\/+$/, "");
   return `${base}/api/v1/integrations/oauth/${kind}/callback`;
 }
@@ -142,7 +161,8 @@ async function createState(args: {
 }
 
 function requiresBrowserBinding(provider: IntegrationProvider): boolean {
-  return provider === "SHOPIFY" || provider === "GOOGLE_SHEETS" || provider === "GOOGLE_CALENDAR";
+  return provider === "SHOPIFY" || provider === "GOOGLE_SHEETS" || provider === "GOOGLE_CALENDAR" ||
+    provider === "PIPEDRIVE" || provider === "SALESFORCE" || provider === "CALENDLY" || provider === "SLACK";
 }
 
 async function createBoundState(args: Parameters<typeof createState>[0], redirectUri: string) {
@@ -169,6 +189,10 @@ export function connectorOAuthReadiness() {
     HUBSPOT: configured(process.env.HUBSPOT_CLIENT_ID) && configured(process.env.HUBSPOT_CLIENT_SECRET),
     ZOHO_CRM: configured(process.env.ZOHO_CLIENT_ID) && configured(process.env.ZOHO_CLIENT_SECRET),
     SHOPIFY: configured(process.env.SHOPIFY_CLIENT_ID) && configured(process.env.SHOPIFY_CLIENT_SECRET),
+    PIPEDRIVE: configured(process.env.PIPEDRIVE_CLIENT_ID) && configured(process.env.PIPEDRIVE_CLIENT_SECRET),
+    SALESFORCE: configured(process.env.SALESFORCE_CLIENT_ID) && configured(process.env.SALESFORCE_CLIENT_SECRET),
+    CALENDLY: configured(process.env.CALENDLY_CLIENT_ID) && configured(process.env.CALENDLY_CLIENT_SECRET),
+    SLACK: configured(process.env.SLACK_CLIENT_ID) && configured(process.env.SLACK_CLIENT_SECRET),
   };
 }
 
@@ -254,6 +278,52 @@ export async function startIntegrationOAuth(args: {
       state,
     });
     return { authorizationUrl: `${accountsUrl}/oauth/v2/auth?${params.toString()}` };
+  }
+  if (args.provider === IntegrationProvider.WOOCOMMERCE) {
+    // The store sends its keys to our server, so the one-time state is the
+    // only thing that ties the answer to this workspace.
+    const storeUrl = normalizeStoreUrl(args.config?.shopDomain);
+    await publicApiBase();
+    metadata.shopDomain = storeUrl;
+    metadata.config = { shopDomain: storeUrl };
+    metadata.syncMode = "IMPORT";
+    return { authorizationUrl: await wooAuthorizeUrl(storeUrl, await createState({ ...args, metadata })) };
+  }
+  if (args.provider === IntegrationProvider.CALENDLY || args.provider === IntegrationProvider.SLACK) {
+    const slack = args.provider === IntegrationProvider.SLACK;
+    const creds = appCredentials(slack ? "SLACK" : "CALENDLY");
+    if (!slack) await publicApiBase();
+    metadata.syncMode = slack ? "EXPORT" : "IMPORT";
+    const redirectUri = await callbackUrl(slack ? "slack" : "calendly");
+    // Calendly refuses a sign-in without PKCE.
+    const verifier = slack ? undefined : crypto.randomBytes(48).toString("base64url");
+    const browserCookie = await createBoundState({ ...args, metadata, codeVerifier: verifier }, redirectUri);
+    const params = new URLSearchParams({
+      client_id: creds.clientId, redirect_uri: redirectUri, state: browserCookie.state,
+      ...(verifier
+        ? { response_type: "code", code_challenge_method: "S256", code_challenge: crypto.createHash("sha256").update(verifier).digest("base64url") }
+        : { scope: "incoming-webhook" }),
+    });
+    return { authorizationUrl: `${slack ? "https://slack.com/oauth/v2/authorize" : "https://auth.calendly.com/oauth/authorize"}?${params.toString()}`, browserCookie };
+  }
+  if (args.provider === IntegrationProvider.PIPEDRIVE) {
+    // Pipedrive takes the permissions from the app's own settings.
+    const creds = appCredentials("PIPEDRIVE");
+    const redirectUri = await callbackUrl("pipedrive");
+    const browserCookie = await createBoundState({ ...args, metadata }, redirectUri);
+    const params = new URLSearchParams({ client_id: creds.clientId, redirect_uri: redirectUri, state: browserCookie.state });
+    return { authorizationUrl: `https://oauth.pipedrive.com/oauth/authorize?${params.toString()}`, browserCookie };
+  }
+  if (args.provider === IntegrationProvider.SALESFORCE) {
+    const creds = appCredentials("SALESFORCE");
+    const verifier = crypto.randomBytes(48).toString("base64url");
+    const redirectUri = await callbackUrl("salesforce");
+    const browserCookie = await createBoundState({ ...args, metadata, codeVerifier: verifier }, redirectUri);
+    const params = new URLSearchParams({
+      client_id: creds.clientId, redirect_uri: redirectUri, response_type: "code", scope: "api refresh_token", state: browserCookie.state,
+      code_challenge: crypto.createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256",
+    });
+    return { authorizationUrl: `https://login.salesforce.com/services/oauth2/authorize?${params.toString()}`, browserCookie };
   }
   if (args.provider === IntegrationProvider.SHOPIFY) {
     const creds = shopifyCredentials();
@@ -356,6 +426,11 @@ async function saveOAuthIntegration(args: {
   externalAccountLabel?: string;
   extraConfig?: Record<string, unknown>;
   shopifyBinding?: { domain: string; proof: string };
+  /** Kept as the whole credential instead of the token bundle. */
+  rawSecret?: string;
+  extraSecret?: Record<string, string>;
+  /** Signing in to the same account again renews that connection. */
+  sameAccount?: boolean;
 }) {
   const metadata = args.state.metadata as OAuthMetadata;
   const expiresAt = args.expiresIn
@@ -369,6 +444,7 @@ async function saveOAuthIntegration(args: {
     ...(args.shopifyBinding ? {
       shopDomain: args.shopifyBinding.domain, shopifyProof: args.shopifyBinding.proof,
     } : {}),
+    ...args.extraSecret,
   };
   const save = async (tx: Prisma.TransactionClient) => {
     let previousId: string | undefined;
@@ -407,6 +483,12 @@ async function saveOAuthIntegration(args: {
         if (!upgrade || upgrade.id !== previousId) throw new ApiError(ErrorCodes.CONFLICT, 409, "The Shopify connection changed during discount authorization. Start again.");
       }
     }
+    if (args.sameAccount && args.externalAccountLabel) {
+      previousId = (await tx.integration.findFirst({
+        where: { tenantId: args.state.tenantId, provider: args.state.provider, authMethod: "OAUTH", externalAccountLabel: args.externalAccountLabel },
+        orderBy: { createdAt: "asc" }, select: { id: true },
+      }))?.id;
+    }
     await assertIntegrationConnectionCapacity(tx, args.state.tenantId, args.state.provider, previousId);
     const secret = await tx.secretVaultEntry.create({
       data: {
@@ -414,7 +496,7 @@ async function saveOAuthIntegration(args: {
         tenantId: args.state.tenantId,
         provider: SecretProvider.CUSTOM,
         label: `${args.state.provider} OAuth`,
-        ciphertext: encryptToken(JSON.stringify(secretPayload)),
+        ciphertext: encryptToken(args.rawSecret ?? JSON.stringify(secretPayload)),
         last4: args.accessToken.slice(-4),
         metadata: JSON.stringify({ kind: "INTEGRATION_OAUTH", provider: args.state.provider }),
         status: SecretStatus.ACTIVE,
@@ -435,6 +517,8 @@ async function saveOAuthIntegration(args: {
       authMethod: "OAUTH",
       syncMode: args.shopifyBinding ? "IMPORT" : (metadata.syncMode ?? "BIDIRECTIONAL"),
       tokenExpiresAt: expiresAt,
+      error: null,
+      consecutiveFailures: 0,
       lastAuthenticatedAt: new Date(),
       nextSyncAt: new Date(),
       createdByUserId: args.state.userId,
@@ -515,6 +599,126 @@ export async function completeHubspotOAuth(args: { state: string; code: string }
     accessToken: token.access_token,
     refreshToken: typeof token.refresh_token === "string" ? token.refresh_token : undefined,
     expiresIn: typeof token.expires_in === "number" ? token.expires_in : 1800,
+  });
+}
+
+/** WooCommerce posts the store's new keys here after the owner approves. */
+export async function completeWooConnection(args: { state: string; consumerKey: string; consumerSecret: string }) {
+  const state = await consumeState(args.state, [IntegrationProvider.WOOCOMMERCE]);
+  const storeUrl = normalizeStoreUrl((state.metadata as OAuthMetadata).shopDomain);
+  const webhookSecret = crypto.randomBytes(32).toString("hex");
+  const integration = await saveOAuthIntegration({
+    state, accessToken: webhookSecret, rawSecret: webhookSecret, externalAccountLabel: storeUrl.replace("https://", ""),
+    extraConfig: { shopDomain: storeUrl }, sameAccount: true,
+  });
+  await setupWooWebhooks({ tenantId: state.tenantId, integrationId: integration.id, storeUrl, consumerKey: args.consumerKey, consumerSecret: args.consumerSecret, webhookSecret });
+  return integration;
+}
+
+export async function completeCalendlyOAuth(args: { state: string; code: string; browserNonce: string }) {
+  const state = await consumeState(args.state, [IntegrationProvider.CALENDLY], args.browserNonce);
+  const creds = appCredentials("CALENDLY");
+  const verifier = state.codeVerifierEncrypted ? decryptTokenIfNeeded(state.codeVerifierEncrypted) : null;
+  if (!verifier) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "The Calendly sign-in expired. Start again.");
+  const token = await tokenJson(await fetch("https://auth.calendly.com/oauth/token", {
+    method: "POST",
+    redirect: "error",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      authorization: `Basic ${Buffer.from(`${creds.clientId}:${creds.clientSecret}`).toString("base64")}`,
+    },
+    body: new URLSearchParams({ grant_type: "authorization_code", code: args.code, redirect_uri: await callbackUrl("calendly"), client_id: creds.clientId, code_verifier: verifier }).toString(),
+    signal: AbortSignal.timeout(20_000),
+  }));
+  const { access_token: accessToken, owner: user, organization } = token;
+  if (typeof accessToken !== "string" || typeof user !== "string" || typeof organization !== "string") {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Calendly did not return the account details.");
+  }
+  const signingKey = crypto.randomBytes(32).toString("hex");
+  const integration = await saveOAuthIntegration({
+    state, accessToken, refreshToken: typeof token.refresh_token === "string" ? token.refresh_token : undefined,
+    expiresIn: typeof token.expires_in === "number" ? token.expires_in : 7200,
+    externalAccountLabel: user.split("/").pop(), extraSecret: { signingKey }, sameAccount: true,
+  });
+  await setupCalendlyWebhook({ tenantId: state.tenantId, integrationId: integration.id, accessToken, user, organization, signingKey });
+  return integration;
+}
+
+export async function completeSlackOAuth(args: { state: string; code: string; browserNonce: string }) {
+  const state = await consumeState(args.state, [IntegrationProvider.SLACK], args.browserNonce);
+  const creds = appCredentials("SLACK");
+  const token = await tokenJson(await fetch("https://slack.com/api/oauth.v2.access", {
+    method: "POST",
+    redirect: "error",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ code: args.code, client_id: creds.clientId, client_secret: creds.clientSecret, redirect_uri: await callbackUrl("slack") }).toString(),
+    signal: AbortSignal.timeout(20_000),
+  }));
+  const hook = token.incoming_webhook as { url?: unknown; channel?: unknown } | undefined;
+  const team = token.team as { name?: unknown } | undefined;
+  if (token.ok !== true || typeof hook?.url !== "string" || !hook.url.startsWith("https://hooks.slack.com/")) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Slack did not return a channel to post to.");
+  }
+  // Only the channel's own address is kept; the bot token is not needed.
+  return saveOAuthIntegration({
+    state, accessToken: hook.url, rawSecret: hook.url, sameAccount: true,
+    externalAccountLabel: [team?.name, hook.channel].filter((part) => typeof part === "string" && part).join(" · ") || "Slack",
+    extraConfig: { events: [...DEFAULT_AUTOMATION_EVENTS] },
+  });
+}
+
+export async function completePipedriveOAuth(args: { state: string; code: string; browserNonce: string }) {
+  const state = await consumeState(args.state, [IntegrationProvider.PIPEDRIVE], args.browserNonce);
+  const creds = appCredentials("PIPEDRIVE");
+  const token = await tokenJson(await fetch("https://oauth.pipedrive.com/oauth/token", {
+    method: "POST",
+    redirect: "error",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      authorization: `Basic ${Buffer.from(`${creds.clientId}:${creds.clientSecret}`).toString("base64")}`,
+    },
+    body: new URLSearchParams({ grant_type: "authorization_code", code: args.code, redirect_uri: await callbackUrl("pipedrive") }).toString(),
+    signal: AbortSignal.timeout(20_000),
+  }));
+  if (typeof token.access_token !== "string") throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Pipedrive access token missing.");
+  const apiDomain = crmOrigin(token.api_domain, ".pipedrive.com", "Pipedrive");
+  return saveOAuthIntegration({
+    state,
+    accessToken: token.access_token,
+    refreshToken: typeof token.refresh_token === "string" ? token.refresh_token : undefined,
+    expiresIn: typeof token.expires_in === "number" ? token.expires_in : 3600,
+    externalAccountLabel: new URL(apiDomain).hostname,
+    extraConfig: { apiDomain },
+    sameAccount: true,
+  });
+}
+
+export async function completeSalesforceOAuth(args: { state: string; code: string; browserNonce: string }) {
+  const state = await consumeState(args.state, [IntegrationProvider.SALESFORCE], args.browserNonce);
+  const creds = appCredentials("SALESFORCE");
+  const verifier = state.codeVerifierEncrypted ? decryptTokenIfNeeded(state.codeVerifierEncrypted) : null;
+  if (!verifier) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Salesforce PKCE verifier is unavailable.");
+  const token = await tokenJson(await fetch("https://login.salesforce.com/services/oauth2/token", {
+    method: "POST",
+    redirect: "error",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code", code: args.code, client_id: creds.clientId, client_secret: creds.clientSecret,
+      redirect_uri: await callbackUrl("salesforce"), code_verifier: verifier,
+    }).toString(),
+    signal: AbortSignal.timeout(20_000),
+  }));
+  if (typeof token.access_token !== "string") throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Salesforce access token missing.");
+  const apiDomain = crmOrigin(token.instance_url, ".salesforce.com", "Salesforce");
+  return saveOAuthIntegration({
+    state,
+    accessToken: token.access_token,
+    refreshToken: typeof token.refresh_token === "string" ? token.refresh_token : undefined,
+    // Salesforce does not say when a token ends; refresh it every hour.
+    expiresIn: 3600,
+    externalAccountLabel: new URL(apiDomain).hostname,
+    extraConfig: { apiDomain },
+    sameAccount: true,
   });
 }
 

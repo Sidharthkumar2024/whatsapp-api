@@ -5,6 +5,7 @@
 // tickets, reply as support, add internal notes, and escalate/resolve/close.
 
 import { useCallback, useEffect, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import Link from "next/link";
 import { LifeBuoy, RefreshCw, Search } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -191,7 +192,7 @@ export default function PlatformSupportPage() {
   }, [user, workspaceSearch, workspaceRetry]);
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading…</div>;
+    return <PortalLoading />;
   }
   const canManage = user.platformRole == null || ["OWNER", "OPERATIONS", "SUPPORT"].includes(user.platformRole);
 

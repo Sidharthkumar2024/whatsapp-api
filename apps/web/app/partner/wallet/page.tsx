@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { PartnerShell } from "../../../src/components/PartnerShell";
@@ -70,7 +71,7 @@ export default function PartnerWalletPage() {
     setRefresh((value) => value + 1);
   }, []);
 
-  if (loading || !user) return <p role="status" className="p-6 text-sm text-[var(--nx-muted)]">Loading partner wallet…</p>;
+  if (loading || !user) return <PortalLoading label="Loading partner wallet…" />;
   const canTopUp = (user.partnerRole ?? "OWNER") === "OWNER" && !isImpersonating(tokenStore.getAccess());
 
   return (

@@ -9,6 +9,7 @@
 // useful surfaces.
 
 import Link from "next/link";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, RefreshCw } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -92,7 +93,7 @@ export default function OnboardingPage() {
   }, [refresh, user?.id, user?.tenantId]);
 
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">{t("common.loading")}</div>;
+    return <PortalLoading />;
   }
 
   const progressPct = status

@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { AUTOMATION_EVENTS, AUTOMATION_PROVIDERS, DEFAULT_AUTOMATION_EVENTS } from "./automationConnector.service";
 import { prisma, IntegrationProvider, IntegrationStatus } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { assertIntegrationConnectionCapacity } from "./planConnectionLimits.service";
@@ -70,6 +72,14 @@ export async function listIntegrations(tenantId: string, status?: IntegrationSta
   return rows.map(toSafeIntegration);
 }
 
+/** Only events a connection can really send may be saved. */
+function automationConfig(config: Record<string, unknown>) {
+  if (config.events !== undefined && !z.array(z.enum(AUTOMATION_EVENTS)).max(AUTOMATION_EVENTS.length).safeParse(config.events).success) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose the events to send from the list.");
+  }
+  return config;
+}
+
 /** Verify a secretId (if given) belongs to the same tenant's vault. */
 async function assertSecretOwned(tenantId: string, secretId?: string | null) {
   if (!secretId) return;
@@ -102,6 +112,9 @@ export async function connectIntegration(tenantId: string, input: ConnectInput) 
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Unknown integration provider.");
   }
   await assertSecretOwned(tenantId, input.secretId);
+  const config = (AUTOMATION_PROVIDERS as readonly IntegrationProvider[]).includes(input.provider)
+    ? automationConfig({ events: [...DEFAULT_AUTOMATION_EVENTS], ...((input.config ?? {}) as Record<string, unknown>) })
+    : input.config;
 
   const row = await prisma.$transaction(async tx => {
     await assertIntegrationConnectionCapacity(tx, tenantId, input.provider);
@@ -110,7 +123,7 @@ export async function connectIntegration(tenantId: string, input: ConnectInput) 
       tenantId,
       provider: input.provider,
       label: input.label?.trim() || connector.name,
-      config: (input.config ?? undefined) as object | undefined,
+      config: (config ?? undefined) as object | undefined,
       secretId: input.secretId ?? null,
       externalAccountLabel: input.externalAccountLabel?.trim() || null,
       status: IntegrationStatus.CONNECTED,
@@ -165,6 +178,7 @@ export async function updateIntegration(
     if (!secret) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Reconnect this integration to activate it.");
   }
   if (input.secretId !== undefined) await assertSecretOwned(tenantId, input.secretId);
+  if (input.config && (AUTOMATION_PROVIDERS as readonly IntegrationProvider[]).includes(existing.provider)) automationConfig(input.config as Record<string, unknown>);
   const row = await prisma.$transaction(async tx => {
     await lockPlanConnectionTenant(tx, tenantId);
     const current = await tx.integration.findFirst({ where: { id, tenantId }, select: { status: true, provider: true } });

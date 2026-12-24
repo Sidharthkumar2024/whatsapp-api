@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { Permissions, RolePermissions } from "@nexaflow/shared";
 import { useCustomerTextAi } from "../../src/hooks/useCustomerTextAi";
 import { CustomerAiSetupNotice } from "../../src/components/CustomerAiSetupNotice";
@@ -80,7 +81,7 @@ export default function AiStudioPage() {
     catch { setNotice("Copy was blocked. Select the draft text and copy it manually."); }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">{t("common.loading")}</div>;
+  if (loading || !user) return <PortalLoading />;
 
   return (
     <DashboardShell user={user} features={features} signOut={signOut}>

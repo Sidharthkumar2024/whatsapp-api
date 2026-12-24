@@ -576,7 +576,7 @@ test("customer menu and Billing expose payment history without AI credit purchas
   await expect(page.getByRole("button", { name: "Notifications" })).toHaveCount(0);
   await expect(page.getByText("Unlock AI Receptionist")).toHaveCount(0);
   await page.getByRole("link", { name: "View payment history" }).click();
-  await expect(page.getByRole("heading", { name: "Payment history & wallet" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Wallet & AI credits" })).toBeVisible();
   await expect(page.getByText("WhatsApp Usage Wallet ledger")).toBeVisible();
   await expect(page.getByText("AI Credit Wallet")).toHaveCount(0);
   await expect(page.getByText("Buy credits")).toHaveCount(0);

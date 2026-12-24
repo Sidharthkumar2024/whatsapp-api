@@ -20,7 +20,12 @@ import { shopifyDomain } from "../lib/shopifyDomain";
 import { handleIncomingDelivery } from "../services/incomingWebhook.service";
 import { handlePaymentLinkWebhook } from "../services/paymentLinkWebhook.service";
 import { sendTemplateToPhone } from "../services/templateSend.service";
+import { ApiError } from "@nexaflow/shared";
+import { extractRequestMeta, logAudit } from "../services/audit.service";
+import { completeWooConnection } from "../services/integrationOAuth.service";
+import { verifyCalendlySignature, wooKeysSchema } from "../services/oneClickConnect.service";
 import {
+  handleCalendlyEvent,
   handleShiprocketTrackingEvent,
   handleShopifyEvent,
   handleWooEvent,
@@ -49,6 +54,43 @@ function signatureOk(args: {
   // production so local/dev testing works without vault setup.
   return process.env.NODE_ENV !== "production";
 }
+
+// WooCommerce sends the approved store's keys here (ADR-132). The one-time
+// user_id we made is the proof; it works once and for ten minutes.
+router.post("/oauth/woocommerce", async (req: Request, res: Response) => {
+  const keys = wooKeysSchema.safeParse(req.body);
+  if (!keys.success) {
+    res.status(400).json({ success: false, error: "The store sent incomplete details." });
+    return;
+  }
+  try {
+    const integration = await completeWooConnection({ state: keys.data.user_id, consumerKey: keys.data.consumer_key, consumerSecret: keys.data.consumer_secret });
+    await logAudit({
+      tenantId: integration.tenantId, userId: integration.createdByUserId!, action: "CREATE", resource: "IntegrationOAuthConnection",
+      resourceId: integration.id, newValues: { provider: "WOOCOMMERCE", authMethod: "OAUTH" }, ...extractRequestMeta(req),
+    });
+    res.status(200).json({ success: true });
+  } catch (error) {
+    const status = error instanceof ApiError ? error.statusCode : 503;
+    console.error("[integration-events] WooCommerce connection failed", error instanceof Error ? error.message : "UnknownError");
+    res.status(status).json({ success: false, error: error instanceof ApiError ? error.message : "Unable to connect the store." });
+  }
+});
+
+router.post("/calendly/:integrationId", async (req: Request, res: Response) => {
+  try {
+    const integration = await resolveIntegrationForEvent(req.params.integrationId, "CALENDLY");
+    // 410 makes Calendly remove a subscription that nobody owns any more.
+    if (!integration) return void res.status(410).json({ success: false, error: "Unknown integration." });
+    if (!verifyCalendlySignature((req as RawBodyRequest).rawBody, req.get("calendly-webhook-signature"), integration.webhookSecret ?? "")) {
+      return void res.status(401).json({ success: false, error: "Invalid signature." });
+    }
+    res.status(200).json({ success: true, data: await handleCalendlyEvent({ tenantId: integration.tenantId, integrationId: integration.id, body: req.body }) });
+  } catch (err) {
+    console.error("[integration-events] Calendly handler failed", err instanceof Error ? err.name : "UnknownError");
+    res.status(503).json({ success: false, error: "Unable to process Calendly delivery." });
+  }
+});
 
 router.post("/shopify/:integrationId", async (req: Request, res: Response) => {
   try {

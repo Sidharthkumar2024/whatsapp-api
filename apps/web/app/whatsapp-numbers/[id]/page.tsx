@@ -5,6 +5,7 @@
 // QR, and Settings (name, disconnect or reconnect).
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import Link from "next/link";
 import { ArrowUpRight, Copy, Globe2, Mail, Mic, MicOff, Pencil, Phone, PhoneOff, RefreshCw, ShieldCheck } from "lucide-react";
 import { useParams } from "next/navigation";
@@ -560,7 +561,7 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
     }
   }
 
-  if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
   const n = overview?.number;
   const h = overview?.health;
   const impersonating = isImpersonating(tokenStore.getAccess());

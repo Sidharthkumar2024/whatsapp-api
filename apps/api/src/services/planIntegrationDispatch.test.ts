@@ -30,10 +30,11 @@ describe("exact catalog integration dispatch", () => {
     await expect(assertOwnedIntegrationDispatchAllowed("tenant", "integration", "HUBSPOT")).rejects.toMatchObject({ statusCode: 403 });
   });
   it("stops a cached OAuth CRM batch after that exact connection is disconnected", async () => {
-    const provider = vi.fn(async () => { m.active = false; return Response.json({ id: "accepted-first" }); });
+    const provider = vi.fn(async (_url: string, init: { body?: string }) => { m.active = false; expect(init.body).not.toContain("+919900000002"); return Response.json({ id: "accepted-first" }); });
     vi.stubGlobal("fetch", provider);
     await expect(syncAllContactsToCrm("tenant", "integration")).rejects.toMatchObject({ statusCode: 403 });
-    expect(provider).toHaveBeenCalledOnce();
+    // The first person: one search and one create. The second is never sent.
+    expect(provider).toHaveBeenCalledTimes(2);
     expect(m.credential).toHaveBeenCalledOnce();
   });
   it("rechecks the connection after DNS/preparation before the webhook request writes", async () => {

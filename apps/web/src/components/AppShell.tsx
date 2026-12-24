@@ -81,6 +81,7 @@ import {
   Search,
   Send,
   Settings,
+  ToggleRight,
   Smartphone,
   Sparkles,
   Star,
@@ -104,8 +105,9 @@ import { useI18n } from "../i18n/I18nProvider";
 import { HEADER_ICON_ACTION, HeaderInbox, HeaderNotifications, UserMenu } from "./HeaderAccountActions";
 import { HeaderPageHelp } from "./HeaderPageHelp";
 import { HeaderWhatsAppNumbers } from "./HeaderWhatsAppNumbers";
-import { PortalAppearance, usePortalAppearance, PortalAppearanceChoices } from "./PortalAppearance";
+import { PortalAppearance, usePortalAppearance, useRememberPortalTheme, PortalAppearanceChoices } from "./PortalAppearance";
 import { AiCommandBar } from "./AiCommandBar";
+import { WorkspaceAssistant } from "./WorkspaceAssistant";
 import { NavigationPendingIcon } from "./NavigationPendingIcon";
 import { PagePinButton, PinnedPageNavigationProvider, usePinnedPages } from "./PinnedPageNavigation";
 
@@ -161,6 +163,7 @@ const SUPER_ADMIN_NAV_GROUPS = [
       { href: "/white-label-customers", label: "White-label customers" },
       { href: "/partner-overview", label: "Partners" },
       { href: "/partner-health", label: "Partner health" },
+      { href: "/number-health", label: "WhatsApp numbers" },
       { href: "/trials", label: "Trials" },
       { href: "/partner-applications", label: "Partner applications" },
     ],
@@ -213,6 +216,7 @@ const SUPER_ADMIN_NAV_GROUPS = [
       { href: "/provider-routes", label: "Provider incidents" },
       { href: "/platform-operations", label: "Backup & releases" },
       { href: "/platform-support", label: "Customer support" },
+      { href: "/announcements", label: "Announcements" },
       { href: "/audit-logs", label: "Audit logs" },
     ],
   },
@@ -508,7 +512,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
     items: [
       {
         href: "/dashboard/wallet",
-        label: "Wallet / Recharge",
+        label: "Wallet & AI credits",
         icon: WalletCards,
         roles: ["SUPER_ADMIN", "WHITE_LABEL_ADMIN", "BUSINESS_ADMIN"],
         product: "wallet",
@@ -607,6 +611,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         icon: UserCircle,
         roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
       },
+      { href: "/settings/features", label: "Features", icon: ToggleRight, roles: ["BUSINESS_ADMIN"] },
       { href: "/settings/whatsapp-notifications", label: "WhatsApp notifications", icon: Bell, roles: BUSINESS_ROLES },
       { href: "/security", label: "Security", icon: ShieldCheck, roles: BUSINESS_ROLES },
       { href: "/settings/support-access", label: "Support access", icon: KeyRound, roles: ["BUSINESS_ADMIN"] },
@@ -781,6 +786,8 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         icon: BarChart3,
         roles: ["SUPER_ADMIN"],
       },
+      { href: "/number-health", label: "WhatsApp numbers", icon: Smartphone, roles: ["SUPER_ADMIN"] },
+      { href: "/announcements", label: "Announcements", icon: Bell, roles: ["SUPER_ADMIN"] },
       {
         href: "/partner-commissions",
         label: "Commissions",
@@ -1234,7 +1241,7 @@ export function NavItem({
             : "text-[#b8cbc2] hover:bg-[#20382e] hover:text-white"
           : active
           ? "bg-[#eaf8f1] text-[#126248] shadow-[inset_3px_0_0_#168362]"
-          : "text-[#687789] hover:bg-[#f5f8fc] hover:text-[#182333]",
+          : "text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)] hover:text-[var(--nx-text)]",
       )}
     >
       <NavigationPendingIcon icon={Icon}
@@ -1290,7 +1297,7 @@ function NavigationGroup({
       className={cn(
         "rounded-xl border transition-colors",
         workspace ? "border-transparent" : sectionActive
-          ? "border-[#d8e5f5] bg-[#f8fbff]"
+          ? "border-[var(--nx-border)] bg-[var(--nx-surface-raised)]"
           : "border-transparent bg-transparent",
       )}
     >
@@ -1303,7 +1310,7 @@ function NavigationGroup({
           "flex w-full items-center justify-between px-3 text-left",
           workspace
             ? "min-h-8 rounded-[10px] text-[#9bb8ac] transition-colors hover:bg-[#20382e] hover:text-[#d9eee2] active:bg-[#244438] focus-visible:outline-2 focus-visible:outline-[#8dd9b7]"
-            : cn("min-h-10 rounded-xl py-2 transition", open ? "text-[#182333]" : "text-[#687789] hover:bg-[#f4f7fb]"),
+            : cn("min-h-10 rounded-xl py-2 transition", open ? "text-[var(--nx-text)]" : "text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)]"),
         )}
       >
         <span className={workspace ? "text-[10px] font-semibold uppercase tracking-[0.11em]" : "text-[11px] font-bold uppercase tracking-[0.12em]"}>
@@ -2032,6 +2039,7 @@ function AppShellContent({
   // Only customer accounts have a dark version. Every other role must say
   // "light", or a dark device turns the text white on these light pages.
   const portalAppearance = customerAppearance && appearance.dark ? "dark" : "light";
+  useRememberPortalTheme(portalAppearance);
   const pathname = usePathname() ?? "/";
   const inboxLayout = pathname === "/inbox" || pathname === "/dashboard/inbox";
   const builderLayout = /^\/flows\/[^/]+\/edit\/?$/.test(pathname ?? "");
@@ -2298,7 +2306,12 @@ function AppShellContent({
           {menu.temporary && <p role="status">Browser storage unavailable. Menu changes are temporary.</p>}
           <ReadOnlyBanner />
           <GlobalAnnouncement />
-          {user.role === "BUSINESS_ADMIN" && resolvedFeatures?.aiStudio !== false && !inboxLayout && !builderLayout && <AiCommandBar />}
+          {customerAppearance && !inboxLayout && !builderLayout && (
+            <div className="mb-2 flex flex-wrap items-start justify-end gap-2">
+              {resolvedFeatures?.aiAssistant !== false && <WorkspaceAssistant canDraft={user.role === "BUSINESS_ADMIN" && resolvedFeatures?.aiStudio !== false} />}
+              {user.role === "BUSINESS_ADMIN" && resolvedFeatures?.aiStudio !== false && <AiCommandBar />}
+            </div>
+          )}
           {children}
         </main>
       </div>

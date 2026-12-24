@@ -3,6 +3,7 @@
 // Refer & earn (ADR-080): the business's link and what it has earned.
 
 import { useEffect, useState } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
@@ -33,7 +34,7 @@ export default function ReferPage() {
     api.get<Overview>("/api/v1/referrals").then(setData).catch((e) => setErr(e instanceof ApiClientError ? e.message : "Unable to load your referral link."));
   }, [user]);
 
-  if (loading || !user) return <div className="p-10 text-sm text-[var(--nx-muted)]">Loading…</div>;
+  if (loading || !user) return <PortalLoading />;
   const currencies = data ? Object.keys(data.totals) : [];
   const primary = currencies[0] ?? "INR";
   const totals = data?.totals[primary] ?? { accrued: 0, paid: 0, void: 0 };

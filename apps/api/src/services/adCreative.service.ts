@@ -18,6 +18,7 @@ export const AD_CREATIVE_FORMATS = {
 } as const;
 export type AdCreativeFormat = keyof typeof AD_CREATIVE_FORMATS;
 const ENDPOINT = "https://api.openai.com/v1/images/edits";
+const GENERATE_ENDPOINT = "https://api.openai.com/v1/images/generations";
 const RESPONSE_LIMIT = 16 * 1024 * 1024;
 const NO_KEY = "Connect and successfully test your own OpenAI API key in Integrations → AI providers. This feature never uses a platform-paid key.";
 
@@ -89,11 +90,12 @@ async function readBoundedJson(response: Response): Promise<unknown> {
 }
 
 export async function generateAdCreativeVariants(input: {
-  tenantId: string; userId: string; image: Buffer; mimeType: string; format: AdCreativeFormat; brief: string;
+  tenantId: string; userId: string; image?: Buffer; mimeType?: string; format: AdCreativeFormat; brief: string;
 }) {
   const preset = AD_CREATIVE_FORMATS[input.format];
   if (!preset || input.brief.trim().length < 5 || input.brief.trim().length > 1200) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose an image format and enter a brief between 5 and 1200 characters.");
-  const image = await readableImage(input.image, input.mimeType);
+  // Without a source picture a new image is drawn from the brief alone.
+  const image = input.image ? await readableImage(input.image, input.mimeType ?? "") : null;
   const config = await verifiedConnection(input.tenantId);
   if (!config) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, NO_KEY);
   const ctx = { scope: SecretScope.CUSTOMER, tenantId: input.tenantId };
@@ -117,18 +119,24 @@ export async function generateAdCreativeVariants(input: {
     throw new ApiError(ErrorCodes.INTERNAL_SERVER_ERROR, 503, "Image generation is temporarily unavailable. Try again later.");
   }
   try {
-    const form = new FormData();
-    form.set("model", AD_CREATIVE_MODEL);
-    form.set("image", new Blob([new Uint8Array(image)], { type: "image/png" }), "source.png");
-    form.set("prompt", `Create polished advertising creative variants from this supplied image. Preserve the identity and truthful details of the featured product or subject. Follow this brief: ${input.brief.trim()}\nCompose for ${input.format.toLowerCase()} placement (${preset.width}:${preset.height}), keeping essential content away from the edges. Do not invent product claims, prices, contact details or logos absent from the source or brief.`);
-    form.set("n", "2"); form.set("size", preset.providerSize);
-    form.set("quality", "medium"); form.set("input_fidelity", "high");
-    form.set("output_format", "jpeg"); form.set("output_compression", "85"); form.set("background", "opaque");
-    form.set("user", createHash("sha256").update(`${input.tenantId}:${input.userId}`).digest("hex"));
-    const response = await fetch(ENDPOINT, { method: "POST", headers: { Authorization: `Bearer ${apiKey}` }, body: form, redirect: "error", signal: AbortSignal.timeout(120_000) });
+    const common = {
+      model: AD_CREATIVE_MODEL, n: image ? 2 : 1, size: preset.providerSize, quality: "medium", output_format: "jpeg", output_compression: 85, background: "opaque",
+      user: createHash("sha256").update(`${input.tenantId}:${input.userId}`).digest("hex"),
+      prompt: image
+        ? `Create polished advertising creative variants from this supplied image. Preserve the identity and truthful details of the featured product or subject. Follow this brief: ${input.brief.trim()}\nCompose for ${input.format.toLowerCase()} placement (${preset.width}:${preset.height}), keeping essential content away from the edges. Do not invent product claims, prices, contact details or logos absent from the source or brief.`
+        : `Create one polished image for a business to use in its WhatsApp marketing. Follow this brief: ${input.brief.trim()}\nKeep essential content away from the edges. Do not add prices, claims, contact details, logos or real people the brief does not ask for.`,
+    };
+    let body: FormData | string;
+    if (image) {
+      body = new FormData();
+      for (const [key, value] of Object.entries(common)) body.set(key, String(value));
+      body.set("image", new Blob([new Uint8Array(image)], { type: "image/png" }), "source.png");
+      body.set("input_fidelity", "high");
+    } else body = JSON.stringify(common);
+    const response = await fetch(image ? ENDPOINT : GENERATE_ENDPOINT, { method: "POST", headers: { Authorization: `Bearer ${apiKey}`, ...(image ? {} : { "Content-Type": "application/json" }) }, body, redirect: "error", signal: AbortSignal.timeout(120_000) });
     if (!response.ok) {
       await response.body?.cancel();
-      const message = response.status === 401 || response.status === 403 ? "OpenAI did not authorize image editing. Check your connected key and image-model access." : response.status === 429 ? "OpenAI could not accept this request. Check your provider billing and limits before trying again." : "OpenAI could not complete the image edit. Check your provider account before trying again.";
+      const message = response.status === 401 || response.status === 403 ? "OpenAI did not authorize image creation. Check your connected key and image-model access." : response.status === 429 ? "OpenAI could not accept this request. Check your provider billing and limits before trying again." : "OpenAI could not complete the image. Check your provider account before trying again.";
       throw new ApiError(ErrorCodes.BAD_REQUEST, 502, message);
     }
     const json = await readBoundedJson(response) as { data?: Array<{ b64_json?: unknown }>; usage?: { input_tokens?: unknown; output_tokens?: unknown } };

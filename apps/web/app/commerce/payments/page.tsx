@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import Link from "next/link";
 
 import { ArrowUpRight, RefreshCw } from "lucide-react";
@@ -157,7 +158,7 @@ function PaymentSetup() {
 
 export default function CommercePaymentsPage() {
   const { user, loading, features, products, signOut } = useAuth({ required: true, roles: ["BUSINESS_ADMIN"] });
-  if (loading || !user) return <p className="p-4 text-sm text-[var(--nx-muted)]">Loading payments…</p>;
+  if (loading || !user) return <PortalLoading label="Loading payments…" />;
 
   return (
     <DashboardShell user={user} features={features} products={products} signOut={signOut}>

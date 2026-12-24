@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowUpRight, ShoppingBag } from "lucide-react";
 import { Permissions, RolePermissions, type CommerceStarter, type Permission } from "@nexaflow/shared";
@@ -106,7 +107,7 @@ function ShopifyHub({ canManage, starterKinds, canAutomate, canCommerce }: {
 
 export default function ShopifyHubPage() {
   const auth = useAuth({ required: true, roles: ["BUSINESS_ADMIN"] });
-  if (auth.loading || !auth.user) return <p role="status" className="p-8 text-sm text-[var(--nx-muted)]">Loading Shopify workspace…</p>;
+  if (auth.loading || !auth.user) return <PortalLoading label="Loading Shopify workspace…" />;
   const { user, access, features, products, signOut } = auth;
   const can = (permission: Permission) => RolePermissions[user.role].includes(permission) && (!access || access.permissions.includes(permission));
   const canManage = Boolean(user.tenantId) && features?.integrations !== false && can(Permissions.INTEGRATION_MANAGE);

@@ -9,6 +9,7 @@ import {
   WalletTransactionType,
   WalletType,
 } from "@nexaflow/shared";
+import { aiCreditsEnabled, alertLowAiCredits, ensureMonthlyAiCredits } from "./aiCredits.service";
 import { adjustWalletIdempotent, ensureWallet } from "./wallet.service";
 import { resolveCost } from "./creditRule.service";
 import type { WhatsAppMessageBilling } from "./whatsapp/metaBilling";
@@ -89,7 +90,14 @@ export function getAiCostCredits(feature?: string): number {
 // Maps internal AI feature keys → SuperAdmin Credit Engine catalog actions, so
 // the per-action costs configured at /credit-rules actually apply to charging.
 // Unmapped features fall through to the env/default cost (getAiCostCredits).
-export const AI_FEATURE_ACTION: Record<string, string> = {};
+export const AI_FEATURE_ACTION: Record<string, string> = {
+  workspace_assistant: "ai.assistant",
+  ai_agent: "ai.chat_reply", aiAgents: "ai.chat_reply", hub_chat: "ai.chat_reply", reply_suggestions: "ai.chat_reply",
+  copywriting: "ai.writing", campaign_autopilot: "ai.writing", ai_command_broadcast: "ai.writing", ai_command_quick_reply: "ai.writing", ai_command_template: "ai.writing", ad_creative_variants: "ai.writing",
+  template_translation: "ai.writing", chatbot_translation: "ai.writing", proposal_generator: "ai.writing", retention_winback_copy: "ai.writing",
+};
+/** Price of any AI action without a rule of its own. */
+const AI_DEFAULT_ACTION = "ai.other";
 
 // Short-lived cache of active credit rules so per-call cost lookups don't hit
 // the DB every time. The afford-check and the debit happen seconds apart in one
@@ -118,15 +126,23 @@ async function activeCreditRules(): Promise<{ action: string; cost: number; isAc
  */
 export async function resolveAiCostCredits(feature?: string): Promise<number> {
   const action = feature ? AI_FEATURE_ACTION[feature] : undefined;
-  if (action) {
+  {
     try {
-      const cost = resolveCost(await activeCreditRules(), action);
+      const rules = await activeCreditRules();
+      const cost = (action ? resolveCost(rules, action) : null) ?? resolveCost(rules, AI_DEFAULT_ACTION);
       if (cost != null && Number.isFinite(cost) && cost >= 0) return Math.ceil(cost);
     } catch (err) {
       console.warn("[billing] credit-rule lookup failed; using env/default cost:", (err as Error).message);
     }
   }
   return getAiCostCredits(feature);
+}
+
+/** What each kind of AI action costs, for the customer's wallet page. */
+export async function aiCreditPrices(): Promise<Array<{ label: string; credits: number }>> {
+  return Promise.all([
+    ["Question to Vani", "workspace_assistant"], ["AI chat reply", "ai_agent"], ["AI writing", "copywriting"], ["Any other AI action", undefined],
+  ].map(async ([label, feature]) => ({ label: label!, credits: await resolveAiCostCredits(feature) })));
 }
 
 /**
@@ -340,9 +356,12 @@ export async function assertCanAffordAi(
 ): Promise<void> {
   // Monthly AI spending limit applies whether or not wallet billing is on (ADR-077).
   await assertAiSpendAllowed(tenantId);
-  if (!billingEnabled()) return;
+  const credits = await aiCreditsEnabled();
+  if (!billingEnabled() && !credits) return;
+  if (credits) await ensureMonthlyAiCredits(tenantId);
 
   const cost = await resolveAiCostCredits(feature);
+  if (cost === 0) return;
   const wallet = await prisma.wallet.findUnique({
     where: {
       tenantId_type: {
@@ -359,7 +378,7 @@ export async function assertCanAffordAi(
     throw new ApiError(
       ErrorCodes.QUOTA_EXCEEDED,
       402,
-      "No AI credits available. Top up the AI Credit Wallet before using AI features.",
+      "No AI credits left. A business admin can add credits in Wallet.",
     );
   }
   if (wallet.status !== WalletStatus.ACTIVE) {
@@ -370,7 +389,7 @@ export async function assertCanAffordAi(
     throw new ApiError(
       ErrorCodes.QUOTA_EXCEEDED,
       402,
-      "Insufficient wallet credits for AI call.",
+      "Not enough AI credits. A business admin can add credits in Wallet.",
     );
   }
   if (
@@ -396,19 +415,24 @@ export async function debitAi(
     reason?: string;
   } = {},
 ): Promise<void> {
-  if (!billingEnabled()) return;
+  if (!billingEnabled() && !(await aiCreditsEnabled())) return;
 
   try {
-    await adjustWalletIdempotent({
+    const amountCredits = await resolveAiCostCredits(args.feature);
+    if (amountCredits === 0) return;
+    const { wallet, transaction, ...replay } = await adjustWalletIdempotent({
       tenantId,
       type: WalletTransactionType.AI_DEBIT,
       walletType: WalletType.AI_CREDIT,
       direction: WalletTransactionDirection.DEBIT,
-      amountCredits: await resolveAiCostCredits(args.feature),
+      amountCredits,
       reason: args.reason ?? `AI call (${args.feature ?? "generic"})`,
       referenceType: "AiUsage",
       referenceId: args.aiUsageId ?? null,
+      // The AI answer was already produced, so it is always charged (as ADR-109).
+      allowNegativeBalance: true,
     });
+    if (!("idempotent" in replay)) alertLowAiCredits(tenantId, transaction.balanceAfterCredits, amountCredits, wallet.lowBalanceThreshold);
   } catch (err) {
     console.error("[billing] debitAi failed:", err);
   }

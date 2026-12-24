@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { PortalLoading } from "../../src/components/PortalLoading";
 import {
   CreditCard,
   Globe2,
@@ -37,6 +38,10 @@ interface CustomerWalletsResponse {
   wallets: Wallet[];
   primaryWallet: Wallet;
   aiWallet: Wallet | null;
+  aiCreditsEnabled?: boolean;
+  messageBillingEnabled?: boolean;
+  monthlyAiCredits?: number;
+  aiPrices?: Array<{ label: string; credits: number }>;
 }
 
 interface CustomerCouponQuote {
@@ -158,8 +163,8 @@ const CUSTOMER_WALLET_TYPES: Array<{
   },
   {
     key: "AI_CREDIT",
-    label: "AI Credit Wallet",
-    shortLabel: "AI Credit",
+    label: "AI credits",
+    shortLabel: "AI credits",
     description:
       "AI agents, reply suggestions, scoring, and creative generation.",
     accent: "from-violet-500 to-blue-500",
@@ -231,7 +236,7 @@ export default function WalletsPage() {
     roles: ["SUPER_ADMIN", "WHITE_LABEL_ADMIN", "BUSINESS_ADMIN"],
   });
   if (loading || !user) {
-    return <div className="p-10 text-sm text-slate-500">Loading...</div>;
+    return <PortalLoading />;
   }
 
   const props = { user, features, signOut };
@@ -247,6 +252,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
   const [selectedTenantId, setSelectedTenantId] = useState("");
   const [selectedWalletType, setSelectedWalletType] =
     useState<WalletType>("WHATSAPP_USAGE");
+  const [walletInfo, setWalletInfo] = useState<CustomerWalletsResponse | null>(null);
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -336,6 +342,9 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
     () => walletFor(selected, selectedWalletType) ?? selected?.wallet ?? null,
     [selected, selectedWalletType],
   );
+  // Only a wallet that pays for something takes money.
+  const canTopUp = canSelfRecharge && (selectedWalletType === "AI_CREDIT" ? walletInfo?.aiCreditsEnabled === true : walletInfo?.messageBillingEnabled === true);
+  const showWalletTabs = canSelfRecharge && walletInfo?.aiCreditsEnabled === true && (walletInfo.messageBillingEnabled === true || (walletFor(selected, "WHATSAPP_USAGE")?.balanceCredits ?? 0) !== 0);
   const rechargePresets = rechargePresetsForGateway(gateway);
   const rechargeValue = Number(rechargeAmount);
   const rechargeBreakdown = buildRechargeBreakdown(
@@ -379,6 +388,8 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
         const customerWallets = await api.get<CustomerWalletsResponse>(
           "/api/v1/customer/wallets",
         );
+        setWalletInfo(customerWallets);
+        if (customerWallets.aiCreditsEnabled && !customerWallets.messageBillingEnabled && !selectedTenantId) setSelectedWalletType("AI_CREDIT");
         items = items.map((item, index) =>
           index === 0
             ? {
@@ -1089,11 +1100,11 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
           {canSelfRecharge ? "Billing" : "Credits"}
         </p>
         <h1 className="mt-1 text-3xl font-bold tracking-tight text-slate-950">
-          {canSelfRecharge ? "Payment history & wallet" : "Wallets"}
+          {canSelfRecharge ? "Wallet & AI credits" : "Wallets"}
         </h1>
         <p className="mt-1 text-sm text-slate-500">
           {canSelfRecharge
-            ? "Review Nexadly wallet activity and invoices. Meta bills messaging on your directly connected number separately."
+            ? "AI credits pay for Vani and other AI tools. Meta bills your WhatsApp messages separately."
             : "Manage partner and customer credits with a complete transaction ledger."}
         </p>
       </header>
@@ -1109,11 +1120,6 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
         </div>
       )}
 
-      {canSelfRecharge && (
-        <div className="mb-6">
-          <CustomerInvoices key={`${user.id}:${user.tenantId}`} refreshRevision={invoiceRevision} />
-        </div>
-      )}
 
       <div
         className={`grid gap-6 ${
@@ -1250,28 +1256,58 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                 })}
               </section>}
 
+              {showWalletTabs && (
+                <div role="group" aria-label="Wallet" className="flex flex-wrap gap-2">
+                  {([["AI_CREDIT", "AI credits"], ["WHATSAPP_USAGE", "WhatsApp balance"]] as const).map(([type, label]) => (
+                    <button key={type} type="button" aria-pressed={selectedWalletType === type} onClick={() => setSelectedWalletType(type)}
+                      className={`min-h-10 rounded-xl border px-4 text-sm font-semibold ${selectedWalletType === type ? "border-emerald-600 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}>{label}</button>
+                  ))}
+                </div>
+              )}
               <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
                 <StatCard
                   label="Balance"
                   value={formatCredits(selectedWallet?.balanceCredits ?? 0)}
                 />
-                <StatCard
+                {canSelfRecharge && selectedWalletType === "AI_CREDIT" ? <StatCard label="Included every month" value={formatCredits(walletInfo?.monthlyAiCredits ?? 0)} /> : <StatCard
                   label="Reserved"
                   value={formatCredits(selectedWallet?.reservedCredits ?? 0)}
-                />
-                <StatCard
+                />}
+                {canSelfRecharge && selectedWalletType === "AI_CREDIT" ? <StatCard label={`Used in ${usageWindow} days`} value={formatCredits(usage?.totalDebited ?? 0)} /> : <StatCard
                   label="Credit line"
                   value={formatCredits(selectedWallet?.creditLimit ?? 0)}
-                />
+                />}
                 <StatCard
-                  label="Low balance"
+                  label={canSelfRecharge ? "Low balance alert" : "Low balance"}
                   value={formatCredits(
                     selectedWallet?.lowBalanceThreshold ?? 0,
                   )}
                 />
               </section>
 
-              {canSelfRecharge && (
+              {canSelfRecharge && selectedWalletType === "AI_CREDIT" && !!walletInfo?.aiPrices?.length && (
+                <section className="rounded-2xl border border-slate-200 bg-white p-5">
+                  <h2 className="text-base font-bold text-slate-950">What credits pay for</h2>
+                  <p className="mt-1 text-sm text-slate-500">₹1 buys 100 credits. Your plan&apos;s monthly credits are used first, and unused credits stay in your wallet.</p>
+                  <dl className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                    {walletInfo.aiPrices.map((price) => (
+                      <div key={price.label} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                        <dt className="text-sm text-slate-600">{price.label}</dt>
+                        <dd className="mt-1 text-sm font-bold text-slate-950">{price.credits === 0 ? "Free" : `${formatCredits(price.credits)} ${price.credits === 1 ? "credit" : "credits"}`}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </section>
+              )}
+
+              {canSelfRecharge && walletInfo && !canTopUp && (
+                <section className="rounded-2xl border border-slate-200 bg-white p-5">
+                  <h2 className="text-base font-bold text-slate-950">You don&apos;t need to add money here</h2>
+                  <p className="mt-1 text-sm leading-6 text-slate-500">{selectedWalletType === "WHATSAPP_USAGE" ? "Meta bills your WhatsApp messages directly. " : ""}{walletInfo.aiCreditsEnabled ? "Add AI credits to use Vani and other AI tools." : "AI use is not charged to this wallet."}</p>
+                </section>
+              )}
+
+              {canTopUp && (
                 <section className="overflow-hidden rounded-3xl border border-[#e5e2ff] bg-white shadow-soft">
                   <div className="border-b border-slate-100 bg-emerald-50 px-5 py-5 sm:px-6">
                     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1280,7 +1316,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                           Wallet checkout
                         </p>
                         <h2 className="mt-1 text-xl font-bold tracking-tight text-slate-950">
-                          Add funds to {shortWalletLabel(selectedWalletType)}
+                          {selectedWalletType === "AI_CREDIT" ? "Add AI credits" : `Add funds to ${shortWalletLabel(selectedWalletType)}`}
                         </h2>
                         <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-500">
                           Pick an amount and payment method. The hosted gateway
@@ -1541,14 +1577,14 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                 </section>
               )}
 
-              {canSelfRecharge && (
-                <section className="rounded-lg border border-sky-200 bg-sky-50/40 p-5">
+              {canTopUp && (
+                <section className="rounded-2xl border border-slate-200 bg-white p-5">
                   <div className="mb-3">
-                    <h2 className="text-sm font-semibold text-sky-900">
+                    <h2 className="text-sm font-semibold text-slate-900">
                       File a manual bank transfer for{" "}
                       {shortWalletLabel(selectedWalletType)}
                     </h2>
-                    <p className="mt-0.5 text-xs text-sky-800">
+                    <p className="mt-0.5 text-sm text-slate-600">
                       Already paid by NEFT/IMPS/UPI? Paste your proof and the
                       transaction reference — a SuperAdmin will credit your
                       selected wallet after reviewing (typically within 24
@@ -1557,7 +1593,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                   </div>
                   <div className="grid gap-3 md:grid-cols-2">
                     <label className="block">
-                      <span className="text-[10px] font-medium uppercase tracking-wide text-sky-900">
+                      <span className="text-xs font-medium text-slate-900">
                         Amount (₹)
                       </span>
                       <input
@@ -1566,47 +1602,47 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                         step={1}
                         value={manualAmount}
                         onChange={(e) => setManualAmount(e.target.value)}
-                        className="mt-1 w-full rounded-md border border-sky-200 bg-white px-3 py-2 text-sm"
+                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
                         disabled={filingManual}
                         placeholder="1000"
                       />
                     </label>
                     <label className="block">
-                      <span className="text-[10px] font-medium uppercase tracking-wide text-sky-900">
+                      <span className="text-xs font-medium text-slate-900">
                         Reference (UTR / txn id)
                       </span>
                       <input
                         type="text"
                         value={manualReference}
                         onChange={(e) => setManualReference(e.target.value)}
-                        className="mt-1 w-full rounded-md border border-sky-200 bg-white px-3 py-2 text-sm"
+                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
                         disabled={filingManual}
                         placeholder="UTR1234567890"
                         maxLength={80}
                       />
                     </label>
                     <label className="block md:col-span-2">
-                      <span className="text-[10px] font-medium uppercase tracking-wide text-sky-900">
+                      <span className="text-xs font-medium text-slate-900">
                         Proof URL (link to receipt / screenshot)
                       </span>
                       <input
                         type="url"
                         value={manualProofUrl}
                         onChange={(e) => setManualProofUrl(e.target.value)}
-                        className="mt-1 w-full rounded-md border border-sky-200 bg-white px-3 py-2 text-sm"
+                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
                         disabled={filingManual}
                         placeholder="https://files.example.com/receipt.pdf"
                         maxLength={1024}
                       />
                     </label>
                     <label className="block md:col-span-2">
-                      <span className="text-[10px] font-medium uppercase tracking-wide text-sky-900">
+                      <span className="text-xs font-medium text-slate-900">
                         Note (optional — bank, payer name, etc.)
                       </span>
                       <textarea
                         value={manualNote}
                         onChange={(e) => setManualNote(e.target.value)}
-                        className="mt-1 w-full rounded-md border border-sky-200 bg-white px-3 py-2 text-sm"
+                        className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
                         rows={2}
                         maxLength={1024}
                         disabled={filingManual}
@@ -1618,11 +1654,11 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                       type="button"
                       onClick={() => void fileManualRecharge()}
                       disabled={filingManual || !manualAmount}
-                      className="rounded-md bg-sky-700 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-600 disabled:opacity-50"
+                      className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
                     >
                       {filingManual ? "Filing…" : "File request"}
                     </button>
-                    <p className="text-xs text-sky-800">
+                    <p className="text-sm text-slate-600">
                       You can also check the status of past requests with your
                       account manager.
                     </p>
@@ -1640,7 +1676,7 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
                 />
               )}
 
-              {canSelfRecharge && selectedWalletType === "WHATSAPP_USAGE" && (
+              {canTopUp && selectedWalletType === "WHATSAPP_USAGE" && (
                 <section className="rounded-lg border border-slate-200 bg-white p-5">
                   <h2 className="text-sm font-semibold">Wallet settings</h2>
                   <p className="mt-1 text-xs text-slate-500">
@@ -2066,6 +2102,11 @@ function AccountWallets({ user, features, signOut }: AccountWalletProps) {
               </section>
             </>
           )}
+          {canSelfRecharge && (
+        <div className="">
+          <CustomerInvoices key={`${user.id}:${user.tenantId}`} refreshRevision={invoiceRevision} />
+        </div>
+      )}
         </main>
       </div>
     </DashboardShell>

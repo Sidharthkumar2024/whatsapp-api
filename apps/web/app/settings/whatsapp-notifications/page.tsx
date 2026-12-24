@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { PortalLoading } from "../../../src/components/PortalLoading";
 import {
   Bell, BellRing, CalendarCheck, CalendarClock, FileText, LogIn, MessageSquare,
   ShoppingBag, Truck, UserPlus, type LucideIcon,
@@ -129,7 +130,7 @@ export default function WhatsAppNotificationsPage() {
     }
   }
 
-  if (loading || !user) return <p className="p-10 text-sm text-[var(--nx-muted)]">Loading…</p>;
+  if (loading || !user) return <PortalLoading />;
 
   return (
     <DashboardShell user={user} features={features} products={products} signOut={signOut}>
