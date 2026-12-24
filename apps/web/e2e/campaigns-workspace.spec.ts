@@ -878,3 +878,21 @@ test("drip step edits preserve the saved language and template values", async ({
     body: { steps: [{ delayHours: 48, templateId: "template-a", languageCode: "en_GB", bodyParams: ["Existing guest"] }] },
   }]);
 });
+
+test("starter template cards keep their text inside the card at every width", async ({ page, baseURL }) => {
+  await mockMarketing(page, baseURL!);
+  for (const width of [1280, 1024, 768, 390]) {
+    await page.setViewportSize({ width, height: 850 });
+    await page.goto("/templates?view=library");
+    const cards = page.getByRole("list", { name: "Starter templates" }).getByRole("button");
+    await expect(cards.first()).toBeVisible();
+    const spilling = await cards.evaluateAll((buttons) => buttons.filter((button) => {
+      const card = button.getBoundingClientRect();
+      return [...button.querySelectorAll("span")].some((span) => {
+        const text = span.getBoundingClientRect();
+        return text.bottom > card.bottom + 1 || text.right > card.right + 1 || text.left < card.left - 1;
+      });
+    }).map((button) => button.textContent));
+    expect(spilling, `cards at ${width}px`).toEqual([]);
+  }
+});

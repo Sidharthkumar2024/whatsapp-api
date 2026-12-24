@@ -1703,7 +1703,7 @@ export function FlowEditor({
               {matchingSteps.map(({ node, label, subtitle }) => (
                 <li key={node.id}>
                   <button type="button" onClick={() => focusCanvasStep(node.id)}
-                    className="block w-full text-start nx-workspace-button min-h-10 rounded-xl px-4">
+                    className="block w-full text-start nx-workspace-button rounded-xl px-4 py-2">
                     <span className="font-semibold">{label}</span>
                     <span className="ms-2 text-xs text-[var(--nx-muted)]">{node.id}</span>
                     {subtitle && <span className="mt-0.5 block truncate text-xs text-[var(--nx-muted)]">{subtitle}</span>}

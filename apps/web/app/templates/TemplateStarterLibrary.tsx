@@ -123,9 +123,9 @@ export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTempl
       </p>
       {results.length > 0 ? (
         <div className="mt-3 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(17rem,0.55fr)]">
-          <ul aria-label="Starter templates" className="grid auto-rows-[minmax(7rem,auto)] content-start gap-3 p-1 sm:grid-cols-2 lg:max-h-[min(68vh,46rem)] lg:overflow-y-auto lg:overscroll-contain">
+          <ul aria-label="Starter templates" className="grid auto-rows-max content-start gap-3 p-1 sm:grid-cols-2 lg:max-h-[min(68vh,46rem)] lg:overflow-y-auto lg:overscroll-contain">
             {results.map((starter) => (
-              <li key={starter.id}>
+              <li key={starter.id} className="flex min-w-0">
                 <button
                   type="button"
                   aria-pressed={starter.id === selected?.id}
@@ -137,7 +137,7 @@ export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTempl
                       window.requestAnimationFrame(() => previewRef.current?.scrollIntoView({ block: "start" }));
                     }
                   }}
-                  className="h-full w-full text-start aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)] nx-workspace-button min-h-10 rounded-xl px-4"
+                  className="nx-workspace-button min-h-28 w-full min-w-0 flex-col items-stretch justify-start gap-0 rounded-xl px-4 py-3 text-start aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)]"
                 >
                   <span className="flex flex-wrap gap-1.5 text-[11px] font-medium text-[var(--nx-muted)]">
                     <TemplateCategoryBadge category={starter.category} />
@@ -145,8 +145,8 @@ export function TemplateStarterLibrary({ canUseTemplate, onBack }: { canUseTempl
                       <span key={badge} className="rounded-full bg-[var(--nx-surface-raised)] px-2 py-0.5">{badge}</span>
                     ))}
                   </span>
-                  <span className="mt-2 block text-sm font-semibold text-[#0f1f1a]">{starter.title}</span>
-                  <span className="mt-1 line-clamp-2 block text-xs leading-relaxed text-[var(--nx-muted)]">{starter.body}</span>
+                  <span className="mt-2 shrink-0 break-words text-sm font-semibold text-[var(--nx-text)]">{starter.title}</span>
+                  <span className="mt-1 line-clamp-2 shrink-0 break-words text-xs font-normal leading-relaxed text-[var(--nx-muted)]">{starter.body}</span>
                 </button>
               </li>
             ))}

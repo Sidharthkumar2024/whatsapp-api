@@ -257,7 +257,7 @@ function CompletionCard() {
       <div className="mt-5 grid gap-3 text-left sm:grid-cols-3">
         <Link
           href="/dashboard"
-          className="nx-workspace-button min-h-10 rounded-xl px-4"
+          className="nx-workspace-button w-full min-w-0 flex-col items-start justify-start gap-0 rounded-xl px-4 py-3 text-start"
         >
           <div className="font-semibold text-slate-900">{t("onboarding.openDashboard")}</div>
           <div className="mt-1 text-xs text-slate-600">
@@ -266,7 +266,7 @@ function CompletionCard() {
         </Link>
         <Link
           href="/inbox"
-          className="nx-workspace-button min-h-10 rounded-xl px-4"
+          className="nx-workspace-button w-full min-w-0 flex-col items-start justify-start gap-0 rounded-xl px-4 py-3 text-start"
         >
           <div className="font-semibold text-slate-900">{t("onboarding.watchInbox")}</div>
           <div className="mt-1 text-xs text-slate-600">
@@ -275,7 +275,7 @@ function CompletionCard() {
         </Link>
         <Link
           href="/campaigns"
-          className="nx-workspace-button min-h-10 rounded-xl px-4"
+          className="nx-workspace-button w-full min-w-0 flex-col items-start justify-start gap-0 rounded-xl px-4 py-3 text-start"
         >
           <div className="font-semibold text-slate-900">{t("onboarding.sendCampaign")}</div>
           <div className="mt-1 text-xs text-slate-600">

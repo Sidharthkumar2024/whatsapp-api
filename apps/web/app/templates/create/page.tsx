@@ -1553,7 +1553,7 @@ function Step1({
                 aria-describedby={`template-category-${id}`}
                 aria-pressed={category === id}
                 onClick={() => onCategory(id)}
-                className="min-w-0 text-start aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)] sm:flex-col nx-workspace-button min-h-10 rounded-xl px-4"
+                className="nx-workspace-button min-w-0 items-start justify-start gap-3 rounded-xl px-4 py-3 text-start aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)] sm:flex-col"
               >
                 <span className={`grid size-8 shrink-0 place-items-center rounded-lg ${tone}`}><Icon size={16} aria-hidden="true" /></span>
                 <span className="min-w-0">
@@ -1579,7 +1579,7 @@ function Step1({
                 aria-label={label}
                 aria-describedby={`template-format-${id}`}
                 onClick={() => onType(id)}
-                className="w-full text-start aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)] nx-workspace-button min-h-10 rounded-xl px-4"
+                className="nx-workspace-button w-full justify-start gap-3 rounded-xl px-4 py-3 text-start aria-pressed:border-[var(--nx-control-selected-border)] aria-pressed:bg-[var(--nx-control-selected)]"
               >
                 <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[var(--nx-surface-raised)] text-[var(--ag-green-strong)]">
                   <Icon size={17} aria-hidden="true" />

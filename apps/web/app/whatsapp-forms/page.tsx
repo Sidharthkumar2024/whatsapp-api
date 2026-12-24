@@ -647,7 +647,7 @@ export default function WhatsAppFormsPage() {
             <div className="grid gap-2 sm:grid-cols-2">
               {[BLANK_FORM_STARTER, ...FORM_STARTERS].map(starter => (
                 <button type="button" key={starter.label} disabled={busy} onClick={() => void createForm(starter)}
-                  className="text-start nx-workspace-button min-h-10 rounded-xl px-4">
+                  className="nx-workspace-button w-full min-w-0 flex-col items-start justify-start gap-0 rounded-xl px-4 py-3 text-start">
                   <span className="block text-sm font-semibold">{starter === BLANK_FORM_STARTER ? "Blank form" : starter.label}</span>
                   <span className="mt-1 block text-xs text-[var(--nx-muted)]">{starter.summary}</span>
                 </button>
