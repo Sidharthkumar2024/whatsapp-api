@@ -1,3 +1,4 @@
+import { metaAddressee } from "../../../lib/whatsappUserId";
 import { templateComponents } from "./templateComponents";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { META_GRAPH_BASE } from "../../../lib/metaGraph";
@@ -93,7 +94,7 @@ export const metaProvider: WhatsAppProvider = {
     const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
     const body: Record<string, unknown> = {
       messaging_product: "whatsapp",
-      to: args.to,
+      ...metaAddressee(args.to),
       type: "text",
       text: { body: args.body, preview_url: args.previewUrl === true },
     };
@@ -115,7 +116,7 @@ export const metaProvider: WhatsAppProvider = {
     const res = await postToMeta(url, args.accessToken, {
       messaging_product: "whatsapp",
       ...(nativeGif ? { recipient_type: "individual", product_policy: "STRICT" } : {}),
-      to: args.to,
+      ...metaAddressee(args.to),
       type: "template",
       ...(args.bizOpaqueCallbackData ? { biz_opaque_callback_data: args.bizOpaqueCallbackData } : {}),
       template: {
@@ -137,7 +138,7 @@ export const metaProvider: WhatsAppProvider = {
     }
     const body: Record<string, unknown> = {
       messaging_product: "whatsapp",
-      to: args.to,
+      ...metaAddressee(args.to),
       type: args.mediaType,
       [args.mediaType]: media,
     };
@@ -156,7 +157,7 @@ export const metaProvider: WhatsAppProvider = {
     if (args.address) location.address = args.address;
     const res = await postToMeta(url, args.accessToken, {
       messaging_product: "whatsapp",
-      to: args.to,
+      ...metaAddressee(args.to),
       type: "location",
       location,
     });
@@ -167,7 +168,7 @@ export const metaProvider: WhatsAppProvider = {
     const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
     const res = await postToMeta(url, args.accessToken, {
       messaging_product: "whatsapp",
-      to: args.to,
+      ...metaAddressee(args.to),
       type: "sticker",
       sticker: { link: args.link },
     });
@@ -188,7 +189,7 @@ export const metaProvider: WhatsAppProvider = {
     });
     const res = await postToMeta(url, args.accessToken, {
       messaging_product: "whatsapp",
-      to: args.to,
+      ...metaAddressee(args.to),
       type: "contacts",
       contacts,
     });
@@ -200,7 +201,7 @@ export const metaProvider: WhatsAppProvider = {
     const res = await postToMeta(url, args.accessToken, {
       messaging_product: "whatsapp",
       recipient_type: "individual",
-      to: args.to,
+      ...metaAddressee(args.to),
       type: "interactive",
       interactive: {
         type: "location_request_message",
@@ -211,11 +212,23 @@ export const metaProvider: WhatsAppProvider = {
     return { providerMessageId: unwrapMessageId(res) };
   },
 
+  async sendPhoneRequest(args: SendLocationRequestArgs, _ctx?: SendContext): Promise<SendResult> {
+    const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
+    const res = await postToMeta(url, args.accessToken, {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      ...metaAddressee(args.to),
+      type: "interactive",
+      interactive: { type: "request_contact_info", body: { text: args.body }, action: { name: "request_contact_info" } },
+    });
+    return { providerMessageId: unwrapMessageId(res) };
+  },
+
   async sendReaction(args: SendReactionArgs, _ctx?: SendContext): Promise<SendResult> {
     const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
     const res = await postToMeta(url, args.accessToken, {
       messaging_product: "whatsapp",
-      to: args.to,
+      ...metaAddressee(args.to),
       type: "reaction",
       reaction: { message_id: args.messageId, emoji: args.emoji },
     });
@@ -226,7 +239,7 @@ export const metaProvider: WhatsAppProvider = {
     const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
     const res = await postToMeta(url, args.accessToken, {
       messaging_product: "whatsapp",
-      to: args.to,
+      ...metaAddressee(args.to),
       type: "interactive",
       interactive: {
         type: "button",
@@ -248,7 +261,7 @@ export const metaProvider: WhatsAppProvider = {
     const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
     const res = await postToMeta(url, args.accessToken, {
       messaging_product: "whatsapp",
-      to: args.to,
+      ...metaAddressee(args.to),
       type: "interactive",
       interactive: {
         type: "list",
@@ -277,7 +290,7 @@ export const metaProvider: WhatsAppProvider = {
     const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
     const res = await postToMeta(url, args.accessToken, {
       messaging_product: "whatsapp",
-      to: args.to,
+      ...metaAddressee(args.to),
       type: "interactive",
       interactive: {
         type: "cta_url",
@@ -297,7 +310,7 @@ export const metaProvider: WhatsAppProvider = {
     const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
     const res = await postToMeta(url, args.accessToken, {
       messaging_product: "whatsapp",
-      to: args.to,
+      ...metaAddressee(args.to),
       type: "interactive",
       interactive: {
         type: "catalog_message",
@@ -314,7 +327,7 @@ export const metaProvider: WhatsAppProvider = {
 
   async sendProduct(args: SendProductArgs, _ctx?: SendContext): Promise<SendResult> {
     const res = await postToMeta(`${META_GRAPH_BASE}/${args.phoneNumberId}/messages`, args.accessToken, {
-      messaging_product: "whatsapp", to: args.to, type: "interactive",
+      messaging_product: "whatsapp", ...metaAddressee(args.to), type: "interactive",
       interactive: { type: "product", body: { text: args.body }, ...(args.footer ? { footer: { text: args.footer } } : {}), action: { catalog_id: args.catalogId, product_retailer_id: args.productRetailerId } },
     });
     return { providerMessageId: unwrapMessageId(res) };
@@ -324,7 +337,7 @@ export const metaProvider: WhatsAppProvider = {
     const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
     const res = await postToMeta(url, args.accessToken, {
       messaging_product: "whatsapp",
-      to: args.to,
+      ...metaAddressee(args.to),
       type: "interactive",
       interactive: {
         type: "product_list",
@@ -363,7 +376,7 @@ export const metaProvider: WhatsAppProvider = {
     );
     const res = await postToMeta(url, args.accessToken, {
       messaging_product: "whatsapp",
-      to: args.to,
+      ...metaAddressee(args.to),
       type: "interactive",
       interactive: {
         type: "order_details",
@@ -398,7 +411,7 @@ export const metaProvider: WhatsAppProvider = {
     const res = await postToMeta(url, args.accessToken, {
       messaging_product: "whatsapp",
       recipient_type: "individual",
-      to: args.to,
+      ...metaAddressee(args.to),
       type: "interactive",
       interactive: {
         type: "flow",

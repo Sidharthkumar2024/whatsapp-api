@@ -18,7 +18,7 @@ import { platformAppHref } from "../../src/lib/platformOrigins";
 import { formatRelativeTime } from "../../src/lib/utils";
 import { takeAiDraft } from "../../src/lib/aiDraftHandoff";
 
-type StepType = "text" | "image" | "video" | "document" | "audio" | "buttons" | "list" | "contact" | "location" | "location_request";
+type StepType = "text" | "image" | "video" | "document" | "audio" | "buttons" | "list" | "contact" | "location" | "location_request" | "phone_request";
 interface Step {
   type: StepType; text?: string; url?: string; caption?: string; buttons?: string[]; header?: string; footer?: string;
   buttonLabel?: string; rows?: Array<{ title: string; description?: string }>; name?: string; phone?: string;
@@ -48,7 +48,7 @@ interface ImportResult { errors: Array<{ line: number; message: string }>; plan:
 
 const TYPES: Array<[StepType, string]> = [
   ["text", "Text"], ["image", "Image"], ["video", "Video"], ["audio", "Audio"], ["document", "Document"],
-  ["buttons", "Buttons"], ["list", "List"], ["contact", "Contact card"], ["location", "Location"], ["location_request", "Ask for location"],
+  ["buttons", "Buttons"], ["list", "List"], ["contact", "Contact card"], ["location", "Location"], ["location_request", "Ask for location"], ["phone_request", "Ask for phone number"],
 ];
 const VARS = QUICK_REPLY_VARIABLES.map((variable) => `{{${variable}}}`);
 const VARIABLE_LABELS: Record<string, string> = {
@@ -66,7 +66,7 @@ const action = "nx-workspace-button size-9 rounded-xl px-0";
 const toolbarButton = "nx-workspace-button min-h-10 rounded-xl px-3";
 const choice = "flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border border-[var(--nx-border)] px-3 py-2 text-sm hover:bg-[var(--nx-surface-raised)] data-[selected=true]:border-[var(--nx-control-selected-border)] data-[selected=true]:bg-[var(--nx-control-selected)]";
 const blank = (type: StepType): Step =>
-  type === "text" || type === "location_request" ? { type, text: "" }
+  type === "text" || type === "location_request" || type === "phone_request" ? { type, text: "" }
   : type === "buttons" ? { type, text: "", buttons: ["", ""] }
   : type === "list" ? { type, text: "", buttonLabel: "Choose", rows: [{ title: "" }] }
   : type === "contact" ? { type, name: "", phone: "" }
@@ -145,7 +145,7 @@ const textLimit = (type: StepType) => type === "text" ? 4096 : 1024;
 /** Drops empty optional bits so the API's checks see clean steps. */
 function clean(s: Step): Step {
   const out: Step = { type: s.type };
-  if (s.type === "text" || s.type === "location_request") out.text = s.text?.trim();
+  if (s.type === "text" || s.type === "location_request" || s.type === "phone_request") out.text = s.text?.trim();
   if (["image", "video", "document", "audio"].includes(s.type)) { out.url = s.url?.trim(); if (s.caption?.trim()) out.caption = s.caption.trim(); }
   if (s.type === "buttons") { out.text = s.text?.trim(); out.buttons = (s.buttons ?? []).map((b) => b.trim()).filter(Boolean); out.header = s.header?.trim() || undefined; out.footer = s.footer?.trim() || undefined; }
   if (s.type === "list") { out.text = s.text?.trim(); out.buttonLabel = s.buttonLabel?.trim(); out.rows = (s.rows ?? []).filter((r) => r.title.trim()).map((r) => (r.description?.trim() ? { title: r.title.trim(), description: r.description.trim() } : { title: r.title.trim() })); }
@@ -306,7 +306,7 @@ export default function QuickRepliesPage() {
         ?? numberOptions.current?.querySelector<HTMLInputElement>("input:checked"))?.focus();
       return;
     }
-    const emptyText = draft.steps.findIndex((step) => ["text", "buttons", "list", "location_request"].includes(step.type) && !step.text?.trim());
+    const emptyText = draft.steps.findIndex((step) => ["text", "buttons", "list", "location_request", "phone_request"].includes(step.type) && !step.text?.trim());
     if (emptyText >= 0) {
       setEditorError(`Message ${emptyText + 1} can’t be blank.`);
       document.getElementById(messageId(draft.steps[emptyText].editorId))?.focus();
@@ -510,7 +510,7 @@ export default function QuickRepliesPage() {
                               <button type="button" aria-label={`Remove message ${i + 1}`} disabled={draft.steps.length === 1} onClick={() => removeStep(i)} className={`${action} text-red-600`}><Trash2 className="h-4 w-4" aria-hidden /></button>
                             </span>
                           </div>
-                          {(s.type === "text" || s.type === "buttons" || s.type === "list" || s.type === "location_request") && (
+                          {(s.type === "text" || s.type === "buttons" || s.type === "list" || s.type === "location_request" || s.type === "phone_request") && (
                             <>
                               <textarea id={messageId(s.editorId)} aria-label={`Message ${i + 1}`} rows={3} maxLength={textLimit(s.type)} value={s.text ?? ""} onChange={(e) => setStep(i, { text: e.target.value })} className={`${input} block resize-y`} placeholder="Type your message" />
                               <div className="mt-2 flex flex-wrap gap-2">
@@ -597,6 +597,7 @@ export default function QuickRepliesPage() {
                           {s.type === "contact" && <p>👤 {s.name || "Contact"} · {s.phone}</p>}
                           {s.type === "location" && <><p>📍 {s.name || `${s.latitude}, ${s.longitude}`}</p>{s.address && <p className="mt-1 text-xs text-slate-500">{s.address}</p>}</>}
                           {s.type === "location_request" && <><p className="whitespace-pre-wrap">{sample(s.text) || "…"}</p><p className="mt-1 border-t border-[var(--nx-control-selected-border)] pt-1 text-xs font-semibold text-emerald-700">Send location</p></>}
+                          {s.type === "phone_request" && <><p className="whitespace-pre-wrap">{sample(s.text) || "…"}</p><p className="mt-1 border-t border-[var(--nx-control-selected-border)] pt-1 text-xs font-semibold text-emerald-700">Share phone number</p></>}
                         </li>
                       ))}
                     </ul>

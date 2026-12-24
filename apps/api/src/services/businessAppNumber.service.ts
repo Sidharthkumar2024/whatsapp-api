@@ -1,3 +1,5 @@
+import { isWhatsAppUserId } from "../lib/whatsappUserId";
+import { resolveWhatsAppContact } from "./whatsappIdentity.service";
 import { emitWebhookEvent } from "./webhook.service";
 import { Prisma, prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, MessageDirection, MessageStatus } from "@nexaflow/shared";
@@ -33,6 +35,7 @@ const message = z.object({
   id: z.string().min(1).max(500),
   from: z.string().max(30).optional(),
   to: z.string().max(30).optional(),
+  to_user_id: z.string().max(140).optional(),
   timestamp: z.union([z.string(), z.number()]).optional(),
   type: z.string().max(60),
   text: z.object({ body: z.string().optional() }).optional(),
@@ -283,8 +286,12 @@ async function saveEchoes(receiving: Receiving, value: z.infer<typeof echoesValu
   for (const item of messagesOf(value.message_echoes)) {
     const to = item.to?.replace(/\D/g, "") ?? "";
     const content = contentOf(item);
-    if (content === null || !waId.safeParse(to).success) continue;
-    const contact = await customer(tenantId, to);
+    const phone = waId.safeParse(to).success ? to : null;
+    const userId = isWhatsAppUserId(item.to_user_id) ? item.to_user_id : null;
+    if (content === null || (!phone && !userId)) continue;
+    const contact = userId
+      ? (await resolveWhatsAppContact(tenantId, { phone, userId, username: null, name: null }, "WHATSAPP")).contact
+      : await customer(tenantId, to);
     const at = sentAt(item.timestamp, new Date());
     const conversationId = await withWhatsAppConversationTransaction(async tx => {
       if (await tx.message.findUnique({ where: { metaMessageId: item.id }, select: { id: true } })) return null;

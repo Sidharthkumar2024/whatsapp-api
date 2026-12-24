@@ -1,5 +1,6 @@
 "use client";
 
+import { phoneLabel } from "../../src/lib/contactIdentity";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, ArrowUpRight, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, Clock3, Link2, Plus, Users, X } from "lucide-react";
@@ -400,7 +401,7 @@ export default function AppointmentsPage() {
                       <td className="px-4 py-3">
                         <div className="font-semibold">{a.contact.name}</div>
                         <div className="whitespace-nowrap text-xs tabular-nums text-[var(--nx-muted)]" dir="ltr">
-                          {a.contact.phoneNumber}
+                          {phoneLabel(a.contact.phoneNumber)}
                         </div>
                       </td>
                       <td className="px-4 py-3">{a.service.name}</td>

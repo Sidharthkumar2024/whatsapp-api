@@ -1,3 +1,4 @@
+import { isWhatsAppUserId } from "../lib/whatsappUserId";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { prisma, type WhatsAppCallSession, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, Permissions, RolePermissions, UserRole } from "@nexaflow/shared";
@@ -236,9 +237,10 @@ export async function ingestWhatsAppCalls(wabaId: string, rawValue: unknown, now
     }
     if (current || !available || !number || eventAt.getTime() + CALL_RING_SECONDS * 1000 <= now.getTime()) continue;
     const phone = typeof event.from === "string" && /^\+?\d{7,15}$/.test(event.from) ? event.from.replace(/^\+/, "") : null;
-    const conversation = phone ? await prisma.conversation.findFirst({ where: { tenantId: number.tenantId, channel: "WHATSAPP", isActive: true,
+    const userId = isWhatsAppUserId(event.from_user_id) ? event.from_user_id : null;
+    const conversation = phone || userId ? await prisma.conversation.findFirst({ where: { tenantId: number.tenantId, channel: "WHATSAPP", isActive: true,
       OR: [{ wabaNumberId: number.id }, ...(number.isPrimary ? [{ wabaNumberId: null }] : [])],
-      contact: { tenantId: number.tenantId, phoneNumber: { in: [phone, `+${phone}`] } } }, orderBy: { lastMessageAt: "desc" }, select: { id: true } }) : null;
+      contact: { tenantId: number.tenantId, ...(phone ? { phoneNumber: { in: [phone, `+${phone}`] } } : { whatsappUserId: userId }) } }, orderBy: { lastMessageAt: "desc" }, select: { id: true } }) : null;
     const contact = (Array.isArray(value.contacts) ? value.contacts : [])?.find(c => (phone && c.wa_id === phone) || (event.from_user_id && c.user_id === event.from_user_id));
     const name = contact?.profile?.name;
     // createMany skipDuplicates keeps concurrent retry/connect workers from overwriting a terminal event.

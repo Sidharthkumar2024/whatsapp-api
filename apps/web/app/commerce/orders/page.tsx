@@ -3,6 +3,7 @@
 // Commerce orders: manual entry, carts customers send from the WhatsApp catalog
 // (ADR-074), and a status pipeline that can message the customer on each change.
 
+import { phoneLabel } from "../../../src/lib/contactIdentity";
 import { Eye, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Permissions, RolePermissions, type Permission } from "@nexaflow/shared";
@@ -261,7 +262,7 @@ function OrdersWorkspace({ canReadContacts }: { canReadContacts: boolean }) {
           <div className="mb-3">
             {contact ? (
               <div className="flex flex-wrap items-center gap-3 text-sm text-[var(--nx-text)]">
-                <span className="min-w-0 break-words">Contact: {contact.name} · {contact.phoneNumber}</span>
+                <span className="min-w-0 break-words">Contact: {contact.name} · {phoneLabel(contact.phoneNumber)}</span>
                 <button
                   type="button"
                   className={button}
@@ -305,7 +306,7 @@ function OrdersWorkspace({ canReadContacts }: { canReadContacts: boolean }) {
                             setContactSearch("");
                           }}
                         >
-                          {match.name} · {match.phoneNumber}
+                          {match.name} · {phoneLabel(match.phoneNumber)}
                         </button>
                       </li>
                     ))}

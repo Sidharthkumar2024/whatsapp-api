@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="40 40 620 620" role="img" aria-label="Nexadly">
+  <defs>
+    <linearGradient id="r" x1="600" y1="60" x2="540" y2="445" gradientUnits="userSpaceOnUse"><stop stop-color="#8fc21d"/><stop offset=".5" stop-color="#4f8a1c"/><stop offset="1" stop-color="#23520f"/></linearGradient>
+    <linearGradient id="l" x1="105" y1="640" x2="165" y2="315" gradientUnits="userSpaceOnUse"><stop stop-color="#c3e62a"/><stop offset=".5" stop-color="#5f9a1e"/><stop offset="1" stop-color="#23520f"/></linearGradient>
+    <linearGradient id="b" x1="190" y1="130" x2="620" y2="560" gradientUnits="userSpaceOnUse"><stop stop-color="#3f7a14"/><stop offset=".5" stop-color="#a5d322"/><stop offset="1" stop-color="#e2ff5a"/></linearGradient>
+    <linearGradient id="f" x1="85" y1="140" x2="590" y2="620" gradientUnits="userSpaceOnUse"><stop stop-color="#d9f45c"/><stop offset=".42" stop-color="#8fbd3f"/><stop offset=".78" stop-color="#3f7a2a"/><stop offset="1" stop-color="#2d6420"/></linearGradient>
+  </defs>
+  <path fill="url(#r)" d="M441 340V212q0-26 20-44L577 68q17-13 34-5 18 9 18 30v346q-24 14-50-4z"/>
+  <path fill="url(#l)" d="M252 440v66q0 24-19 40L124 632q-17 13-34 6-20-8-20-30V322q18-18 42-2z"/>
+  <path fill="url(#b)" d="M128 121q32-4 62 18l388 293q30 20 51 2v104L592 590 551 566 300 330z"/>
+  <path fill="url(#f)" d="M70 325V182q0-34 26-51 38-24 72 11l366 389q26 32 58 32 26 0 37-26-3 62-52 92-76 44-146-12L112 322q-24-18-42 3z"/>
+  <path fill="none" stroke="#efff9a" stroke-width="4" stroke-linecap="round" d="M128 122q22 1 40 20l366 389q26 32 58 32"/>
+</svg>

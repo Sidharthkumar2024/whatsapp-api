@@ -243,7 +243,7 @@ describe("explicit audiences", () => {
     const response = await send("/audience-preview", { audience: { allContacts: true } });
     expect(await response.json()).toEqual({ success: true, data: { count: 3, excluded: 5 } });
     expect(mocks.contactCount.mock.calls).toEqual([
-      [{ where: { tenantId: "tenant-a", optedOut: false, whatsappReachable: true, channel: "WHATSAPP", optedInAt: { not: null } } }],
+      [{ where: { tenantId: "tenant-a", optedOut: false, whatsappReachable: true, channel: "WHATSAPP", whatsappBlockedAt: null, optedInAt: { not: null } } }],
       [{ where: { tenantId: "tenant-a" } }],
     ]);
     const invalid = await send("/audience-preview", { audience: { allContacts: true, ...retarget } });
@@ -264,7 +264,7 @@ describe("explicit audiences", () => {
     expect(JSON.parse(data.targetContacts)).toEqual({ contactIds: ["matched"], requireRecordedOptIn: true });
     expect(mocks.resolveRetarget).toHaveBeenLastCalledWith({ tenantId: "tenant-a", campaignId: source, states: ["read"] });
     expect(mocks.contactFind).toHaveBeenLastCalledWith({
-      where: { tenantId: "tenant-a", optedOut: false, whatsappReachable: true, channel: "WHATSAPP", optedInAt: { not: null }, id: { in: ["matched", "opted-out"] } },
+      where: { tenantId: "tenant-a", optedOut: false, whatsappReachable: true, channel: "WHATSAPP", whatsappBlockedAt: null, optedInAt: { not: null }, id: { in: ["matched", "opted-out"] } },
       select: { id: true, phoneNumber: true },
     });
     expect(mocks.resolveAudience).toHaveBeenLastCalledWith("tenant-a", { contactIds: ["matched", "opted-out"], requireRecordedOptIn: true });

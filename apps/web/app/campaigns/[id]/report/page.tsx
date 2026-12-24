@@ -1,5 +1,6 @@
 "use client";
 
+import { phoneLabel } from "../../../../src/lib/contactIdentity";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -71,6 +72,8 @@ const SKIP_REASONS: Record<string, string> = {
   duplicate_number: "Repeated in the upload",
   opted_out_before_send: "Opted out before sending",
   personalized_compliance: "Personalized message failed compliance",
+  blocked: "Blocked by your team",
+  marketing_limit: "Reached your weekly marketing limit",
 };
 interface SkipRow { id: string; phone: string; name: string | null; reason: string; createdAt: string }
 
@@ -106,7 +109,7 @@ function SkippedSection({ campaignId, count }: { campaignId: string; count: numb
             <tbody className="divide-y divide-slate-100">
               {rows.map((row) => (
                 <tr key={row.id}>
-                  <td className="px-4 py-2 font-medium">{row.name ?? "—"}<span className="block text-xs text-slate-600">{row.phone}</span></td>
+                  <td className="px-4 py-2 font-medium">{row.name ?? "—"}<span className="block text-xs text-slate-600">{phoneLabel(row.phone)}</span></td>
                   <td className="px-4 py-2">{SKIP_REASONS[row.reason] ?? row.reason}</td>
                   <td className="whitespace-nowrap px-4 py-2">{new Date(row.createdAt).toLocaleString()}</td>
                 </tr>
@@ -366,7 +369,7 @@ export default function CampaignReportPage() {
                   {report.rows.map((row) => (
                     <tr key={row.id}>
                       <td className="px-4 py-2 font-medium">{row.conversation.contact.name}
-                        <span className="block text-xs text-slate-600">{row.conversation.contact.phoneNumber}</span>
+                        <span className="block text-xs text-slate-600">{phoneLabel(row.conversation.contact.phoneNumber)}</span>
                       </td>
                       <td className="px-4 py-2 tabular-nums text-slate-600">{row.attempt ?? "—"}</td>
                       <td className="px-4 py-2">

@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   canAfford: vi.fn(),
   debit: vi.fn(),
   messageFindMany: vi.fn(),
+  messageCount: vi.fn(),
   messageCreate: vi.fn(),
   contactCreateMany: vi.fn(),
   contactFindMany: vi.fn(),
@@ -79,6 +80,7 @@ vi.mock("@nexaflow/db", () => ({
     message: {
       findMany: mocks.messageFindMany,
       create: mocks.messageCreate,
+      count: mocks.messageCount,
     },
     contact: {
       createMany: mocks.contactCreateMany,
@@ -234,7 +236,7 @@ describe("campaign audience resolution", () => {
     })).resolves.toEqual([{ id: "selected-contact", phoneNumber: "+15550001111" }]);
     expect(mocks.contactFindMany).toHaveBeenCalledWith({
       where: {
-        tenantId: "t1", optedOut: false, whatsappReachable: true, channel: "WHATSAPP",
+        tenantId: "t1", optedOut: false, whatsappReachable: true, channel: "WHATSAPP", whatsappBlockedAt: null,
         id: { in: ["selected-contact", "group-member"] }, tags: { hasSome: ["vip"] },
       },
       select: { id: true, phoneNumber: true },
@@ -243,7 +245,7 @@ describe("campaign audience resolution", () => {
 
   it("keeps intentional unscoped or tag-only targeting tenant-scoped", async () => {
     const { resolveAudience } = await import("./campaign.service");
-    const where = { tenantId: "t1", optedOut: false, whatsappReachable: true, channel: "WHATSAPP" };
+    const where = { tenantId: "t1", optedOut: false, whatsappReachable: true, channel: "WHATSAPP", whatsappBlockedAt: null };
     mocks.contactFindMany.mockResolvedValue([]);
 
     await resolveAudience("t1", {});
@@ -256,7 +258,7 @@ describe("campaign audience resolution", () => {
   it("requires recorded opt-in for the explicit all-contacts audience and for a saved retarget audience", async () => {
     const { resolveAudience } = await import("./campaign.service");
     mocks.contactFindMany.mockResolvedValue([]);
-    const consentWhere = { tenantId: "t1", optedOut: false, whatsappReachable: true, channel: "WHATSAPP", optedInAt: { not: null } };
+    const consentWhere = { tenantId: "t1", optedOut: false, whatsappReachable: true, channel: "WHATSAPP", whatsappBlockedAt: null, optedInAt: { not: null } };
     await resolveAudience("t1", { allContacts: true }, []);
     await resolveAudience("t1", { requireRecordedOptIn: true, contactIds: ["retargeted"] }, []);
     await expect(resolveAudience("t1", { requireRecordedOptIn: true, contactIds: [] })).resolves.toEqual([]);
@@ -271,7 +273,7 @@ describe("campaign audience resolution", () => {
     await resolveAudience("t1", { numbers: ["+12025550101", "+12025550101"] });
     expect(mocks.contactFindMany).toHaveBeenCalledWith({
       where: {
-        tenantId: "t1", phoneNumber: { in: ["+12025550101"] }, optedOut: false, whatsappReachable: true, channel: "WHATSAPP",
+        tenantId: "t1", phoneNumber: { in: ["+12025550101"] }, optedOut: false, whatsappReachable: true, channel: "WHATSAPP", whatsappBlockedAt: null,
       },
       select: { id: true, phoneNumber: true },
     });
@@ -651,7 +653,7 @@ describe("campaign recipient eligibility at send", () => {
   function verifySendBoundary() {
     expect(mocks.contactFindFirst.mock.calls.map(([query]) => query)).toEqual(
       [changed, eligible].map((contact) => ({
-        where: { ...contact, tenantId: campaign.tenantId, optedOut: false, whatsappReachable: true, channel: "WHATSAPP" },
+        where: { ...contact, tenantId: campaign.tenantId, optedOut: false, whatsappReachable: true, channel: "WHATSAPP", whatsappBlockedAt: null },
         select: { id: true },
       })),
     );
@@ -662,6 +664,22 @@ describe("campaign recipient eligibility at send", () => {
     expect(mocks.messageCreate).toHaveBeenCalledTimes(1);
     expect(mocks.messageCreate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "SENT" }) }));
   }
+
+  it.each([
+    { category: "MARKETING", received: 2, sent: 0 },
+    { category: "MARKETING", received: 1, sent: 1 },
+    { category: "UTILITY", received: 9, sent: 1 },
+  ])("applies the weekly marketing limit: $category after $received", async ({ category, received, sent }) => {
+    mocks.campaignFindUnique.mockResolvedValue({ ...campaign, template: { ...campaign.template, category }, tenant: { ...campaign.tenant, marketingWeeklyLimit: 2 } });
+    mocks.messageCount.mockResolvedValue(received);
+    const { dispatchCampaign } = await import("./campaign.service");
+    await dispatchCampaign(campaign.id);
+    expect(mocks.sendTemplate).toHaveBeenCalledTimes(sent);
+    if (category === "MARKETING") {
+      expect(mocks.messageCount.mock.calls[0][0].where.conversation).toEqual({ tenantId: campaign.tenantId, contactId: eligible.id });
+    } else expect(mocks.messageCount).not.toHaveBeenCalled();
+    if (!sent) expect(mocks.campaignSkipCreateMany.mock.calls.flatMap(([query]) => query.data)).toContainEqual(expect.objectContaining({ contactId: eligible.id, reason: "marketing_limit" }));
+  });
 
   it("skips a recipient who opted out after audience selection without creating a failed attempt", async () => {
     const { dispatchCampaign } = await import("./campaign.service");

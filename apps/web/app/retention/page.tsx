@@ -1,5 +1,6 @@
 "use client";
 
+import { phoneLabel } from "../../src/lib/contactIdentity";
 import { useEffect, useMemo, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -459,7 +460,7 @@ export default function RetentionPage() {
               <tr key={row.contactId} className="align-top hover:bg-slate-50/70">
                 <td className="px-4 py-4">
                   <div className="font-medium text-slate-950">{row.name}</div>
-                  <div className="mt-1 text-xs text-slate-500">{row.phoneNumber}</div>
+                  <div className="mt-1 text-xs text-slate-500">{phoneLabel(row.phoneNumber)}</div>
                   <div className="mt-2 text-xs text-slate-400">
                     {row.lifecycleStage.replaceAll("_", " ")}
                     {row.optedOut ? " · opted out" : ""}

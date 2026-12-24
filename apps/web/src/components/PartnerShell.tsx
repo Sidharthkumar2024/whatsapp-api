@@ -31,7 +31,6 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { featurePreviewHref } from "../lib/featureDiscovery";
 import { api } from "../lib/api";
 import { PRODUCT_NAME } from "../lib/brand";
 import { ImpersonationBanner } from "./ImpersonationBanner";
@@ -105,8 +104,6 @@ function partnerPathAllowed(
   role: "OWNER" | "ADMIN" | "STAFF",
   pathname: string,
 ) {
-  // This authenticated route contains static product information, never account actions.
-  if (pathMatches(pathname, featurePreviewHref())) return true;
   if (role === "OWNER") return true;
   const staffPaths = ["/partner/tickets", "/partner/account"];
   if (role === "STAFF") {
@@ -438,11 +435,6 @@ export function PartnerShell({
       group: item.group,
     };
   });
-
-  if (effectivePartnerRole !== "STAFF") {
-    navItems.push({ href: featurePreviewHref(), label: "Beta & upcoming features", Icon: Sparkles,
-      customIcon: undefined, group: "Customer operations" });
-  }
 
   const groupedNavigation = new Map<string, typeof navItems>();
   for (const item of navItems) {

@@ -804,9 +804,12 @@ export interface MetaWebhookEntry {
       // (e.g. template status updates), so both are optional.
       messaging_product?: "whatsapp";
       metadata?: { display_phone_number: string; phone_number_id: string };
-      contacts?: Array<{ profile: { name: string }; wa_id: string }>;
+      // A customer with a username may come without a phone (ADR-129).
+      contacts?: Array<{ profile?: { name?: string; username?: string }; wa_id?: string; user_id?: string }>;
       messages?: Array<{
-        from: string;
+        from?: string;
+        from_user_id?: string;
+        system?: { type?: string; user_id?: string; previous_user_id?: string };
         id: string;
         timestamp: string;
         text?: { body: string };

@@ -3,6 +3,7 @@
 // Appointments → Availability, Block time, New appointment and the week view.
 // The API enforces every rule; these forms only offer what it will accept.
 
+import { phoneLabel } from "../lib/contactIdentity";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Clock3, Plus, X } from "lucide-react";
 import { api, ApiClientError } from "../lib/api";
@@ -425,7 +426,7 @@ export function NewAppointmentDialog({ open, onClose, onSaved, services, default
           <p className="text-xs font-medium text-[var(--nx-muted)]">Customer</p>
           {contact ? (
             <p className="mt-1 flex items-center justify-between rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-sm">
-              {contact.name} · {contact.phoneNumber}
+              {contact.name} · {phoneLabel(contact.phoneNumber)}
               <button type="button" className="nx-workspace-button rounded-lg text-xs" onClick={() => setContact(null)}>Change</button>
             </p>
           ) : (
@@ -434,7 +435,7 @@ export function NewAppointmentDialog({ open, onClose, onSaved, services, default
               {matches.length > 0 && (
                 <ul className="mt-1 max-h-40 overflow-y-auto rounded-md border border-slate-200">
                   {matches.map((c) => (
-                    <li key={c.id}><button type="button" className="block w-full px-2 py-1 text-left text-sm hover:bg-slate-50" onClick={() => setContact(c)}>{c.name} · {c.phoneNumber}</button></li>
+                    <li key={c.id}><button type="button" className="block w-full px-2 py-1 text-left text-sm hover:bg-slate-50" onClick={() => setContact(c)}>{c.name} · {phoneLabel(c.phoneNumber)}</button></li>
                   ))}
                 </ul>
               )}

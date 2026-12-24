@@ -1,5 +1,6 @@
 "use client";
 
+import { MarketingLimit } from "./MarketingLimit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, CalendarClock, CheckCheck, Eye, FileText, Layers, Megaphone, Plus, RefreshCw, Search, Send, X } from "lucide-react";
@@ -421,6 +422,8 @@ export function CampaignsWorkspace({ initialView = "all" }: { initialView?: "all
           {notice}
         </div>
       )}
+
+      <MarketingLimit canEdit={user.role === "BUSINESS_ADMIN"} />
 
       <section aria-label="Campaign list" className="min-w-0 overflow-hidden rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-sm">
         <div className="space-y-3 border-b border-[var(--nx-border)] p-3 sm:p-4">

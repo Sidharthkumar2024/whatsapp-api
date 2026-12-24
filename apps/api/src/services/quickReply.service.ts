@@ -32,7 +32,7 @@ export const stepSchema = z.discriminatedUnion("type", [
     type: z.literal("location"), latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180),
     name: z.string().trim().max(100).optional(), address: z.string().trim().max(200).optional(),
   }),
-  z.object({ type: z.literal("location_request"), text: z.string().trim().min(1).max(1024) }),
+  z.object({ type: z.enum(["location_request", "phone_request"]), text: z.string().trim().min(1).max(1024) }),
 ]);
 export const stepsSchema = z.array(stepSchema).min(1).max(5);
 export type Step = z.infer<typeof stepSchema>;
@@ -63,7 +63,7 @@ export function fillVars(text: string, ctx: VarContext): string {
 /** Pure: a step with variables filled in. */
 export function renderStep(step: Step, ctx: VarContext): Step {
   switch (step.type) {
-    case "text": case "location_request": return { ...step, text: fillVars(step.text, ctx) };
+    case "text": case "location_request": case "phone_request": return { ...step, text: fillVars(step.text, ctx) };
     case "image": case "video": case "document": case "audio": return { ...step, caption: step.caption ? fillVars(step.caption, ctx) : undefined };
     case "buttons": return { ...step, text: fillVars(step.text, ctx) };
     case "list": return { ...step, text: fillVars(step.text, ctx) };
@@ -125,8 +125,8 @@ export async function sendQuickReply(args: {
         sent.push((await sendConversationInteractive({ ...base, message: { kind: "contact", name: step.name, phone: step.phone } })).message.id);
       } else if (step.type === "location") {
         sent.push((await sendConversationLocation({ ...base, latitude: step.latitude, longitude: step.longitude, name: step.name, address: step.address })).message.id);
-      } else if (step.type === "location_request") {
-        sent.push((await sendConversationInteractive({ ...base, message: { kind: "location_request", body: step.text } })).message.id);
+      } else if (step.type === "location_request" || step.type === "phone_request") {
+        sent.push((await sendConversationInteractive({ ...base, message: { kind: step.type, body: step.text } })).message.id);
       }
     } catch (err) {
       if (sent.length) await recordQuickReplyUse(args.tenantId, reply.id);
@@ -221,7 +221,7 @@ export function parseQuickReplyCsv(text: string): { replies: ImportedReply[]; er
     const type = get(r, "type").toLowerCase() || "text";
     const text = get(r, "text");
     const draft: Record<string, unknown> = { type };
-    if (type === "text" || type === "location_request") draft.text = text;
+    if (type === "text" || type === "location_request" || type === "phone_request") draft.text = text;
     else if (["image", "video", "document", "audio"].includes(type)) { draft.url = get(r, "url"); if (text) draft.caption = text; }
     else if (type === "buttons") {
       draft.text = text;

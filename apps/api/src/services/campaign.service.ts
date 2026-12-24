@@ -75,6 +75,7 @@ const campaignRecipientEligibility = {
   optedOut: false,
   whatsappReachable: true,
   channel: ConversationChannel.WHATSAPP,
+  whatsappBlockedAt: null,
 } satisfies Prisma.ContactWhereInput;
 
 export const recordedCampaignOptIn = { ...campaignRecipientEligibility, optedInAt: { not: null } } satisfies Prisma.ContactWhereInput;
@@ -397,12 +398,13 @@ async function recordCampaignMessage(
 // ---------------------------------------------------------------------------
 
 const MAX_SKIPS_RECORDED = 10_000;
-export type SkipReason = "opted_out" | "not_on_whatsapp" | "not_whatsapp_contact" | "duplicate_number" | "opted_out_before_send" | "personalized_compliance";
+export type SkipReason = "opted_out" | "not_on_whatsapp" | "not_whatsapp_contact" | "duplicate_number" | "opted_out_before_send" | "personalized_compliance" | "blocked" | "marketing_limit";
 
 /** Pure: why a contact can't receive a campaign. */
-export function skipReason(c: { optedOut: boolean; whatsappReachable: boolean; channel: string }): SkipReason {
+export function skipReason(c: { optedOut: boolean; whatsappReachable: boolean; channel: string; whatsappBlockedAt?: Date | null }): SkipReason {
   if (c.optedOut) return "opted_out";
   if (c.channel !== ConversationChannel.WHATSAPP) return "not_whatsapp_contact";
+  if (c.whatsappBlockedAt) return "blocked";
   return "not_on_whatsapp";
 }
 
@@ -420,14 +422,34 @@ export function duplicateNumbers(numbers: string[]): string[] {
 }
 
 /** Pure: the in-memory twin of campaignRecipientEligibility. */
-export function isEligibleRecipient(c: { optedOut?: boolean | null; whatsappReachable?: boolean | null; channel?: string | null }): boolean {
-  return c.optedOut !== true && c.whatsappReachable !== false && (c.channel ?? ConversationChannel.WHATSAPP) === ConversationChannel.WHATSAPP;
+export function isEligibleRecipient(c: { optedOut?: boolean | null; whatsappReachable?: boolean | null; channel?: string | null; whatsappBlockedAt?: Date | null }): boolean {
+  return c.optedOut !== true && !c.whatsappBlockedAt && c.whatsappReachable !== false && (c.channel ?? ConversationChannel.WHATSAPP) === ConversationChannel.WHATSAPP;
 }
 
 export interface AudienceSkip { contactId: string | null; phone: string; name: string | null; reason: SkipReason }
-const skipSelect = { id: true, phoneNumber: true, name: true, optedOut: true, whatsappReachable: true, channel: true } as const;
-const toSkip = (c: { id: string; phoneNumber: string; name: string | null; optedOut: boolean; whatsappReachable: boolean; channel: string }): AudienceSkip =>
+const skipSelect = { id: true, phoneNumber: true, name: true, optedOut: true, whatsappReachable: true, channel: true, whatsappBlockedAt: true } as const;
+const toSkip = (c: { id: string; phoneNumber: string; name: string | null; optedOut: boolean; whatsappReachable: boolean; channel: string; whatsappBlockedAt?: Date | null }): AudienceSkip =>
   ({ contactId: c.id, phone: c.phoneNumber, name: c.name, reason: skipReason(c) });
+
+export const MARKETING_LIMIT_DAYS = 7;
+
+/**
+ * True when this customer already got the workspace's weekly number of
+ * marketing broadcasts (ADR-129). Failed sends don't count; utility templates
+ * and one-to-one replies are never limited.
+ */
+async function overMarketingLimit(campaign: { tenantId: string; tenant: { marketingWeeklyLimit?: number | null }; template: { category?: string | null } | null }, contactId: string) {
+  const limit = campaign.tenant.marketingWeeklyLimit;
+  if (!limit || campaign.template?.category !== "MARKETING") return false;
+  const received = await prisma.message.count({
+    where: {
+      direction: MessageDirection.OUTBOUND, status: { not: MessageStatus.FAILED },
+      createdAt: { gte: new Date(Date.now() - MARKETING_LIMIT_DAYS * 86_400_000) },
+      conversation: { tenantId: campaign.tenantId, contactId }, campaign: { template: { category: "MARKETING" } },
+    },
+  });
+  return received >= limit;
+}
 
 /** Best-effort: never affects sending. */
 async function recordSkips(campaign: { id: string; tenantId: string }, skips: AudienceSkip[]) {
@@ -842,6 +864,10 @@ export async function dispatchCampaign(campaignId: string, intent: DispatchInten
         await recordSkips(campaign, [{ contactId: contact.id, phone: contact.phoneNumber, name: null, reason: "opted_out_before_send" }]);
         continue;
       }
+      if (!reviewConfig && await overMarketingLimit(campaign, contact.id)) {
+        await recordSkips(campaign, [{ contactId: contact.id, phone: contact.phoneNumber, name: null, reason: "marketing_limit" }]);
+        continue;
+      }
       if (personal && !(await allowPersonalizedSend(campaign, contact, body, renderedBody))) continue;
       // Request/preflight access can be revoked while per-recipient checks wait.
       if (!(await campaignWorkspaceAvailable(campaign.tenantId))) {
@@ -1026,6 +1052,10 @@ export async function retryCampaign(campaignId: string): Promise<void> {
     try {
       if (!(await findEligibleCampaignRecipient(campaign.tenantId, contact, audience))) {
         await recordSkips(campaign, [{ contactId: contact.id, phone: contact.phoneNumber, name: null, reason: "opted_out_before_send" }]);
+        continue;
+      }
+      if (!reviewConfig && await overMarketingLimit(campaign, contact.id)) {
+        await recordSkips(campaign, [{ contactId: contact.id, phone: contact.phoneNumber, name: null, reason: "marketing_limit" }]);
         continue;
       }
       if (personal && !(await allowPersonalizedSend(campaign, contact, body, renderedBody))) continue;

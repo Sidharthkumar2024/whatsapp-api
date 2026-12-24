@@ -1,3 +1,4 @@
+import { isWhatsAppUserId } from "../lib/whatsappUserId";
 import { prisma, type Prisma } from "@nexaflow/db";
 import { readFormQuestions, type FormQuestion } from "./whatsappForm.service";
 import { emitToTenant } from "../lib/realtime";
@@ -159,11 +160,13 @@ async function claimMappedSubmission(
 /** Persist a signed webhook submission, leaving delivery and automation follow-up to the caller. */
 export async function persistFormSubmission(args: {
   tenantId: string;
-  sender: string;
+  sender?: string;
+  senderUserId?: string;
   receivingPhoneNumberId: string;
   responseJson: string;
 }): Promise<(() => Promise<void>) | undefined> {
-  if (!/^[1-9]\d{6,14}$/.test(args.sender)) return;
+  // Never let a missing identity widen the match below.
+  if (args.sender ? !/^[1-9]\d{6,14}$/.test(args.sender) : !isWhatsAppUserId(args.senderUserId)) return;
   const { flowToken, fields } = parseNfmReply(args.responseJson);
   if (!flowToken) {
     console.warn("[whatsapp:form-reply] nfm_reply without a flow_token; ignoring.");
@@ -185,7 +188,7 @@ export async function persistFormSubmission(args: {
       tenantId: args.tenantId,
       contactId: row.contactId,
       channel: "WHATSAPP",
-      contact: { tenantId: args.tenantId, phoneNumber: `+${args.sender}` },
+      contact: { tenantId: args.tenantId, ...(args.sender ? { phoneNumber: `+${args.sender}` } : { whatsappUserId: args.senderUserId }) },
       OR: [
         { wabaNumber: { tenantId: args.tenantId, phoneNumberId: args.receivingPhoneNumberId } },
         { wabaNumberId: null, tenant: { wabaPhoneNumber: args.receivingPhoneNumberId } },

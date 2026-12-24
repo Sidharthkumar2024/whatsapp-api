@@ -1840,3 +1840,32 @@ test("Inbox applies a saved scoped default without a URL and explicit All clears
   await page.goto("/inbox?channel=ALL");
   await expect.poll(() => queries.at(-1)?.has("wabaNumberId")).toBe(false);
 });
+
+test("A username customer can be asked for a phone number and blocked", async ({ page, baseURL }) => {
+  const now = new Date().toISOString();
+  const { openedConvo } = await mockInbox(page, baseURL!, "BUSINESS_ADMIN", now);
+  Object.assign(openedConvo.contact, { phoneNumber: "whatsapp:IN.13491208655302741918", whatsappUsername: "asha.k" });
+  const writes: Array<{ path: string; body: unknown }> = [];
+  await page.route(/\/api\/v1\/conversations\/[^/]+\/(phone-request|block)$/, (route) => {
+    const request = route.request();
+    if (request.method() !== "OPTIONS") writes.push({ path: new URL(request.url()).pathname.split("/").pop()!, body: request.postDataJSON() });
+    return route.fulfill({
+      headers: { "Access-Control-Allow-Origin": new URL(baseURL!).origin, "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "POST, PUT" },
+      ...(request.method() === "OPTIONS" ? { status: 204 } : { json: { success: true, data: {} } }),
+    });
+  });
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.goto(`/inbox?number=${number.id}`);
+  await page.getByRole("button", { name: /Support line contact/ }).click();
+  await expect(page.getByText("@asha.k").first()).toBeVisible();
+  await expect(page.getByText("IN.1349")).toHaveCount(0);
+  await page.getByRole("button", { name: "Contact details", exact: true }).click();
+  await page.getByRole("button", { name: "Ask for phone number", exact: true }).click();
+  await expect.poll(() => writes.length).toBe(1);
+  await page.getByRole("button", { name: "Block customer", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Unblock customer", exact: true })).toBeVisible();
+  expect(writes).toEqual([
+    { path: "phone-request", body: { body: expect.stringContaining("phone number") } },
+    { path: "block", body: { blocked: true } },
+  ]);
+});

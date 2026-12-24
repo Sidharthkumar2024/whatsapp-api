@@ -47,6 +47,7 @@ import {
   extractInboundMedia,
   downloadWhatsAppMedia,
 } from "../services/whatsappMediaDownload.service";
+import { applyUserIdChange, readWhatsAppSender, resolveWhatsAppContact } from "../services/whatsappIdentity.service";
 import { persistFormSubmission } from "../services/whatsappFormResponse.service";
 import { emitWebhookEvent } from "../services/webhook.service";
 import { fireAutomation } from "../services/automationRunner.service";
@@ -427,7 +428,7 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
         if (!phoneNumberId) continue;
         const formReplies = change.value.messages?.flatMap((message) => {
           const responseJson = message.interactive?.type === "nfm_reply" && message.interactive.nfm_reply?.response_json;
-          return typeof responseJson === "string" && responseJson ? [{ sender: message.from, responseJson }] : [];
+          return typeof responseJson === "string" && responseJson ? [{ sender: message.from, senderUserId: message.from_user_id, responseJson }] : [];
         });
         if (!formReplies?.length) continue;
         const inbound = await resolveInboundNumber(phoneNumberId);
@@ -510,9 +511,9 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
 
         // Inbound messages
         for (const msg of messages) {
-          // Username-only senders need a scoped identity and reply path. Until
-          // supported, retry them rather than merging everyone as +undefined.
-          if (typeof msg.from !== "string" || !/^[1-9]\d{6,14}$/.test(msg.from)) {
+          // Phone number, business-scoped user ID, or both (ADR-129).
+          const sender = readWhatsAppSender(msg, change.value.contacts);
+          if (!sender) {
             console.warn("[whatsapp:webhook] signed inbound unsupported sender", { reason: "missing_or_invalid_sender_phone", count: 1 });
             throw new Error("Unsupported inbound sender identity");
           }
@@ -525,42 +526,13 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
             continue;
           }
 
-          const profileName =
-            change.value.contacts?.find((c) => c.wa_id === msg.from)?.profile.name ??
-            msg.from;
-
-          const contactExisted = await prisma.contact.findUnique({
-            where: {
-              tenantId_phoneNumber: {
-                tenantId: tenant.id,
-                phoneNumber: `+${msg.from}`,
-              },
-            },
-            select: { id: true, aiScore: true },
-          });
-
+          await applyUserIdChange(tenant.id, msg);
           // CTWA attribution (Phase 2b): a `referral` object means this
           // message arrived via a Click-to-WhatsApp ad / FB post. New
           // contacts get source=CTWA so Segments can target ad-sourced
           // leads; the referral details land on the conversation below.
           const referral = msg.referral;
-          const contact = await prisma.contact.upsert({
-            where: {
-              tenantId_phoneNumber: {
-                tenantId: tenant.id,
-                phoneNumber: `+${msg.from}`,
-              },
-            },
-            update: { lastInteractionAt: new Date() },
-            create: {
-              tenantId: tenant.id,
-              phoneNumber: `+${msg.from}`,
-              name: profileName,
-              tags: [],
-              source: referral ? "CTWA" : "WHATSAPP", // lead-source attribution (feeds Segments)
-              lastInteractionAt: new Date(),
-            },
-          });
+          const { contact, existed: contactExisted } = await resolveWhatsAppContact(tenant.id, sender, referral ? "CTWA" : "WHATSAPP");
 
           // Referral details are stamped once — the first CTWA touch wins
           // (standard first-touch attribution), so an ongoing conversation
@@ -699,6 +671,7 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
               contactId: contact.id,
               messageId: inboundMessage.id,
               phoneNumber: contact.phoneNumber,
+              ...(contact.whatsappUserId ? { whatsappUserId: contact.whatsappUserId, whatsappUsername: contact.whatsappUsername } : {}),
               content: inboundBody,
               createdAt: inboundMessage.createdAt.toISOString(),
             };

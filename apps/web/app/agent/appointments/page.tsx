@@ -1,5 +1,6 @@
 "use client";
 
+import { phoneLabel } from "../../../src/lib/contactIdentity";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity,
@@ -413,7 +414,7 @@ export default function AgentAppointmentsPage() {
                             className="h-3.5 w-3.5"
                             aria-hidden="true"
                           />
-                          {appointment.contact.phoneNumber}
+                          {phoneLabel(appointment.contact.phoneNumber)}
                         </span>
                       </div>
                       {appointment.notes && (

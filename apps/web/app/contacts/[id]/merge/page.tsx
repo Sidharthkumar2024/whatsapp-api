@@ -1,5 +1,6 @@
 "use client";
 
+import { phoneLabel } from "../../../../src/lib/contactIdentity";
 import { Permissions } from "@nexaflow/shared";
 import { ArrowLeft, ChevronLeft, ChevronRight, Link2, Search, User } from "lucide-react";
 import Link from "next/link";
@@ -31,7 +32,7 @@ function ContactIdentity({ contact }: { contact: ContactSummary }) {
       <span className="min-w-0">
         <span className="block break-words text-sm font-semibold leading-5">{contact.name}</span>
         <span className="block break-words text-xs leading-5 text-[var(--nx-muted)]">
-          <bdi>{contact.phoneNumber}</bdi>{contact.email && <> · {contact.email}</>}
+          <bdi>{phoneLabel(contact.phoneNumber)}</bdi>{contact.email && <> · {contact.email}</>}
         </span>
       </span>
     </span>

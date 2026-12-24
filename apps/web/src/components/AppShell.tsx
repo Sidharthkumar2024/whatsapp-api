@@ -7,8 +7,6 @@ import { WorkspaceIdentity, workspaceIdentity } from "./WorkspaceIdentity";
 import Image from "next/image";
 import Link from "next/link";
 import { COMPANY_BRAND, PRODUCT_NAME } from "../lib/brand";
-import { FEATURE_DISCOVERY, featureDiscoveryStatus, featurePreviewHref, type FeatureDiscoveryStatus } from "../lib/featureDiscovery";
-import { FeatureStatusBadge } from "./FeatureStatusBadge";
 import { showPlatformLink } from "../lib/platformNavigation";
 import { isMetaPublicRouteVisible } from "../lib/metaPublicAvailability";
 import { channelEnabled, channelRouteEnabled, SUPPORTED_CHANNELS } from "../lib/channelAvailability";
@@ -126,7 +124,6 @@ export interface AppNavItem {
   feature?: string;
   product?: string;
   activeRoutes?: string[];
-  discoveryStatus?: FeatureDiscoveryStatus;
 }
 
 interface AppNavSection {
@@ -387,6 +384,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
       { href: "/meta-ads", label: "Meta Ads", icon: Megaphone, roles: BUSINESS_ROLES },
       { href: "/whatsapp-ads", label: "WhatsApp Ads", icon: Megaphone, roles: BUSINESS_ROLES, feature: "adsIntegration" },
       { href: "/google-ads", label: "Google Ads", icon: Megaphone, roles: BUSINESS_ROLES },
+      { href: "/whatsapp-calls", label: "WhatsApp calls", icon: Headphones, roles: BUSINESS_ROLES },
       { href: "/calling", label: "Calls & numbers", icon: Headphones, roles: ["BUSINESS_ADMIN"] },
       { href: "/retention", label: "Customer retention", icon: Users, roles: BUSINESS_ROLES, feature: "retentionEngine" },
       {
@@ -1159,25 +1157,16 @@ function filterSections(
       }))
       .filter((section) => section.items.length > 0);
 
-  const discoverySection: AppNavSection = {
-    label: "Feature previews",
-    // Calling depends on WhatsApp, so it follows that channel's availability.
-    items: FEATURE_DISCOVERY.filter((item) => item.slug !== "calling" || !BUSINESS_ROLES.includes(user.role as RoleName) || features?.channelWhatsApp !== false).map((item) => ({
-      href: item.slug === "calling" && BUSINESS_ROLES.includes(user.role as RoleName) ? "/whatsapp-calls" : featurePreviewHref(item.slug), label: item.title, icon: item.slug === "calling" ? Headphones : Sparkles,
-      roles: [user.role as RoleName], discoveryStatus: featureDiscoveryStatus(item.slug) ?? item.status,
-    })),
-  };
   if (BUSINESS_ROLES.includes(user.role as RoleName)) {
     // Existing executable destinations retain every role, product and provider filter above.
-    return [...materialize(BUSINESS_NAV_GROUPS), discoverySection];
+    return materialize(BUSINESS_NAV_GROUPS);
   }
   if (user.role === "SUPER_ADMIN") {
-    return [...materialize(SUPER_ADMIN_NAV_GROUPS.map((group) => ({
+    return materialize(SUPER_ADMIN_NAV_GROUPS.map((group) => ({
       ...group,
       items: group.items.filter(({ href }) => showPlatformLink(user.platformRole, href)),
-    }))), discoverySection];
+    })));
   }
-  if (user.role === "WHITE_LABEL_ADMIN") return [...filtered, discoverySection];
   return user.role === "AGENT"
     ? filtered.map((section) => section.label === "Portal" ? { ...section, label: "Agent Portal" } : section)
     : filtered;
@@ -1259,7 +1248,6 @@ export function NavItem({
         )}
       />
       {!collapsed && <span className="min-w-0 flex-1 truncate">{label}</span>}
-      {!collapsed && item.discoveryStatus && <FeatureStatusBadge status={item.discoveryStatus} compact />}
     </Link>
     {!collapsed && <PagePinButton href={item.href} label={label} workspace={workspace} />}
     </div>

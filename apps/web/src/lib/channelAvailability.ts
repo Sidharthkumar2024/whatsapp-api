@@ -19,7 +19,7 @@ export function enabledChannels(features: Record<string, boolean> | null | undef
 }
 export function channelForRoute(href: string): SupportedChannel | undefined {
   if (href === "/instagram/chatbots" || href.startsWith("/instagram/chatbots/")) return "INSTAGRAM";
-  if (["/whatsapp-settings", "/whatsapp-numbers", "/whatsapp-forms", "/whatsapp-ads", "/dashboard/templates", "/templates", "/dashboard/campaigns", "/campaigns", "/canned-replies", "/contact-groups", "/settings/whatsapp-notifications"].some(route => href === route || href.startsWith(`${route}/`))) return "WHATSAPP";
+  if (["/whatsapp-settings", "/whatsapp-numbers", "/whatsapp-forms", "/whatsapp-calls", "/whatsapp-ads", "/dashboard/templates", "/templates", "/dashboard/campaigns", "/campaigns", "/canned-replies", "/contact-groups", "/settings/whatsapp-notifications"].some(route => href === route || href.startsWith(`${route}/`))) return "WHATSAPP";
   if (href === "/telegram") return "TELEGRAM";
   if (href === "/webchat") return "WEBCHAT";
   return undefined;

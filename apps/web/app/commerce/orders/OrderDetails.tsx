@@ -1,5 +1,6 @@
 "use client";
 
+import { phoneLabel } from "../../../src/lib/contactIdentity";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { X } from "lucide-react";
 import { ApiClientError } from "../../../src/lib/api";
@@ -79,7 +80,7 @@ export function OrderDetailsDialog({ orderId, canReadContacts, close }: { orderI
       </dl>
       <section aria-labelledby="order-contact-heading"><h3 id="order-contact-heading" className="text-sm font-semibold">Contact</h3>
         {!detail.contactId ? <p className="mt-2 text-sm text-[var(--nx-muted)]">No contact linked.</p> : <div className="mt-2 space-y-1 break-words text-sm">
-          {contact && <><p className="font-medium">{contact.name}</p><p>{contact.phoneNumber}</p>{contact.email && <p>{contact.email}</p>}</>}
+          {contact && <><p className="font-medium">{contact.name}</p><p>{phoneLabel(contact.phoneNumber)}</p>{contact.email && <p>{contact.email}</p>}</>}
           {!contact && <p className="break-all text-xs text-[var(--nx-muted)]">Contact ID: {detail.contactId}</p>}
           {contactState === "loading" && <p role="status" className="text-[var(--nx-muted)]">Loading contact details…</p>}
           {contactState === "unavailable" && <p role="status" className="text-[var(--nx-muted)]">Contact details could not load. The saved order remains available.</p>}

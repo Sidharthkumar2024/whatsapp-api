@@ -1,3 +1,4 @@
+import { whatsAppUserIdOf } from "../lib/whatsappUserId";
 import { createHash } from "node:crypto";
 
 // =====================================================================
@@ -75,6 +76,7 @@ export function normalizePhone(input: string): string | null {
  * leading +), SHA-256 hex lowercased. Null for an empty input.
  */
 export function hashPhoneForMeta(phoneNumber: string): string | null {
+  if (whatsAppUserIdOf(phoneNumber)) return null; // a user ID is not a telephone number
   const digits = phoneNumber.replace(/\D/g, "");
   if (!digits) return null;
   return createHash("sha256").update(digits).digest("hex").toLowerCase();

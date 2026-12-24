@@ -20,6 +20,7 @@ import {
   sendConversationReply,
   sendConversationLocation,
   sendConversationReaction,
+  sendConversationInteractive,
 } from "../services/conversationSend.service";
 import {
   INBOX_TEMPLATE_MAX_BODY_PARAMS,
@@ -33,6 +34,7 @@ import {
   requestPaymentInConversation,
   refreshPaymentStatus,
 } from "../services/paymentInChat.service";
+import { setWhatsAppBlocked } from "../services/whatsappBlock.service";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import {
   summarizeConversation,
@@ -1363,6 +1365,31 @@ const reactSchema = z.object({
   messageId: z.string().min(1),
   // Empty string removes the agent's reaction.
   emoji: z.string().max(16),
+});
+
+// Ask a customer who uses a username to share their phone number (ADR-129).
+router.post("/:id/phone-request", requirePermission(Permissions.CONVERSATION_REPLY), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const { body } = z.object({ body: z.string().trim().min(1).max(1024) }).strict().parse(req.body);
+    const { message } = await sendConversationInteractive({
+      tenantId: req.tenantId!, conversationId: req.params.id, actorUserId: req.userId, isHumanInboxReply: true,
+      message: { kind: "phone_request", body },
+    });
+    res.status(201).json({ success: true, data: { message } });
+  } catch (err) { next(err); }
+});
+
+// Block or unblock the customer at Meta (ADR-129).
+router.put("/:id/block", requirePermission(Permissions.CONVERSATION_REPLY), async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const { blocked } = z.object({ blocked: z.boolean() }).strict().parse(req.body);
+    const result = await setWhatsAppBlocked(req.tenantId!, req.params.id, blocked);
+    await logAudit({
+      tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "ContactBlock", resourceId: result.contactId,
+      newValues: { blocked }, ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data: { blocked } });
+  } catch (err) { next(err); }
 });
 
 // POST /conversations/:id/react — react to a message with an emoji.

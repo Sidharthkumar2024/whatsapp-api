@@ -89,6 +89,7 @@ export const BUSINESS_NAV_GROUPS = [
   {
     label: "Voice",
     items: [
+      { href: "/whatsapp-calls", label: "WhatsApp calls" },
       { href: "/calling", label: "Calls & numbers" },
       { href: "/call-assistants", label: "AI call assistants" },
       { href: "/ai-receptionist", label: "AI receptionist" },

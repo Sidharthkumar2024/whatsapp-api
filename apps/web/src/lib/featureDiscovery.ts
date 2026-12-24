@@ -57,13 +57,3 @@ export function featureDiscoveryStatus(slug: string): FeatureDiscoveryStatus | u
   if (slug === "meta-ads") return isMetaPublicConnectPaused("ads") ? "coming-soon" : "beta";
   return featureDiscovery(slug)?.status;
 }
-
-export function featureStatusLabel(status: FeatureDiscoveryStatus): string {
-  return status === "beta" ? "Beta" : "Coming soon";
-}
-
-export const FEATURE_PREVIEW_PREFIX = "/feature-preview";
-
-export function featurePreviewHref(slug?: string): string {
-  return slug ? `${FEATURE_PREVIEW_PREFIX}/${slug}` : FEATURE_PREVIEW_PREFIX;
-}

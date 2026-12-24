@@ -143,8 +143,8 @@ export function MarketingFooter() {
     <footer className="border-t border-[#2b2b36] bg-[#12121a] text-[#c2c2cc]">
       <div className="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-[1.2fr_2fr] lg:px-8">
         <div>
-          <div className="inline-flex rounded-xl bg-[#f5f8ef] px-2 py-1">
-            <Image src="/brand/nexadly-wordmark.png" width={156} height={52} alt={COMPANY_BRAND} />
+          <div className="-ml-2 inline-flex">
+            <Image src="/brand/nexadly-wordmark-light.png" width={200} height={54} alt={COMPANY_BRAND} />
           </div>
           <p className="mt-4 font-semibold text-white">{PUBLIC_BRAND}</p>
           <p className="mt-2 max-w-sm text-sm leading-6 text-[#b1b1bd]">

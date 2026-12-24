@@ -1,5 +1,6 @@
 "use client";
 
+import { phoneLabel } from "../../src/lib/contactIdentity";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import Link from "next/link";
 import { CalendarClock, RefreshCw, Send, Upload } from "lucide-react";
@@ -409,7 +410,7 @@ function ReviewWorkspace({ canSend, canConfigure }: { canSend: boolean; canConfi
                     </tr></thead>
                     <tbody className="divide-y divide-[var(--nx-border)] text-[var(--nx-text)]">
                       {detail.messages.map(message => <tr key={message.id}>
-                        <td className="p-2">{message.conversation.contact.name ?? "Customer"}<span className="block text-[var(--nx-muted)]">{message.conversation.contact.phoneNumber}</span></td>
+                        <td className="p-2">{message.conversation.contact.name ?? "Customer"}<span className="block text-[var(--nx-muted)]">{phoneLabel(message.conversation.contact.phoneNumber)}</span></td>
                         <td className="p-2">{plainWords(message.status)}</td><td className="max-w-52 break-words p-2">{message.failureReason ?? "—"}</td>
                       </tr>)}
                       {detail.messages.length === 0 && <tr><td colSpan={3} className="p-2 text-[var(--nx-muted)]">No send attempts have been recorded.</td></tr>}

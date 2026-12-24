@@ -1,5 +1,6 @@
 "use client";
 
+import { phoneLabel } from "../lib/contactIdentity";
 import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiClientError } from "../lib/api";
 
@@ -140,7 +141,7 @@ export function FlowSchedulePanel({ flowId, configured, enabled }: { flowId: str
               <select aria-label="Primary-number WhatsApp conversation" required value={chatId} onChange={(event) => setChatId(event.target.value)} className={inputClass}>
                 <option value="">{chats.length ? "Choose a conversation" : "No eligible conversations found"}</option>
                 {chats.map((chat) => <option key={chat.id} value={chat.id}>
-                  {chat.contact.name} · {chat.contact.phoneNumber} · {chat.sender}{chat.lastMessageAt ? ` · ${new Date(chat.lastMessageAt).toLocaleString()}` : ""}
+                  {chat.contact.name} · {phoneLabel(chat.contact.phoneNumber)} · {chat.sender}{chat.lastMessageAt ? ` · ${new Date(chat.lastMessageAt).toLocaleString()}` : ""}
                 </option>)}
               </select>
             </label>
@@ -162,7 +163,7 @@ export function FlowSchedulePanel({ flowId, configured, enabled }: { flowId: str
           {page.items.map((item) => (
             <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs text-slate-700">
               <div>
-                <p className="font-medium">{item.contact ? `${item.contact.name} · ${item.contact.phoneNumber}` : "Conversation unavailable"}</p>
+                <p className="font-medium">{item.contact ? `${item.contact.name} · ${phoneLabel(item.contact.phoneNumber)}` : "Conversation unavailable"}</p>
                 <p><time dateTime={item.scheduledAt}>{new Date(item.scheduledAt).toLocaleString()}</time> · {statusLabels[item.status] ?? item.status}</p>
                 {item.error ? <p className="text-slate-500">{item.error}</p> : null}
               </div>

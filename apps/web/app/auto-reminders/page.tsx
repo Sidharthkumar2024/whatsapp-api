@@ -5,6 +5,7 @@
 // a later event such as an order). Payment reminders can offer "Already
 // paid": the customer sends a reference and the team confirms (ADR-090).
 
+import { phoneLabel } from "../../src/lib/contactIdentity";
 import { Suspense, type KeyboardEvent, type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ArrowUpRight, BarChart3, Bell, Cake, CalendarCheck, CalendarClock, Clock3, FileText, FlaskConical, GraduationCap, Heart, List, MessageCircle, Pencil, Plus, Receipt, Repeat2, Settings2, ShoppingCart, Trash2, Wallet, X, type LucideIcon } from "lucide-react";
@@ -646,7 +647,7 @@ function AutoReminders() {
                 {shownClaims.length === 0 && <tr><td colSpan={5} className="px-3 py-6 text-center text-slate-500">{claimFilter === "open" ? "Nothing to check." : "No claims yet."}</td></tr>}
                 {shownClaims.map((c) => (
                   <tr key={c.id} className="border-t border-[var(--nx-border)] align-top">
-                    <td className="px-3 py-2"><span className="font-medium">{c.contact.name}</span><span className="block text-xs text-slate-500">{c.contact.phoneNumber}</span></td>
+                    <td className="px-3 py-2"><span className="font-medium">{c.contact.name}</span><span className="block text-xs text-slate-500">{phoneLabel(c.contact.phoneNumber)}</span></td>
                     <td className="px-3 py-2">{c.rule?.name ?? "—"}
                       <span className="block text-xs text-slate-500">{new Date(c.claimedAt).toLocaleString()}</span>
                       <span className="block text-xs text-slate-500">{claimDueLabel(c.paymentDueKey) ?? "Older claim without a linked payment due"}</span>

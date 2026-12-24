@@ -1,5 +1,6 @@
 "use client";
 
+import { phoneLabel } from "../../src/lib/contactIdentity";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { GripVertical, Plus, X } from "lucide-react";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -356,7 +357,7 @@ export default function LeadsPage() {
               >
                 <option value="">Select a contact</option>
                 {contacts.map((contact) => (
-                  <option key={contact.id} value={contact.id}>{contact.name} · {contact.phoneNumber}</option>
+                  <option key={contact.id} value={contact.id}>{contact.name} · {phoneLabel(contact.phoneNumber)}</option>
                 ))}
               </select>
             </label>

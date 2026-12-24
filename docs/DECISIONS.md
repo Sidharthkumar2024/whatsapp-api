@@ -3379,3 +3379,26 @@ Those forms are gone; each channel has one "Connect now" button.
   schedules, and platform ticket replies, are now in the audit log.
 - Direct Meta billing is unchanged: the customer pays Meta and
   `WALLET_BILLING_ENABLED` stays off.
+
+## ADR-129 — Username customers, blocking and a weekly marketing limit (2026-12-24)
+
+- WhatsApp customers with a username may never share a phone number. Meta then sends a
+  business-scoped user ID. The contact keeps it in `whatsappUserId`, and until a number
+  is known `phoneNumber` holds `whatsapp:<id>`, like the other channels' keys. Before
+  this such messages were refused with 503.
+- One place turns that key into Meta's `recipient` field (`metaAddressee`). Providers
+  other than Meta need a phone, so those sends are refused with a clear reason. SMS and
+  ad-audience hashing never treat the ID as a number.
+- "Ask for phone number" uses Meta's own button. The number is taken only from that
+  button's answer, never from a contact card the customer forwards. If the number
+  already has a contact, the username-only contact is linked under it and keeps its
+  opt-out. Messages already received stay with the linked contact.
+- Blocking happens at Meta first and is saved only when Meta confirms. Meta allows it
+  within 24 hours of the customer's last message. Blocked customers are left out of
+  broadcasts.
+- `Tenant.marketingWeeklyLimit` caps marketing broadcasts per customer in 7 days. It is
+  off by default, set by workspace admins, and never limits replies, utility templates
+  or drip sequences. Skips are listed in the campaign report.
+- The "Feature previews" pages only described tools that could not be used. They are
+  removed and old links open the dashboard.
+- The logo is now a vector (`nexadly-mark.svg`); the PNG sizes are exported from it.

@@ -18,6 +18,7 @@ const nextConfig = {
   transpilePackages: ["@nexaflow/shared", "@nexaflow/ui"],
   async redirects() {
     return [
+      { source: "/feature-preview/:path*", destination: "/dashboard", permanent: false },
       { source: "/reports", destination: "/reports/overview", permanent: false },
       { source: "/whatsapp-api", destination: "/platform-settings", permanent: false },
     ];

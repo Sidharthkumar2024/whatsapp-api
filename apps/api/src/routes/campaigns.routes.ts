@@ -228,6 +228,26 @@ const reportFilters = z.object({
 const reportPage = reportFilters.extend({ after: z.string().cuid().optional() });
 const requireCampaignReport = requirePermission(Permissions.CAMPAIGN_CREATE, Permissions.CONTACT_READ);
 
+// Weekly marketing limit per customer (ADR-129). Null = no limit.
+router.get("/marketing-limit", requirePermission(Permissions.CAMPAIGN_CREATE), async (req: RequestWithAuth, res, next) => {
+  try {
+    const tenant = await prisma.tenant.findUnique({ where: { id: req.tenantId! }, select: { marketingWeeklyLimit: true } });
+    res.json({ success: true, data: { weeklyLimit: tenant?.marketingWeeklyLimit ?? null } });
+  } catch (err) { next(err); }
+});
+
+router.put("/marketing-limit", requirePermission(Permissions.TEAM_MANAGE), async (req: RequestWithAuth, res, next) => {
+  try {
+    const { weeklyLimit } = z.object({ weeklyLimit: z.number().int().min(1).max(20).nullable() }).strict().parse(req.body);
+    await prisma.tenant.update({ where: { id: req.tenantId! }, data: { marketingWeeklyLimit: weeklyLimit } });
+    await logAudit({
+      tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "MarketingLimit", resourceId: req.tenantId!,
+      newValues: { weeklyLimit }, ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data: { weeklyLimit } });
+  } catch (err) { next(err); }
+});
+
 router.get("/delivery-summary", requireCampaignReport, async (req: RequestWithAuth, res, next) => {
   try {
     const { after } = z.object({ after: z.string().cuid().optional() }).parse(req.query);

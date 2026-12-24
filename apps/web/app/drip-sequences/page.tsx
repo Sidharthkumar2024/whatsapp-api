@@ -5,6 +5,7 @@
 // (enrollments per sequence) is reachable from the row "View" action which
 // inlines an expandable enrollments panel.
 
+import { phoneLabel } from "../../src/lib/contactIdentity";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -439,7 +440,7 @@ export default function DripSequencesPage() {
                                       {e.contact.name}
                                     </Link>
                                     <div className="font-mono text-[10px] text-slate-500">
-                                      {e.contact.phoneNumber}
+                                      {phoneLabel(e.contact.phoneNumber)}
                                     </div>
                                   </td>
                                   <td className="px-2 py-1.5">

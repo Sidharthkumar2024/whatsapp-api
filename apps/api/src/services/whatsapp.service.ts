@@ -11,6 +11,7 @@ export {
   sendWhatsAppSticker,
   sendWhatsAppContacts,
   sendWhatsAppLocationRequest,
+  sendWhatsAppPhoneRequest,
   sendWhatsAppReaction,
   sendWhatsAppButtons,
   sendWhatsAppList,

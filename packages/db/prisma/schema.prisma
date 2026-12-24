@@ -383,6 +383,8 @@ model Tenant {
   partnerSignupPlanId   String?
   /// Round-robin new chats to available agents. Off = new chats stay unassigned.
   inboxAutoAssign       Boolean                @default(true)
+  /// Most marketing broadcasts one customer gets in 7 days. Null = no limit.
+  marketingWeeklyLimit  Int?
   partnerAccountCharges PartnerAccountCharge[] @relation("PartnerAccountCharges")
 
   @@index([parentTenantId])
@@ -1767,6 +1769,12 @@ model Contact {
   whatsappReachable         Boolean        @default(true)
   whatsappUnreachableAt     DateTime?
   whatsappUnreachableReason String?
+  /// Business-scoped user ID and username (ADR-129). Without a known number,
+  /// phoneNumber holds `whatsapp:<whatsappUserId>`.
+  whatsappUserId            String?
+  whatsappUsername          String?
+  /// Blocked at Meta from the inbox.
+  whatsappBlockedAt         DateTime?
   lastInteractionAt         DateTime?
   aiScore                   Float? // AI lead score (0-1)
   lifecycleStage            LifecycleStage @default(LEAD)
@@ -1806,6 +1814,7 @@ model Contact {
 
   @@unique([tenantId, phoneNumber])
   @@index([tenantId, whatsappReachable])
+  @@index([tenantId, whatsappUserId])
   @@index([tenantId])
   @@index([tags])
   @@index([lifecycleStage])

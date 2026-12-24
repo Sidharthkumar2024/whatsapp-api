@@ -1,5 +1,6 @@
 "use client";
 
+import { phoneLabel } from "../../src/lib/contactIdentity";
 import { FormEvent, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -185,7 +186,7 @@ export default function AiSegmentPage() {
                 <div key={c.id} className="flex items-center justify-between py-2 text-sm">
                   <div>
                     <div className="font-medium">{c.name}</div>
-                    <div className="text-xs text-slate-500">{c.phoneNumber}</div>
+                    <div className="text-xs text-slate-500">{phoneLabel(c.phoneNumber)}</div>
                   </div>
                   <div className="flex flex-wrap gap-1">
                     {c.tags.slice(0, 4).map((t) => (

@@ -1,3 +1,4 @@
+import { whatsAppUserIdOf } from "../../lib/whatsappUserId";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { prisma, WhatsAppProviderKey, WhatsAppSendKind } from "@nexaflow/db";
 import type {
@@ -356,12 +357,16 @@ async function sampledSend<R extends SendResult>(args: {
  * degrading still trips its circuit and stops being chosen at all.
  */
 async function routedSend<R extends SendResult>(args: ProviderSelector & {
+  to?: string;
   accessToken?: string;
   kind: WhatsAppSendKind;
   send: (provider: WhatsAppProvider) => Promise<R>;
 }): Promise<R> {
   await assertChannelAvailable("WHATSAPP", args.tenantId);
   const { provider, retryTarget } = await resolveWhatsAppRoute(args);
+  if (args.to && whatsAppUserIdOf(args.to) && provider.key !== "meta") {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This customer has not shared a phone number, and your WhatsApp provider needs one. Ask them for it, or connect the number directly with Meta.");
+  }
 
   const attempt = async (p: WhatsAppProvider) => {
     await assertChannelAvailable("WHATSAPP", args.tenantId);
@@ -377,7 +382,7 @@ async function routedSend<R extends SendResult>(args: ProviderSelector & {
   try {
     return await attempt(provider);
   } catch (err) {
-    if (!retryTarget || !isRetryableSendError(err)) throw err;
+    if (!retryTarget || !isRetryableSendError(err) || (args.to && whatsAppUserIdOf(args.to))) throw err;
     console.warn(
       `[whatsapp:factory] ${provider.key} send failed unsent for tenant ${args.tenantId}; retrying on ${retryTarget.key}.`,
     );
@@ -398,6 +403,7 @@ export async function sendWhatsAppText(
   args: SendTextArgs & ProviderSelector,
 ): Promise<string> {
   const result = await routedSend({
+    to: args.to,
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
     accessToken: args.accessToken,
@@ -450,6 +456,7 @@ export async function sendWhatsAppTemplate(
     });
   }
   const result = await routedSend({
+    to: args.to,
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
     accessToken: args.accessToken,
@@ -478,6 +485,7 @@ export async function sendWhatsAppMedia(
   args: SendMediaArgs & ProviderSelector,
 ): Promise<string> {
   const result = await routedSend({
+    to: args.to,
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
     accessToken: args.accessToken,
@@ -505,6 +513,7 @@ export async function sendWhatsAppLocation(
   args: SendLocationArgs & ProviderSelector,
 ): Promise<string> {
   const result = await routedSend({
+    to: args.to,
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
     accessToken: args.accessToken,
@@ -535,6 +544,7 @@ export async function sendWhatsAppSticker(
   args: SendStickerArgs & ProviderSelector,
 ): Promise<string> {
   const result = await routedSend({
+    to: args.to,
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
     accessToken: args.accessToken,
@@ -558,6 +568,7 @@ export async function sendWhatsAppContacts(
   args: SendContactsArgs & ProviderSelector,
 ): Promise<string> {
   const result = await routedSend({
+    to: args.to,
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
     accessToken: args.accessToken,
@@ -581,6 +592,7 @@ export async function sendWhatsAppLocationRequest(
   args: SendLocationRequestArgs & ProviderSelector,
 ): Promise<string> {
   const result = await routedSend({
+    to: args.to,
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
     accessToken: args.accessToken,
@@ -599,11 +611,36 @@ export async function sendWhatsAppLocationRequest(
   return result.providerMessageId;
 }
 
+/** Ask for the customer's phone number. Providers without sendPhoneRequest reject. */
+export async function sendWhatsAppPhoneRequest(
+  args: SendLocationRequestArgs & ProviderSelector,
+): Promise<string> {
+  const result = await routedSend({
+    to: args.to,
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+    accessToken: args.accessToken,
+    metaBillingDirect: args.metaBillingDirect,
+    kind: WhatsAppSendKind.TEXT,
+    send: (provider) =>
+      provider.sendPhoneRequest
+        ? provider.sendPhoneRequest({
+            phoneNumberId: args.phoneNumberId,
+            accessToken: args.accessToken,
+            to: args.to,
+            body: args.body,
+          })
+        : Promise.reject(new Error("This WhatsApp provider does not support phone number requests.")),
+  });
+  return result.providerMessageId;
+}
+
 /** React to a message with an emoji. Providers without sendReaction reject. */
 export async function sendWhatsAppReaction(
   args: SendReactionArgs & ProviderSelector,
 ): Promise<string> {
   const result = await routedSend({
+    to: args.to,
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
     accessToken: args.accessToken,
@@ -630,6 +667,7 @@ export async function sendWhatsAppButtons(
   args: SendButtonsArgs & ProviderSelector,
 ): Promise<string> {
   const result = await routedSend({
+    to: args.to,
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
     accessToken: args.accessToken,
@@ -656,6 +694,7 @@ export async function sendWhatsAppList(
   args: SendListArgs & ProviderSelector,
 ): Promise<string> {
   const result = await routedSend({
+    to: args.to,
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
     accessToken: args.accessToken,
@@ -682,6 +721,7 @@ export async function sendWhatsAppCtaUrl(
   args: SendCtaUrlArgs & ProviderSelector,
 ): Promise<string> {
   const result = await routedSend({
+    to: args.to,
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
     accessToken: args.accessToken,
@@ -707,6 +747,7 @@ export async function sendWhatsAppCatalog(
   args: SendCatalogArgs & ProviderSelector,
 ): Promise<string> {
   const result = await routedSend({
+    to: args.to,
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
     accessToken: args.accessToken,
@@ -730,6 +771,7 @@ export async function sendWhatsAppMpm(
   args: SendMpmArgs & ProviderSelector,
 ): Promise<string> {
   const result = await routedSend({
+    to: args.to,
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
     accessToken: args.accessToken,
@@ -755,6 +797,7 @@ export async function sendWhatsAppOrderDetails(
   args: SendOrderDetailsArgs & ProviderSelector,
 ): Promise<string> {
   const result = await routedSend({
+    to: args.to,
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
     accessToken: args.accessToken,
@@ -782,6 +825,7 @@ export async function sendWhatsAppFlow(
   args: SendFlowArgs & ProviderSelector,
 ): Promise<string> {
   const result = await routedSend({
+    to: args.to,
     tenantId: args.tenantId,
     phoneNumberId: args.phoneNumberId,
     accessToken: args.accessToken,

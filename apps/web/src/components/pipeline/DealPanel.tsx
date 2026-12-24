@@ -3,6 +3,7 @@
 // Side panel for one deal: edit details and custom fields, move stage
 // (Lost asks why), add notes, and read the timeline.
 
+import { phoneLabel } from "../../lib/contactIdentity";
 import { useCallback, useEffect, useState } from "react";
 import { MessageSquare, Trash2, X } from "lucide-react";
 import { api, ApiClientError } from "../../lib/api";
@@ -130,7 +131,7 @@ export function DealPanel({ dealId, pipelines, fields, members, canAssign, onClo
         <div className="flex-1 space-y-5 overflow-y-auto p-5">
           {err && <p role="alert" className="rounded-xl bg-red-50 p-2 text-sm text-red-700">{err}</p>}
           <p className="text-sm text-[var(--nx-muted)]">
-            {deal.contact.name} · {deal.contact.phoneNumber}
+            {deal.contact.name} · {phoneLabel(deal.contact.phoneNumber)}
           </p>
           <label className="block text-xs font-semibold text-[var(--nx-muted)]">Stage
             <select value={deal.stageId ?? ""} disabled={busy} onChange={(e) => void move(e.target.value)} className="nx-workspace-field nx-workspace-select mt-2 min-h-10 w-full rounded-xl">

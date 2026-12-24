@@ -5,6 +5,7 @@
 // open a deal for details and its timeline, and edit stages, pipelines and
 // deal fields in Pipeline settings. Agents see their own deals.
 
+import { phoneLabel } from "../../src/lib/contactIdentity";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { BarChart3, Columns, List, Plus, Search, Settings } from "lucide-react";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -392,7 +393,7 @@ function NewDealDialog({ stageId, pipeline, members, canAssign, onClose, onCreat
         <label className="block text-xs font-semibold text-slate-600">Contact
           <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or number" className={input} />
           <select required size={Math.min(5, Math.max(2, contacts.length))} value={contactId} onChange={(e) => setContactId(e.target.value)} className={input}>
-            {contacts.map((c) => <option key={c.id} value={c.id}>{c.name} · {c.phoneNumber}</option>)}
+            {contacts.map((c) => <option key={c.id} value={c.id}>{c.name} · {phoneLabel(c.phoneNumber)}</option>)}
           </select>
         </label>
         <div className="grid grid-cols-2 gap-3">

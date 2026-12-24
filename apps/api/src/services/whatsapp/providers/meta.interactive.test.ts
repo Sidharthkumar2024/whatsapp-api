@@ -32,6 +32,18 @@ describe("metaProvider interactive", () => {
     expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body).text.preview_url)).toEqual([false, true]);
   });
 
+  it("addresses a username customer by ID and can ask for the phone number", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(okResponse({ messages: [{ id: "wamid.user" }] })));
+    const { metaProvider } = await import("./meta");
+    const args = { phoneNumberId: "PN1", accessToken: "tok", to: "whatsapp:IN.13491208655302741918", body: "Hi" };
+    await metaProvider.sendText(args);
+    await metaProvider.sendPhoneRequest!(args);
+    const [text, ask] = fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body));
+    expect(text).toMatchObject({ recipient: "IN.13491208655302741918", type: "text" });
+    expect(text).not.toHaveProperty("to");
+    expect(ask.interactive).toEqual({ type: "request_contact_info", body: { text: "Hi" }, action: { name: "request_contact_info" } });
+  });
+
   it("sendButtons emits interactive button payload", async () => {
     fetchMock.mockResolvedValue(okResponse({ messages: [{ id: "wamid.btn" }] }));
     const { metaProvider } = await import("./meta");

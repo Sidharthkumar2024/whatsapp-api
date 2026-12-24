@@ -4,6 +4,7 @@
 // responses. Agents send the ask from the inbox; scores are captured
 // automatically when the customer replies with a number.
 
+import { phoneLabel } from "../../src/lib/contactIdentity";
 import { useEffect, useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
@@ -110,7 +111,7 @@ export default function NpsPage() {
           <tr key={r.id}>
             <td className="px-4 py-3 font-medium">
               {r.contact?.name ?? "Unknown"}
-              <span className="ml-2 text-xs text-slate-400">{r.contact?.phoneNumber}</span>
+              <span className="ml-2 text-xs text-slate-400">{phoneLabel(r.contact?.phoneNumber)}</span>
             </td>
             <td className="px-4 py-3 text-center text-lg font-bold text-slate-900">{r.score}</td>
             <td className="px-4 py-3">

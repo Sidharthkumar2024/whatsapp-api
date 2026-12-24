@@ -18,7 +18,7 @@ describe("effective channel navigation", () => {
   });
   it("hides channel-specific settings while leaving the shared Inbox and commerce available", () => {
     const flags = { channelWhatsApp: false, channelWebchat: false };
-    for (const route of ["/whatsapp-settings", "/whatsapp-numbers", "/whatsapp-ads", "/whatsapp-ads/setup", "/dashboard/templates", "/canned-replies", "/webchat"]) expect(channelRouteEnabled(flags, route)).toBe(false);
+    for (const route of ["/whatsapp-settings", "/whatsapp-numbers", "/whatsapp-calls", "/whatsapp-ads", "/whatsapp-ads/setup", "/dashboard/templates", "/canned-replies", "/webchat"]) expect(channelRouteEnabled(flags, route)).toBe(false);
     for (const route of ["/inbox", "/channels", "/commerce", "/integrations/shopify"]) expect(channelRouteEnabled(flags, route)).toBe(true);
   });
 });

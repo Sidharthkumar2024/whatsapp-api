@@ -1,5 +1,6 @@
 "use client";
 
+import { isUsernameOnly, phoneLabel } from "../lib/contactIdentity";
 import { visibleMetaInboxChannels } from "../lib/metaPublicAvailability";
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type SetStateAction } from "react";
@@ -66,7 +67,7 @@ interface ConvoListItem {
   labels: string[];
   unreadCount?: number;
   channel?: "WHATSAPP" | "INSTAGRAM" | "FACEBOOK" | "WEBCHAT" | "TELEGRAM";
-  contact: { id: string; name: string; phoneNumber: string };
+  contact: { id: string; name: string; phoneNumber: string; whatsappUsername?: string | null; whatsappBlockedAt?: string | null };
   agent: { id: string; name: string } | null;
   messages: Array<{
     id: string;
@@ -119,7 +120,7 @@ interface ConvoDetail {
   chatbotPausedUntil?: string | null;
   pendingSince?: string | null;
   labels?: string[];
-  contact: { id: string; name: string; phoneNumber: string };
+  contact: { id: string; name: string; phoneNumber: string; whatsappUsername?: string | null; whatsappBlockedAt?: string | null };
   agent: { id: string; name: string } | null;
   messages: ThreadMessage[];
   olderMessagesCursor?: string | null;
@@ -930,6 +931,35 @@ export function WhatsAppInbox({
       if (currentConversationId.current === conversationId) {
         setErr(cause instanceof Error ? cause.message : "Could not update the chat status.");
       }
+    } finally {
+      setChatbotUpdateId((current) => current === conversationId ? null : current);
+    }
+  }
+
+  async function askForPhone(conversationId: string) {
+    const body = "Could you share your phone number so we can help you faster?";
+    if (!window.confirm(`Send this message with a "Share phone number" button?\n\n${body}`)) return;
+    setChatbotUpdateId(conversationId);
+    try {
+      await api.post(`/api/v1/conversations/${conversationId}/phone-request`, { body });
+      if (currentConversationId.current === conversationId) await loadThread(conversationId);
+      void refresh();
+    } catch (cause) {
+      if (currentConversationId.current === conversationId) setErr(cause instanceof Error ? cause.message : "Could not ask for the phone number.");
+    } finally {
+      setChatbotUpdateId((current) => current === conversationId ? null : current);
+    }
+  }
+
+  async function toggleBlocked(conversationId: string, blocked: boolean) {
+    if (blocked && !window.confirm("Block this customer on WhatsApp? Neither of you can message the other until you unblock them.")) return;
+    setChatbotUpdateId(conversationId);
+    try {
+      await api.put(`/api/v1/conversations/${conversationId}/block`, { blocked });
+      const whatsappBlockedAt = blocked ? new Date().toISOString() : null;
+      setThread((current) => current?.id === conversationId ? { ...current, contact: { ...current.contact, whatsappBlockedAt } } : current);
+    } catch (cause) {
+      if (currentConversationId.current === conversationId) setErr(cause instanceof Error ? cause.message : "Could not change the block.");
     } finally {
       setChatbotUpdateId((current) => current === conversationId ? null : current);
     }
@@ -1879,7 +1909,7 @@ export function WhatsAppInbox({
                   {selectedConvo.contact.name}
                 </div>
                 <div className="truncate text-xs text-[#667781] dark:text-[#8696a0]">
-                  {selectedConvo.contact.phoneNumber}
+                  {phoneLabel(selectedConvo.contact.phoneNumber, selectedConvo.contact.whatsappUsername)}
                   {selectedConvo.agent
                     ? ` · ${selectedConvo.agent.name}`
                     : " · Unassigned"}
@@ -2219,7 +2249,7 @@ export function WhatsAppInbox({
                   <ol className="mt-2 max-h-[min(10rem,22dvh)] list-decimal space-y-1 overflow-auto pl-5 text-xs">
                     {activeQuickReplyReview.reply.steps?.map((step, index) => (
                       <li key={index} className="break-words">
-                        <span className="font-medium capitalize">{step.type === "location_request" ? "Ask for location" : step.type}</span>
+                        <span className="font-medium capitalize">{step.type === "location_request" ? "Ask for location" : step.type === "phone_request" ? "Ask for phone number" : step.type}</span>
                         {[step.header, step.text, step.caption, step.name, step.address, step.buttons?.join(" · "), step.rows?.map(({ title }) => title).join(" · "), step.footer]
                           .filter((value): value is string => !!value).map((value, part) => (
                             <span key={part} className="block">{renderQuickReply(value, quickReplyContext)}</span>
@@ -2578,7 +2608,7 @@ export function WhatsAppInbox({
               {selectedConvo.contact.name}
             </p>
             <p className="text-sm text-[#667781] dark:text-[#8696a0]">
-              {selectedConvo.contact.phoneNumber}
+              {phoneLabel(selectedConvo.contact.phoneNumber, selectedConvo.contact.whatsappUsername)}
             </p>
             <p className="text-xs text-[#667781] dark:text-[#8696a0]">
               {selectedConvo.agent
@@ -2657,6 +2687,22 @@ export function WhatsAppInbox({
                   onClick={() => void createDealFromChat(thread.id, thread.contact)}
                   className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs">
                   Create deal
+                </button>
+              )}
+              {isWhatsApp && thread?.id === selectedId && thread && isUsernameOnly(thread.contact.phoneNumber) && (
+                <button type="button" disabled={chatbotUpdateId === thread.id || channelReadOnly || windowExpired}
+                  title="This customer uses a WhatsApp username and has not shared a number."
+                  onClick={() => void askForPhone(thread.id)}
+                  className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs">
+                  Ask for phone number
+                </button>
+              )}
+              {isWhatsApp && thread?.id === selectedId && thread && (
+                <button type="button" disabled={chatbotUpdateId === thread.id || channelReadOnly}
+                  title={thread.contact.whatsappBlockedAt ? "Let this customer message you again" : "Stop messages both ways on WhatsApp"}
+                  onClick={() => void toggleBlocked(thread.id, !thread.contact.whatsappBlockedAt)}
+                  className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs">
+                  {thread.contact.whatsappBlockedAt ? "Unblock customer" : "Block customer"}
                 </button>
               )}
               {thread && dealNotice?.conversationId === thread.id && (
