@@ -778,7 +778,7 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
             const replyText = reply?.kind === "button" ? reply.buttonId : flowReplyText;
             // A shared pin can answer a waiting "Ask for location" step. It never starts other bots.
             const sharedLocation = msg.type === "location" ? extractInboundLocation(msg) ?? undefined : undefined;
-            if ((replyText || inboundMessage.isFirstMessage || sharedLocation) && !msg.interactive?.nfm_reply && !isOptOut && !contact.optedOut) {
+            if ((replyText || inboundMessage.isFirstMessage || sharedLocation) && !msg.interactive?.nfm_reply && !msg.interactive?.call_permission_reply && !isOptOut && !contact.optedOut) {
               const freshContact = await prisma.contact.findFirst({
                 where: { id: contact.id, tenantId: tenant.id },
                 select: { optedOut: true },

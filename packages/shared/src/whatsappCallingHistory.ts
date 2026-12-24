@@ -2,6 +2,7 @@
 export interface WhatsAppHistoryNumber { id: string; label: string; phone?: string | null }
 export interface WhatsAppHistoryCall {
   id: string;
+  direction?: string;
   numberId: string | null;
   conversationId: string | null;
   caller: string;
@@ -57,17 +58,18 @@ export function whatsAppHistoryQuery(filters: WhatsAppHistoryFilters, page = 1, 
     .filter(([, value]) => Boolean(value)).map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value!)}`).join("&");
 }
 
-export function whatsAppHistoryStatus(call: Pick<WhatsAppHistoryCall, "status" | "connectedAt" | "endReason">): string {
+export function whatsAppHistoryStatus(call: Pick<WhatsAppHistoryCall, "status" | "connectedAt" | "endReason" | "direction">): string {
   if (call.endReason === "termination_unconfirmed") return "End unconfirmed";
   if (call.status === "ENDED" && call.connectedAt) return "Answered";
-  return ({ CONNECTED: "On call", RINGING: "Ringing", CLAIMED: "Claimed", PRE_ACCEPTING: "Preparing audio", PRE_ACCEPTED: "Audio prepared", ACCEPTING: "Connecting", ENDING: "End confirmation pending", ENDED: "Ended", MISSED: "Missed", REJECTED: "Declined", FAILED: "Failed" } as Record<string, string>)[call.status] ?? call.status.replace(/_/g, " ");
+  if (call.direction === "OUTBOUND" && call.status === "MISSED") return "No answer";
+  return ({ DIALING: "Calling", CONNECTED: "On call", RINGING: "Ringing", CLAIMED: "Claimed", PRE_ACCEPTING: "Preparing audio", PRE_ACCEPTED: "Audio prepared", ACCEPTING: "Connecting", ENDING: "End confirmation pending", ENDED: "Ended", MISSED: "Missed", REJECTED: "Declined", FAILED: "Failed" } as Record<string, string>)[call.status] ?? call.status.replace(/_/g, " ");
 }
 
 export function whatsAppHistoryTone(call: Pick<WhatsAppHistoryCall, "status" | "endReason">): "success" | "warning" | "danger" | "neutral" | "info" {
   if (call.endReason === "termination_unconfirmed" || call.status === "ENDING" || call.status === "MISSED") return "warning";
   if (call.status === "FAILED") return "danger";
   if (["CONNECTED", "ENDED"].includes(call.status)) return "success";
-  if (["RINGING", "CLAIMED", "PRE_ACCEPTING", "PRE_ACCEPTED", "ACCEPTING"].includes(call.status)) return "info";
+  if (["DIALING", "RINGING", "CLAIMED", "PRE_ACCEPTING", "PRE_ACCEPTED", "ACCEPTING"].includes(call.status)) return "info";
   return "neutral";
 }
 

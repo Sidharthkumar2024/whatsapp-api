@@ -10,6 +10,7 @@ export interface InboundMessageLike {
     type?: string;
     button_reply?: { id: string; title: string };
     list_reply?: { id: string; title: string };
+    call_permission_reply?: { response?: string; is_permanent?: boolean; expiration_timestamp?: string | number; response_source?: string };
     nfm_reply?: { name?: string; body?: string; response_json?: string };
   };
   button?: { payload?: string; text?: string };
@@ -28,6 +29,18 @@ export function extractInboundReply(msg: InboundMessageLike): {
     return {
       flowReplyText: undefined,
       inboundBody: msg.interactive.nfm_reply.body || "[form reply]",
+    };
+  }
+
+  // The answer to "may we call you?" is a note for the team, never a chatbot reply.
+  const callReply = msg.interactive?.call_permission_reply;
+  if (callReply) {
+    const until = Number(callReply.expiration_timestamp);
+    return {
+      flowReplyText: undefined,
+      inboundBody: callReply.response !== "accept" ? "[Did not allow WhatsApp calls]"
+        : callReply.is_permanent || !(until > 0) ? "[Allowed WhatsApp calls]"
+          : `[Allowed WhatsApp calls until ${new Date(until * 1000).toISOString().slice(0, 10)}]`,
     };
   }
 

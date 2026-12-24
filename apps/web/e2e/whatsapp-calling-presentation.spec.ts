@@ -102,7 +102,7 @@ test("call history exposes pending states and a truthful filtered empty result",
   await expect(panel.getByText("1 call in this view", { exact: true })).toBeVisible();
   await panel.getByLabel("Call status", { exact: true }).selectOption("FAILED");
   await expect(panel.getByText("No calls match these filters.", { exact: true })).toBeVisible();
-  await expect(panel.getByText("No incoming calls yet.", { exact: true })).toHaveCount(0);
+  await expect(panel.getByText("No calls yet.", { exact: true })).toHaveCount(0);
   await panel.getByRole("button", { name: "Clear call filters", exact: true }).click();
   await expect(panel.getByText("2 calls in this view", { exact: true })).toBeVisible();
 });

@@ -13,11 +13,11 @@ export type FeatureDiscoveryItem = {
 export const FEATURE_DISCOVERY: readonly FeatureDiscoveryItem[] = [
   {
     slug: "calling", title: "WhatsApp Calling", status: "beta",
-    summary: "Incoming human voice calls on eligible Meta-connected WhatsApp numbers.",
+    summary: "Voice calls between your team and customers on eligible Meta-connected WhatsApp numbers.",
     details: [
-      "Customers initiate the call. A teammate answers in the web or Android app while the app is open.",
+      "When a customer calls, a teammate answers in the web or Android app while the app is open.",
       "Meta eligibility, number configuration and calling enablement determine availability.",
-      "Business-initiated outgoing calling is coming soon. AI voice, recording and background calling are not included in this Beta.",
+      "Call customers from their chat in the web app after they allow calls. AI voice, recording and background calling are not included in this Beta.",
     ],
   },
   {

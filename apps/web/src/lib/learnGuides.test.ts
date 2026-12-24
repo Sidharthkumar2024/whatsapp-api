@@ -73,17 +73,18 @@ describe("Learn content integrity", () => {
     expect(availability).toContain("physical-device Android acceptance is still required");
     expect(availability).toContain("background, locked-phone and killed-app calling are not supported");
     expect(availability).toContain("iPhone native calling and signing/distribution remain separate");
-    expect(guide.steps).toHaveLength(8);
+    expect(guide.steps).toHaveLength(9);
     expect(guide.steps[1]).toContain("Check calling status");
     expect(guide.steps[5]).toContain("server confirms Meta’s acceptance");
     expect(guide.steps[5]).toContain("Hang up stops local audio immediately");
-    expect(guide.steps[6]).toContain("latest 50 visible calls plus up to 10 of your ongoing calls");
-    expect(guide.steps[6]).toContain("not a full date-range report, export or recording");
-    expect(guide.steps[7]).toContain("The demo uses no audio or WhatsApp connection.");
+    expect(guide.steps[6]).toContain("only if the customer allows calls");
+    expect(guide.steps[7]).toContain("latest 50 visible calls plus up to 10 of your ongoing calls");
+    expect(guide.steps[7]).toContain("not a full date-range report, export or recording");
+    expect(guide.steps[8]).toContain("The demo uses no audio or WhatsApp connection.");
     expect(guide.details?.roles).toEqual(["Business administrator", "Team lead", "Agent"]);
     expect(guide.details?.visuals).toHaveLength(3);
     expect(guide.details?.visuals?.[1].caption).toContain("simulated Meta responses");
-    expect(guide.details?.visuals?.[2].afterStep).toBe(8);
+    expect(guide.details?.visuals?.[2].afterStep).toBe(9);
     expect(guide.links[0].href).toBe("/whatsapp-numbers");
   });
 

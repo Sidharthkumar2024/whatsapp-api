@@ -7557,6 +7557,8 @@ model WhatsAppCallSession {
   wabaNumber        WabaNumber? @relation(fields: [wabaNumberId], references: [id], onDelete: SetNull)
   phoneNumberId     String
   wabaId            String
+  /// INBOUND: the customer called. OUTBOUND: a team member called (ADR-138).
+  direction         String @default("INBOUND")
   providerCallId    String @unique
   conversationId    String?
   conversation      Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)

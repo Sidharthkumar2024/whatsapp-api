@@ -15,19 +15,23 @@ import { z } from "zod";
 
 export const CALL_RING_SECONDS = 60;
 const SDP_LIMIT = 64 * 1024;
-const LIVE = ["RINGING", "CLAIMED", "PRE_ACCEPTING", "PRE_ACCEPTED", "ACCEPTING", "CONNECTED", "ENDING"];
-const SETUP = ["RINGING", "CLAIMED", "PRE_ACCEPTING", "PRE_ACCEPTED", "ACCEPTING"];
+export const OUTGOING_CALL_SECONDS = 90;
+/** Held until Meta returns the real call ID, or its first webhook brings it. */
+export const PENDING_CALL_ID = "pending:";
+export const LIVE_CALL_STATUSES = ["DIALING", "RINGING", "CLAIMED", "PRE_ACCEPTING", "PRE_ACCEPTED", "ACCEPTING", "CONNECTED", "ENDING"];
+const LIVE = LIVE_CALL_STATUSES;
+const SETUP = ["DIALING", "RINGING", "CLAIMED", "PRE_ACCEPTING", "PRE_ACCEPTED", "ACCEPTING"];
 const TERMINAL = ["ENDED", "MISSED", "REJECTED", "FAILED"];
 function terminalStatus(call: Pick<WhatsAppCallSession,"status" | "connectedAt" | "endReason"> | null, providerFailed = false): string {
   if (call && TERMINAL.includes(call.status)) return call.status;
-  if (call?.endReason === "operator_declined" || call?.endReason === "policy_unavailable") return "REJECTED";
+  if (call?.endReason === "customer_declined" || call?.endReason === "operator_declined" || call?.endReason === "policy_unavailable") return "REJECTED";
   if (providerFailed) return "FAILED";
   return call?.connectedAt ? "ENDED" : "MISSED";
 }
 export const whatsAppCallingEnabled = () => process.env.WHATSAPP_CALLING_ENABLED === "true";
 export type CallActor = Pick<RequestWithAuth, "tenantId" | "userId" | "userRole" | "customRole" | "actorUserId" | "impersonating">;
-const failure = (status: number, message: string) => new ApiError(status === 404 ? ErrorCodes.NOT_FOUND : status === 409 ? ErrorCodes.CONFLICT : status === 400 || status === 502 ? ErrorCodes.BAD_REQUEST : ErrorCodes.FORBIDDEN, status, message);
-const hash = (token: string) => createHash("sha256").update(token).digest("hex");
+export const failure = (status: number, message: string) => new ApiError(status === 404 ? ErrorCodes.NOT_FOUND : status === 409 ? ErrorCodes.CONFLICT : status === 400 || status === 502 ? ErrorCodes.BAD_REQUEST : ErrorCodes.FORBIDDEN, status, message);
+export const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 
 /** Fail closed even in development: call offers must never use the text webhook's dev bypass. */
 export function validCallingSignature(raw: Buffer | undefined, signature: string | undefined, secret: string | undefined): boolean {
@@ -57,7 +61,7 @@ export async function currentCallActor(actor: CallActor): Promise<CallActor> {
   assertCallActor(current);
   return current;
 }
-function numberScope(actor: CallActor): Prisma.WabaNumberWhereInput {
+export function numberScope(actor: CallActor): Prisma.WabaNumberWhereInput {
   const ids = actor.customRole?.numberIds ?? [];
   return { tenantId: actor.tenantId!, status: "ACTIVE", ...(ids.length ? { id: { in: ids } } : {}) };
 }
@@ -75,7 +79,7 @@ async function visibleCall(actor: CallActor, id: string) {
   return call;
 }
 function summary(call: WhatsAppCallSession, actor: CallActor) {
-  return { id: call.id, numberId: call.wabaNumberId, conversationId: call.conversationId,
+  return { id: call.id, direction: call.direction, numberId: call.wabaNumberId, conversationId: call.conversationId,
     caller: actor.customRole?.maskPhone ? "WhatsApp caller" : call.callerName || call.callerPhone || "WhatsApp caller",
     status: call.status, claimedByMe: call.claimedById === actor.userId, createdAt: call.createdAt,
     connectedAt: call.connectedAt, endedAt: call.endedAt, durationSeconds: call.durationSeconds,
@@ -165,7 +169,7 @@ export async function listWhatsAppCallHistory(actor: CallActor, rawQuery: unknow
       where, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       skip: (query.page - 1) * query.pageSize, take: query.pageSize,
       select: {
-        id: true, wabaNumberId: true, conversationId: true, callerName: true, callerPhone: true,
+        id: true, direction: true, wabaNumberId: true, conversationId: true, callerName: true, callerPhone: true,
         status: true, createdAt: true, connectedAt: true, endedAt: true, durationSeconds: true, endReason: true,
         claimedBy: { select: { id: true, name: true, tenantId: true } },
       },
@@ -178,7 +182,7 @@ export async function listWhatsAppCallHistory(actor: CallActor, rawQuery: unknow
   }));
   return {
     calls: calls.map(call => ({
-      id: call.id, numberId: call.wabaNumberId, conversationId: call.conversationId,
+      id: call.id, direction: call.direction, numberId: call.wabaNumberId, conversationId: call.conversationId,
       caller: actor.customRole?.maskPhone ? "WhatsApp caller" : call.callerName || call.callerPhone || "WhatsApp caller",
       status: call.status, createdAt: call.createdAt, connectedAt: call.connectedAt, endedAt: call.endedAt,
       durationSeconds: call.durationSeconds, endReason: call.endReason,
@@ -191,18 +195,52 @@ export async function listWhatsAppCallHistory(actor: CallActor, rawQuery: unknow
 }
 export async function readWhatsAppCall(actor: CallActor, id: string) { actor = await currentCallActor(actor); return summary(await visibleCall(actor, id), actor); }
 
-type CallEvent = { id: string; event: "connect" | "terminate"; timestamp: string; from?: string; from_user_id?: string; from_parent_user_id?: string; direction?: string; status?: string; duration?: number; session?: { sdp_type?: string; sdp?: string } };
-type CallValue = { messaging_product?: string; metadata?: { phone_number_id?: string }; contacts?: Array<{ wa_id?: string; user_id?: string; profile?: { name?: string } }>; calls?: CallEvent[] };
+type CallEvent = { id: string; event: "connect" | "terminate"; timestamp: string; from?: string; from_user_id?: string; from_parent_user_id?: string; to?: string; to_user_id?: string; direction?: string; status?: string | string[]; start_time?: string | number; duration?: number; biz_opaque_callback_data?: string; session?: { sdp_type?: string; sdp?: string } };
+type CallStatusEvent = { type?: string; id?: string; timestamp?: string; status?: string; recipient_id?: string; recipient_user_id?: string; biz_opaque_callback_data?: string };
+type CallValue = { messaging_product?: string; metadata?: { phone_number_id?: string }; contacts?: Array<{ wa_id?: string; user_id?: string; profile?: { name?: string } }>; calls?: CallEvent[]; statuses?: CallStatusEvent[] };
 export function parseCallEvent(input: unknown): CallEvent | null {
   if (!input || typeof input !== "object") return null;
   const value = input as CallEvent;
   if (typeof value.id !== "string" || value.id.length > 256 || !value.id || !["connect", "terminate"].includes(value.event) || (typeof value.timestamp !== "string" || !/^\d{9,13}$/.test(value.timestamp))) return null;
-  if (!Number.isFinite(Number(value.timestamp)) || (value.direction && value.direction !== "USER_INITIATED")) return null;
-  if (value.event === "connect" && (value.session?.sdp_type !== "offer" || !validSdp(value.session.sdp))) return null;
+  if (!Number.isFinite(Number(value.timestamp)) || (value.direction && !["USER_INITIATED", "BUSINESS_INITIATED"].includes(value.direction))) return null;
+  if (value.event === "connect" && (value.session?.sdp_type !== (value.direction === "BUSINESS_INITIATED" ? "answer" : "offer") || !validSdp(value.session.sdp))) return null;
   return value;
 }
 export function validSdp(sdp: unknown): sdp is string {
   return typeof sdp === "string" && Buffer.byteLength(sdp) <= SDP_LIMIT && sdp.startsWith("v=0") && /(?:\r?\n)m=audio /.test(sdp) && !/(?:\r?\n)m=(video|application) /.test(sdp);
+}
+
+/**
+ * A webhook for our own call can arrive before Meta's reply to the start
+ * request is stored. Match it to the waiting row by our callback reference,
+ * else by the customer on this exact number, and save the real call ID once.
+ */
+async function bindOutgoingCall(wabaId: string, phoneNumberId: string, providerCallId: string, hint: { reference?: string; phone?: string; userId?: string }) {
+  const phone = typeof hint.phone === "string" && /^\+?\d{7,15}$/.test(hint.phone) ? hint.phone.replace(/^\+/, "") : null;
+  const userId = isWhatsAppUserId(hint.userId) ? hint.userId : null;
+  const who = typeof hint.reference === "string" && hint.reference ? [{ id: hint.reference }]
+    : [...(phone ? [{ callerPhone: phone }] : []), ...(userId ? [{ callerIdentity: userId }] : [])];
+  if (!who.length) return null;
+  const waiting = await prisma.whatsAppCallSession.findFirst({ where: { direction: "OUTBOUND", phoneNumberId, wabaId, providerCallId: { startsWith: PENDING_CALL_ID },
+    status: { in: ["DIALING", "ENDING"] }, OR: who }, orderBy: { createdAt: "desc" } });
+  if (!waiting) return null;
+  await prisma.whatsAppCallSession.updateMany({ where: { id: waiting.id, providerCallId: waiting.providerCallId }, data: { providerCallId } });
+  return prisma.whatsAppCallSession.findUnique({ where: { providerCallId } });
+}
+
+/** RINGING / ACCEPTED / REJECTED for a call we started. Only ACCEPTED makes it connected. */
+async function applyOutgoingStatus(wabaId: string, phoneNumberId: string, event: CallStatusEvent, now: Date) {
+  if (event?.type !== "call" || typeof event.id !== "string" || !event.id || event.id.length > 256) return null;
+  if (typeof event.timestamp !== "string" || !/^\d{9,13}$/.test(event.timestamp)) return null;
+  const eventAt = new Date(Number(event.timestamp) * 1000);
+  if (!Number.isFinite(eventAt.getTime()) || eventAt.getTime() > now.getTime() + 60_000) return null;
+  const call = await prisma.whatsAppCallSession.findUnique({ where: { providerCallId: event.id } })
+    ?? await bindOutgoingCall(wabaId, phoneNumberId, event.id, { reference: event.biz_opaque_callback_data, phone: event.recipient_id, userId: event.recipient_user_id });
+  if (!call || call.direction !== "OUTBOUND" || call.phoneNumberId !== phoneNumberId || call.wabaId !== wabaId) return null;
+  if (event.status === "ACCEPTED") await prisma.whatsAppCallSession.updateMany({ where: { id: call.id, status: "DIALING" }, data: { status: "CONNECTED", connectedAt: eventAt, heartbeatAt: now, providerEventAt: eventAt } });
+  else if (event.status === "REJECTED") await prisma.whatsAppCallSession.updateMany({ where: { id: call.id, status: "DIALING" }, data: { endReason: "customer_declined" } });
+  else return null;
+  return prisma.whatsAppCallSession.findUnique({ where: { id: call.id } });
 }
 
 /** Called only after signature verification, awaited BEFORE webhook ACK. No provider/network work. */
@@ -210,23 +248,36 @@ export async function ingestWhatsAppCalls(wabaId: string, rawValue: unknown, now
   if (!whatsAppCallingEnabled()) return [];
   const value = rawValue as CallValue;
   const phoneNumberId = value?.metadata?.phone_number_id;
-  if (value?.messaging_product !== "whatsapp" || typeof phoneNumberId !== "string" || !Array.isArray(value.calls) || value.calls.length > 100) return [];
+  if (value?.messaging_product !== "whatsapp" || typeof phoneNumberId !== "string") return [];
+  const events = Array.isArray(value.calls) ? value.calls : [], statuses = Array.isArray(value.statuses) ? value.statuses : [];
+  if ((!events.length && !statuses.length) || events.length > 100 || statuses.length > 100) return [];
   const number = await prisma.wabaNumber.findFirst({ where: { phoneNumberId, wabaId }, include: { tenant: { select: { status: true, parentTenant: { select: { status: true } } } } } });
   const available = number?.status === "ACTIVE" && number.tenant.status === "ACTIVE" && (!number.tenant.parentTenant || number.tenant.parentTenant.status === "ACTIVE");
   const changed: WhatsAppCallSession[] = [];
-  for (const input of value.calls) {
+  for (const status of statuses) {
+    const call = await applyOutgoingStatus(wabaId, phoneNumberId, status, now);
+    if (call) changed.push(call);
+  }
+  for (const input of events) {
     const event = parseCallEvent(input);
     if (!event) continue;
     const eventAt = new Date(Number(event.timestamp) * 1000);
     if (!Number.isFinite(eventAt.getTime()) || eventAt.getTime() > now.getTime() + 60_000) continue;
-    const current = await prisma.whatsAppCallSession.findUnique({ where: { providerCallId: event.id } });
+    const outgoing = event.direction === "BUSINESS_INITIATED";
+    let current = await prisma.whatsAppCallSession.findUnique({ where: { providerCallId: event.id } });
+    if (!current && outgoing) current = await bindOutgoingCall(wabaId, phoneNumberId, event.id, { reference: event.biz_opaque_callback_data, phone: event.to, userId: event.to_user_id });
     if (current && (current.phoneNumberId !== phoneNumberId || current.wabaId !== wabaId)) continue;
     if (event.event === "terminate") {
       // A known session retains its original signed resource binding after disable/removal.
-      if (!current && !available) continue;
+      // A call started somewhere else on this number is not ours to record.
+      if (!current && (!available || outgoing)) continue;
+      const providerFailed = [event.status].flat().some(status => typeof status === "string" && status.toLowerCase() === "failed");
+      // Meta sends start_time only when the customer picked up; it covers a lost ACCEPTED update.
+      const startedAt = Number(event.start_time) > 0 ? new Date(Number(event.start_time) * 1000) : null;
+      const pickedUp = outgoing && current && !current.connectedAt && startedAt && Number.isFinite(startedAt.getTime()) ? startedAt : null;
       const tenantId = current?.tenantId ?? number!.tenantId;
-      const data = { status: terminalStatus(current,event.status?.toLowerCase() === "failed"), endedAt: eventAt, providerEventAt: eventAt,
-        endReason: current && TERMINAL.includes(current.status) && current.endReason !== "termination_unconfirmed" ? current.endReason : "provider_terminated", durationSeconds: typeof event.duration === "number" && Number.isSafeInteger(event.duration) && event.duration >= 0 ? event.duration : current?.durationSeconds ?? null,
+      const data = { status: pickedUp && current && !TERMINAL.includes(current.status) ? "ENDED" : terminalStatus(current, providerFailed), endedAt: eventAt, providerEventAt: eventAt, ...(pickedUp ? { connectedAt: pickedUp } : {}),
+        endReason: current && current.endReason === "customer_declined" ? "customer_declined" : current && TERMINAL.includes(current.status) && current.endReason !== "termination_unconfirmed" ? current.endReason : "provider_terminated", durationSeconds: typeof event.duration === "number" && Number.isSafeInteger(event.duration) && event.duration >= 0 ? event.duration : current?.durationSeconds ?? null,
         offerEncrypted: null, answerEncrypted: null, claimTokenHash: null };
       // A tombstone prevents a late connect from resurrecting an already ended call.
       await prisma.whatsAppCallSession.upsert({ where: { providerCallId: event.id },
@@ -234,6 +285,14 @@ export async function ingestWhatsAppCalls(wabaId: string, rawValue: unknown, now
       await prisma.whatsAppCallSession.updateMany({ where: { providerCallId: event.id, tenantId, phoneNumberId, wabaId, providerEventAt: { lte: eventAt } }, data });
       const call = await prisma.whatsAppCallSession.findUniqueOrThrow({ where: { providerCallId: event.id } });
       changed.push(call); continue;
+    }
+    if (outgoing) {
+      // Meta's SDP answer lets the agent's browser open its audio while the customer's phone rings.
+      if (!current || current.direction !== "OUTBOUND") continue;
+      await prisma.whatsAppCallSession.updateMany({ where: { id: current.id, status: "DIALING", answerEncrypted: null }, data: { answerEncrypted: encryptToken(event.session!.sdp!), providerEventAt: eventAt } });
+      const call = await prisma.whatsAppCallSession.findUnique({ where: { id: current.id } });
+      if (call) changed.push(call);
+      continue;
     }
     if (current || !available || !number || eventAt.getTime() + CALL_RING_SECONDS * 1000 <= now.getTime()) continue;
     const phone = typeof event.from === "string" && /^\+?\d{7,15}$/.test(event.from) ? event.from.replace(/^\+/, "") : null;
@@ -272,14 +331,14 @@ export async function claimWhatsAppCall(actor: CallActor, id: string) {
   void refreshCallViewers({ ...call, status: "CLAIMED", claimedById: actor.userId! });
   return { claimToken: token, offer: { type: "offer" as const, sdp: decryptToken(call.offerEncrypted!) } };
 }
-async function ownedCall(actor: CallActor, id: string, token: string) {
+export async function ownedCall(actor: CallActor, id: string, token: string) {
   const call = await visibleCall(actor, id);
   const digest = hash(token);
   if (call.claimedById !== actor.userId || !call.claimTokenHash || !timingSafeEqual(Buffer.from(call.claimTokenHash), Buffer.from(digest))) throw failure(403, "This browser did not claim the call.");
   return call;
 }
 
-async function currentReceivingNumber(call: WhatsAppCallSession) {
+export async function currentReceivingNumber(call: WhatsAppCallSession) {
   const number = await prisma.wabaNumber.findFirst({ where: { id: call.wabaNumberId ?? "", tenantId: call.tenantId, status: "ACTIVE", phoneNumberId: call.phoneNumberId, wabaId: call.wabaId,
     tenant: { status: "ACTIVE", OR: [{ parentTenantId: null }, { parentTenant: { status: "ACTIVE" } }] } }, select: { id: true } });
   if (!number) throw failure(409, "The receiving WhatsApp number is no longer available.");
@@ -290,6 +349,7 @@ async function providerAction(call: WhatsAppCallSession, action: "pre_accept" | 
     const { assertChannelAvailable } = await import("./channelAvailability.service");
     await assertChannelAvailable("WHATSAPP", call.tenantId);
   }
+  if (call.providerCallId.startsWith(PENDING_CALL_ID)) throw failure(409, "Meta has not returned this call yet.");
   if (!call.wabaNumberId) throw failure(409, "The receiving WhatsApp number is no longer available.");
   let accessToken: string | null = null;
   if (action === "terminate") {
@@ -349,7 +409,7 @@ async function endAfterFailure(id: string) {
 }
 export async function heartbeatWhatsAppCall(actor: CallActor, id: string, token: string) {
   await ownedCall(actor, id, token);
-  const result = await prisma.whatsAppCallSession.updateMany({ where: { id, claimTokenHash: hash(token), status: { in: ["CLAIMED", "PRE_ACCEPTING", "PRE_ACCEPTED", "ACCEPTING", "CONNECTED"] } }, data: { heartbeatAt: new Date() } });
+  const result = await prisma.whatsAppCallSession.updateMany({ where: { id, claimTokenHash: hash(token), status: { in: ["DIALING", "CLAIMED", "PRE_ACCEPTING", "PRE_ACCEPTED", "ACCEPTING", "CONNECTED"] } }, data: { heartbeatAt: new Date() } });
   if (!result.count) throw failure(409, "Call is no longer active.");
   return { active: true };
 }

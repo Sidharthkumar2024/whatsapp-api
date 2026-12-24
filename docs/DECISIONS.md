@@ -3461,3 +3461,13 @@ Those forms are gone; each channel has one "Connect now" button.
 - A chat is given only to a member whose custom role can open it, by hand, by rule, by chatbot or by routing.
 - Team and task changes need `WORKFORCE_MANAGE`, so a custom role without it is read-only there, and the pages hide those controls.
 - The billing page shows contacts, agents and campaigns used against each limit.
+
+## ADR-138 — Calls the team starts on WhatsApp, and screens for hidden controls (2026-12-24)
+
+- **Decision.** A member can call a customer from their WhatsApp chat in the web app. Same permission as answering, plus access to the chat and its number. Never for opted-out or blocked customers, and never from a support session.
+- **Permission.** Meta connects the call only if the customer allows calls. We read Meta's current answer each time; "Ask permission" is offered only when Meta says it can be sent. It goes through the normal reply path, so the 24-hour window applies. The customer's answer is a note in the chat and never starts a chatbot.
+- **State.** `WhatsAppCallSession.direction` (default `INBOUND`) and the status `DIALING`. The row is saved before Meta is asked, with a placeholder call ID, so a webhook that arrives first still finds it by our callback reference. An unclear start is kept as `ENDING` and hung up when its ID arrives.
+- **One call at a time.** Locks per member and per chat stop two tabs or two people dialling together. Ringing stops after 90 seconds.
+- **Connected** means Meta's `ACCEPTED`, or a pick-up time in the end event if that update was lost. The microphone stays off until then.
+- **Setup.** Needs `WHATSAPP_CALLING_ENABLED`, an audio relay in `WHATSAPP_CALL_ICE_SERVERS_JSON`, the `calls` webhook field and migration `20261224180000_outgoing_whatsapp_calls`. Not yet tried on a real number.
+- **Hidden controls.** Platform monitor now shows accounts under a safety limit (suspend, remove limit) and the wallet-to-ledger check, which never changes a balance. The merge page lists linked profiles and can separate them.

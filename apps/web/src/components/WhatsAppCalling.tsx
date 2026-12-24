@@ -13,13 +13,16 @@ import { useCallRingtone } from "../hooks/useCallRingtone";
 import { OWNED_CALL_ACTIVITY_EVENT } from "../lib/browserIdle";
 import { WhatsAppCallRtc, type CallPhase } from "../lib/whatsappCallRtc";
 
-interface CallItem { id: string; numberId: string | null; conversationId: string | null; caller: string; status: string; claimedByMe: boolean; createdAt: string; connectedAt: string | null; endedAt: string | null; endReason: string | null; durationSeconds: number | null; expiresAt: string; answerAvailable?: boolean; ringForMe?: boolean }
+import { START_WHATSAPP_CALL_EVENT, setWhatsAppCallsEnabled, type StartWhatsAppCall } from "../lib/whatsappCallUi";
+
+interface CallItem { id: string; direction?: string; numberId: string | null; conversationId: string | null; caller: string; status: string; claimedByMe: boolean; createdAt: string; connectedAt: string | null; endedAt: string | null; endReason: string | null; durationSeconds: number | null; expiresAt: string; answerAvailable?: boolean; ringForMe?: boolean }
+interface Outgoing extends StartWhatsAppCall { checking: boolean; busy: boolean; asked?: boolean; permission?: { canCall: boolean; canAsk: boolean; expiresAt: string | null; message: string } }
 interface NumberItem { id: string; label: string; phone?: string; ringEnabled?: boolean }
 interface Binding { account: CallAccount; generation: number }
-const active = ["RINGING", "CLAIMED", "PRE_ACCEPTING", "PRE_ACCEPTED", "ACCEPTING", "CONNECTED"];
+const active = ["DIALING", "RINGING", "CLAIMED", "PRE_ACCEPTING", "PRE_ACCEPTED", "ACCEPTING", "CONNECTED"];
 const path = "/api/v1/whatsapp-calls";
-const CALL_STATUS_LABELS: Record<string, string> = { RINGING: "Ringing", CLAIMED: "Claimed", PRE_ACCEPTING: "Preparing audio", PRE_ACCEPTED: "Audio prepared", ACCEPTING: "Connecting", CONNECTED: "Connected", ENDING: "End confirmation pending", ENDED: "Ended", MISSED: "Missed", FAILED: "Failed", REJECTED: "Declined" };
-const callStatusLabel = (call: CallItem) => call.endReason === "termination_unconfirmed" ? "End unconfirmed" : CALL_STATUS_LABELS[call.status] ?? call.status.replaceAll("_", " ");
+const CALL_STATUS_LABELS: Record<string, string> = { DIALING: "Calling", RINGING: "Ringing", CLAIMED: "Claimed", PRE_ACCEPTING: "Preparing audio", PRE_ACCEPTED: "Audio prepared", ACCEPTING: "Connecting", CONNECTED: "Connected", ENDING: "End confirmation pending", ENDED: "Ended", MISSED: "Missed", FAILED: "Failed", REJECTED: "Declined" };
+const callStatusLabel = (call: CallItem) => call.endReason === "termination_unconfirmed" ? "End unconfirmed" : call.direction === "OUTBOUND" && call.status === "MISSED" ? "No answer" : CALL_STATUS_LABELS[call.status] ?? call.status.replaceAll("_", " ");
 const callStatusTone = (call: CallItem) => call.endReason === "termination_unconfirmed" || call.status === "ENDING" ? "nx-status-warning" : call.status === "FAILED" ? "nx-status-danger" : call.status === "CONNECTED" ? "nx-status-success" : active.includes(call.status) ? "nx-status-info" : call.status === "MISSED" ? "nx-status-warning" : "nx-status-neutral";
 
 /** Root-mounted: client-side navigation does not interrupt a call. All async work is account-bound. */
@@ -42,6 +45,7 @@ export function WhatsAppCalling() {
   const busy = useRef(false), selected = useRef<string | undefined>(undefined), mounted = useRef(true);
   const refreshSequence = useRef(0), appliedSequence = useRef(0);
   const panelId = useRef<string | undefined>(undefined);
+  const [outgoing, setOutgoing] = useState<Outgoing | null>(null);
   const generation = useRef(0), binding = useRef<Binding | null>(null);
   // Rendered copy of the bound account; async work keeps checking the ref.
   const [account, setAccount] = useState<CallAccount | null>(null);
@@ -51,7 +55,7 @@ export function WhatsAppCalling() {
     generation.current += 1; binding.current = null;
     // Stops tracks synchronously; old-account network cleanup is deliberately not replayed.
     rtc.current?.closeLocal(); rtc.current = undefined; selected.current = undefined; busy.current = false;
-    setAccount(null); setEnabled(false); setCalls([]); setNumbers([]); setNumberStatus({}); setDismissed([]); setOpen(false); setError(""); setPhase(undefined); setCallId(undefined); setSettingsNumber(undefined); setRingSaving([]); setNumberFilter(""); setStateFilter(""); setCanConfigure(false); setMuted(false);
+    setAccount(null); setEnabled(false); setOutgoing(null); setCalls([]); setNumbers([]); setNumberStatus({}); setDismissed([]); setOpen(false); setError(""); setPhase(undefined); setCallId(undefined); setSettingsNumber(undefined); setRingSaving([]); setNumberFilter(""); setStateFilter(""); setCanConfigure(false); setMuted(false);
     setCheckingNumbers([]); setEndingCalls([]); setRefreshing(false); setRefreshedAt(undefined); autoOpenSuppressed.current.clear();
   }, []);
   const refresh = useCallback(async (session = binding.current) => {
@@ -62,7 +66,7 @@ export function WhatsAppCalling() {
     if (selected.current && !data.calls.some(call => call.id === selected.current)) {
       try {
         const current = await request<CallItem>(session,"get",`${path}/${encodeURIComponent(selected.current)}`);
-        if (current?.claimedByMe && ["CLAIMED","PRE_ACCEPTING","PRE_ACCEPTED","ACCEPTING","CONNECTED"].includes(current.status)) data.calls = [...data.calls,current];
+        if (current?.claimedByMe && ["DIALING","CLAIMED","PRE_ACCEPTING","PRE_ACCEPTED","ACCEPTING","CONNECTED"].includes(current.status)) data.calls = [...data.calls,current];
       } catch { /* Missing scope or failed verification closes local media below. */ }
     }
     if (!valid(session) || sequence < appliedSequence.current) return;
@@ -154,6 +158,54 @@ export function WhatsAppCalling() {
     catch (reason) { if (valid(session)) setError(reason instanceof Error ? reason.message : "Call could not connect."); }
     finally { if (valid(session)) await refresh(session).catch(() => undefined); }
   };
+  const checkPermission = async (target: StartWhatsAppCall) => {
+    const session = binding.current; if (!session || !valid(session)) return;
+    setOutgoing({ ...target, checking: true, busy: false }); setError("");
+    const mine = (old: Outgoing | null) => old?.conversationId === target.conversationId;
+    try {
+      const permission = await request<Outgoing["permission"]>(session,"get",`${path}/conversations/${encodeURIComponent(target.conversationId)}/permission`);
+      if (valid(session)) setOutgoing(old => mine(old) ? { ...old!, checking: false, permission } : old);
+    } catch (reason) {
+      if (valid(session)) { setOutgoing(old => mine(old) ? { ...old!, checking: false } : old); setError(reason instanceof Error ? reason.message : "Calling could not be checked for this customer."); }
+    }
+  };
+  const askPermission = async () => {
+    const session = binding.current, target = outgoing; if (!session || !valid(session) || !target || target.busy) return;
+    setOutgoing({ ...target, busy: true }); setError("");
+    try { await request(session,"post",`${path}/conversations/${encodeURIComponent(target.conversationId)}/permission`,{}); if (valid(session)) setOutgoing({ ...target, busy: false, asked: true }); }
+    catch (reason) { if (valid(session)) { setOutgoing({ ...target, busy: false }); setError(reason instanceof Error ? reason.message : "The request was not sent."); } }
+  };
+  const dial = async () => {
+    const session = binding.current, target = outgoing;
+    if (busy.current || !audio.current || !session || !valid(session) || !target) return;
+    busy.current = true; selected.current = undefined; setCallId(undefined); setError(""); setMuted(false);
+    let id = "";
+    const transport = new WhatsAppCallRtc({
+      claim: () => Promise.reject(new Error("This is an outgoing call.")),
+      preAccept: () => Promise.reject(new Error("This is an outgoing call.")),
+      accept: () => Promise.reject(new Error("This is an outgoing call.")),
+      start: async offer => {
+        const started = await request<{ id: string; claimToken: string }>(session,"post",`${path}/conversations/${encodeURIComponent(target.conversationId)}/start`,{ offer });
+        id = started.id;
+        // Select it only once it is in the list, or a slower refresh would close the new audio.
+        await refresh(session).catch(() => undefined);
+        if (valid(session)) { selected.current = id; setCallId(id); }
+        return started;
+      },
+      progress: claimToken => request(session,"post",`${path}/${id}/progress`,{ claimToken }),
+      heartbeat: claimToken => request(session,"post",`${path}/${id}/heartbeat`,{ claimToken }),
+      end: claimToken => request(session,"post",`${path}/${id}/end`,{ claimToken }),
+    },audio.current,ice.current,next => { if (valid(session)) { setPhase(next); if (next === "ended") busy.current = false; } });
+    rtc.current = transport;
+    try { await transport.dial(); if (valid(session)) setOutgoing(null); }
+    catch (reason) {
+      const last = id ? await request<CallItem>(session,"get",`${path}/${id}`).catch(() => null) : null;
+      if (valid(session)) setError(last?.endReason === "customer_declined" ? `${target.name} declined the call.`
+        : last?.endReason === "operator_hangup" ? "" : last ? `${target.name} did not answer.`
+          : reason instanceof Error ? reason.message : "The call could not start.");
+    }
+    finally { if (valid(session)) await refresh(session).catch(() => undefined); }
+  };
   const decline = async (id: string) => {
     const session = binding.current; if (!session || !valid(session) || endingCalls.includes(id)) return;
     setEndingCalls(old => [...old, id]);
@@ -194,6 +246,19 @@ export function WhatsAppCalling() {
     window.addEventListener("nexaflow:open-whatsapp-calls", show);
     return () => window.removeEventListener("nexaflow:open-whatsapp-calls", show);
   }, [enabled]);
+  useEffect(() => { setWhatsAppCallsEnabled(enabled); return () => setWhatsAppCallsEnabled(false); }, [enabled]);
+  const check = useRef(checkPermission);
+  useEffect(() => { check.current = checkPermission; });
+  useEffect(() => {
+    const start = (event: Event) => {
+      const detail = (event as CustomEvent<StartWhatsAppCall>).detail;
+      if (!enabled || typeof detail?.conversationId !== "string") return;
+      focusPanel.current = true; setOpen(true); heading.current?.focus();
+      if (!busy.current) void check.current(detail);
+    };
+    window.addEventListener(START_WHATSAPP_CALL_EVENT, start);
+    return () => window.removeEventListener(START_WHATSAPP_CALL_EVENT, start);
+  }, [enabled]);
   const closePanel = () => {
     calls.filter(call => call.status === "RINGING").forEach(call => autoOpenSuppressed.current.add(call.id));
     setOpen(false);
@@ -224,7 +289,7 @@ export function WhatsAppCalling() {
     </button>
     {open && <section id="whatsapp-calls-panel" aria-label="WhatsApp calls" onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closePanel(); } }} className="fixed bottom-4 right-4 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl flex-col overflow-hidden rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] text-[var(--nx-text)] shadow-2xl">
       <header className="flex items-start justify-between gap-3 border-b border-[var(--nx-border)] p-4">
-        <div className="min-w-0"><h2 ref={heading} tabIndex={-1} className="rounded text-lg font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nx-focus-ring)]">WhatsApp calls</h2><p className="mt-1 text-sm text-[var(--nx-muted)]">Incoming audio on your accessible WhatsApp numbers</p><Link href="/whatsapp-calls" className="mt-2 inline-flex min-h-10 items-center text-sm font-semibold text-[var(--nx-text)] underline underline-offset-4">View call history</Link></div>
+        <div className="min-w-0"><h2 ref={heading} tabIndex={-1} className="rounded text-lg font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nx-focus-ring)]">WhatsApp calls</h2><p className="mt-1 text-sm text-[var(--nx-muted)]">Answer customers, or call them from their chat</p><Link href="/whatsapp-calls" className="mt-2 inline-flex min-h-10 items-center text-sm font-semibold text-[var(--nx-text)] underline underline-offset-4">View call history</Link></div>
         <button type="button" className="nx-button nx-workspace-button min-h-10 shrink-0" aria-label="Close calls panel" onClick={closePanel}><X className="h-4 w-4" aria-hidden="true" /></button>
       </header>
       <div className="min-w-0 space-y-4 overflow-y-auto p-4">
@@ -232,11 +297,21 @@ export function WhatsAppCalling() {
           <button type="button" className="nx-button nx-workspace-button min-h-10" aria-pressed={ringtone.enabled} onClick={()=>{if(ringtone.enabled)ringtone.disable();else void ringtone.enable();}}>{ringtone.enabled?<Volume2 className="h-4 w-4" aria-hidden="true"/>:<VolumeX className="h-4 w-4" aria-hidden="true"/>}{ringtone.enabled?"Ringtone on — mute":"Enable ringtone in this tab"}</button>
           <button type="button" disabled={refreshing} className="nx-button nx-workspace-button min-h-10" onClick={() => void refreshPanel()}><RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} aria-hidden="true" />{refreshing ? "Refreshing…" : "Refresh WhatsApp calls"}</button>
         </div>
-        <p className="text-xs text-[var(--nx-muted)]">Ringtone requires sound enabled in this browser tab. Microphone access is requested only when you answer.{refreshedAt && ` Last checked ${new Date(refreshedAt).toLocaleTimeString()}.`}</p>
+        <p className="text-xs text-[var(--nx-muted)]">Ringtone requires sound enabled in this browser tab. Microphone access is requested only when you answer or call.{refreshedAt && ` Last checked ${new Date(refreshedAt).toLocaleTimeString()}.`}</p>
         {ringtone.error&&<p role="alert" className="nx-status-danger rounded-xl border p-3 text-sm">{ringtone.error}</p>}
         {error && <p role="alert" className="nx-status-danger rounded-xl border p-3 text-sm">{error}</p>}
+        {outgoing && (!phase || phase === "ended") && <section aria-label={`Call ${outgoing.name}`} className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
+          <p className="break-words font-semibold">Call {outgoing.name}</p>
+          <p role="status" className="mt-1 text-sm text-[var(--nx-muted)]">{outgoing.checking ? "Checking with Meta…" : outgoing.asked ? "Request sent. You can call once they allow it." : outgoing.permission ? `${outgoing.permission.message}${outgoing.permission.canCall && outgoing.permission.expiresAt ? ` Allowed until ${new Date(outgoing.permission.expiresAt).toLocaleDateString()}.` : ""}` : "Calling is not available right now."}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {outgoing.permission?.canCall && <button type="button" className="nx-button nx-button-primary border-[#126641] bg-[#126641] text-white hover:bg-[#0b5133] min-h-10" onClick={() => { void dial(); }}><Phone className="h-4 w-4" aria-hidden="true" />Call now</button>}
+            {outgoing.permission?.canAsk && !outgoing.asked && <button type="button" disabled={outgoing.busy} className="nx-button nx-button-primary border-[#126641] bg-[#126641] text-white hover:bg-[#0b5133] min-h-10" onClick={() => { void askPermission(); }}>{outgoing.busy ? "Sending…" : "Ask permission"}</button>}
+            {!outgoing.checking && !outgoing.permission?.canCall && <button type="button" className="nx-button nx-workspace-button min-h-10" onClick={() => { void checkPermission(outgoing); }}>Check again</button>}
+            <button type="button" className="nx-button nx-workspace-button min-h-10" onClick={() => { setOutgoing(null); setError(""); }}>Close</button>
+          </div>
+        </section>}
         {phase && phase !== "ended" && <div role="status" className="rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4">
-          <p className="break-words font-semibold">{current?.caller ?? "WhatsApp caller"}</p><p className="mt-1 text-sm">{phase === "microphone" ? "Waiting for microphone permission" : phase === "connecting" ? "Connecting audio — microphone muted" : `Connected · ${elapsed}s`}</p>
+          <p className="break-words font-semibold">{current?.caller ?? outgoing?.name ?? "WhatsApp caller"}</p><p className="mt-1 text-sm">{phase === "microphone" ? "Waiting for microphone permission" : phase === "ringing" ? "Ringing — waiting for them to answer" : phase === "connecting" ? "Connecting audio — microphone muted" : `Connected · ${elapsed}s`}</p>
           {current?.conversationId && <Link target="_blank" rel="noopener noreferrer" className="nx-button nx-workspace-button mt-3 min-h-10" href={`${account?.role === "AGENT" ? "/agent/inbox" : "/inbox"}?conversation=${encodeURIComponent(current.conversationId)}`}>Open chat</Link>}
           <div className="mt-3 flex flex-wrap gap-2">
             {phase === "connected" && <><button type="button" className="nx-button nx-workspace-button min-h-10" aria-pressed={muted} onClick={() => { rtc.current?.mute(!muted); setMuted(!muted); }}>{muted ? <MicOff className="h-4 w-4" aria-hidden="true" /> : <Mic className="h-4 w-4" aria-hidden="true" />}{muted ? "Unmute" : "Mute"}</button><button type="button" className="nx-button nx-workspace-button min-h-10" onClick={() => { void audio.current?.play().catch(() => setError("Allow audio playback in this browser.")); }}>Play call audio</button></>}
@@ -254,8 +329,8 @@ export function WhatsAppCalling() {
             <div className="min-w-0"><label htmlFor="whatsapp-call-status-filter" className="text-sm font-medium">Call status</label><select id="whatsapp-call-status-filter" className="nx-input mt-1 min-h-10 w-full" value={stateFilter} onChange={event => setStateFilter(event.target.value)}><option value="">All statuses</option>{Object.entries(CALL_STATUS_LABELS).map(([status,label]) => <option key={status} value={status}>{label}</option>)}</select></div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-[var(--nx-muted)]">{filteredCalls.length} {filteredCalls.length === 1 ? "call" : "calls"} in this view</p>{(numberFilter || stateFilter) && <button type="button" className="nx-workspace-button min-h-10" onClick={() => { setNumberFilter(""); setStateFilter(""); }}>Clear call filters</button>}</div>
-          {filteredCalls.map(call => <article className="rounded-xl border border-[var(--nx-border)] p-3 text-sm" key={call.id}><div className="flex flex-wrap items-start justify-between gap-2"><strong className="min-w-0 break-words">{call.caller}</strong><span className={`rounded-full border px-2 py-1 text-xs ${callStatusTone(call)}`}>{callStatusLabel(call)}</span></div><p className="mt-2 break-words text-xs text-[var(--nx-muted)]">{numbers.find(number => number.id === call.numberId)?.label ?? "WhatsApp number"} · {new Date(call.createdAt).toLocaleString()}{call.durationSeconds !== null ? ` · ${call.durationSeconds}s` : ""}</p></article>)}
-          {!filteredCalls.length && <p className="rounded-xl border border-dashed border-[var(--nx-border)] p-5 text-sm text-[var(--nx-muted)]">{calls.length ? "No calls match these filters." : "No incoming calls yet."}</p>}
+          {filteredCalls.map(call => <article className="rounded-xl border border-[var(--nx-border)] p-3 text-sm" key={call.id}><div className="flex flex-wrap items-start justify-between gap-2"><strong className="min-w-0 break-words">{call.caller}</strong><span className={`rounded-full border px-2 py-1 text-xs ${callStatusTone(call)}`}>{callStatusLabel(call)}</span></div><p className="mt-2 break-words text-xs text-[var(--nx-muted)]">{call.direction === "OUTBOUND" ? "Outgoing" : "Incoming"} · {numbers.find(number => number.id === call.numberId)?.label ?? "WhatsApp number"} · {new Date(call.createdAt).toLocaleString()}{call.durationSeconds !== null ? ` · ${call.durationSeconds}s` : ""}</p></article>)}
+          {!filteredCalls.length && <p className="rounded-xl border border-dashed border-[var(--nx-border)] p-5 text-sm text-[var(--nx-muted)]">{calls.length ? "No calls match these filters." : "No calls yet."}</p>}
         </section>
         <section aria-labelledby="whatsapp-call-number-title" className="space-y-3 border-t border-[var(--nx-border)] pt-4">
           <div><h3 id="whatsapp-call-number-title" className="font-semibold">Numbers &amp; personal ringing</h3><p className="mt-1 text-xs text-[var(--nx-muted)]">Your ring preference affects this member’s panels. It does not change number access or team routing.</p></div>

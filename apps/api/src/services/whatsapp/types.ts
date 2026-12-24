@@ -313,6 +313,8 @@ export interface WhatsAppProvider extends ProviderCapabilities {
   sendLocationRequest?(args: SendLocationRequestArgs, ctx?: SendContext): Promise<SendResult>;
   /** Optional: ask a username customer to share their phone number (ADR-129). */
   sendPhoneRequest?(args: SendLocationRequestArgs, ctx?: SendContext): Promise<SendResult>;
+  /** Optional: ask the customer to allow WhatsApp calls (ADR-138). */
+  sendCallPermissionRequest?(args: SendLocationRequestArgs, ctx?: SendContext): Promise<SendResult>;
   /** Optional: react to a message with an emoji. */
   sendReaction?(args: SendReactionArgs, ctx?: SendContext): Promise<SendResult>;
 }

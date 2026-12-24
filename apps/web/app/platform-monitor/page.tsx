@@ -10,10 +10,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PortalLoading } from "../../src/components/PortalLoading";
 import { useAuth } from "../../src/hooks/useAuth";
-import { canEditPlatformOperations, platformActorUiKey } from "../../src/lib/platformNavigation";
+import { canEditPlatformOperations, canManagePlatformFeatureOverrides, canUsePlatformSupport, platformActorUiKey } from "../../src/lib/platformNavigation";
 import { useScopedPlatformApi } from "../../src/hooks/useScopedPlatformApi";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { ApiClientError } from "../../src/lib/api";
+import { PlatformSafetyPanel } from "../../src/components/PlatformSafetyPanel";
 
 type Severity = "LOW" | "MEDIUM" | "HIGH" | "URGENT";
 type Status = "OPEN" | "ACKED" | "RESOLVED" | "DISMISSED" | "SNOOZED";
@@ -388,6 +389,8 @@ function PlatformMonitorWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }
           {err} <button type="button" onClick={() => void load()} disabled={busy} className="ml-3 underline">Retry items</button>
         </div>
       )}
+
+      <PlatformSafetyPanel api={api} isCurrent={isCurrent} canManage={canUsePlatformSupport(user?.platformRole) && !invalidated} canCheckWallets={canManagePlatformFeatureOverrides(user?.platformRole) && !invalidated} />
 
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <StatCard label="Urgent" value={totals.urgent} accent="red" />

@@ -12,6 +12,7 @@ export {
   sendWhatsAppContacts,
   sendWhatsAppLocationRequest,
   sendWhatsAppPhoneRequest,
+  sendWhatsAppCallPermissionRequest,
   sendWhatsAppReaction,
   sendWhatsAppButtons,
   sendWhatsAppList,

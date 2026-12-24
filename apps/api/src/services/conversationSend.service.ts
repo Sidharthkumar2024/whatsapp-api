@@ -7,6 +7,7 @@ import {
   sendWhatsAppLocation,
   sendWhatsAppLocationRequest,
   sendWhatsAppPhoneRequest,
+  sendWhatsAppCallPermissionRequest,
   sendWhatsAppReaction,
   sendWhatsAppButtons,
   sendWhatsAppList,
@@ -457,6 +458,7 @@ export type ConversationInteractive =
   | { kind: "list"; body: string; buttonLabel: string; rows: Array<{ title: string; description?: string }>; header?: string; footer?: string }
   | { kind: "location_request"; body: string }
   | { kind: "phone_request"; body: string }
+  | { kind: "call_permission"; body: string }
   | { kind: "contact"; name: string; phone: string };
 
 /** Pure: the text kept in the inbox for an interactive message. */
@@ -464,6 +466,7 @@ export function interactiveTranscript(m: ConversationInteractive): string {
   if (m.kind === "buttons") return `${m.body}\n${m.buttons.map((b) => `[${b}]`).join(" ")}`;
   if (m.kind === "list") return `${m.body}\n${m.rows.map((r) => `• ${r.title}`).join("\n")}`;
   if (m.kind === "location_request") return `${m.body}\n[Send location]`;
+  if (m.kind === "call_permission") return `${m.body}\n[Allow WhatsApp calls]`;
   if (m.kind === "phone_request") return `${m.body}\n[Share phone number]`;
   return `👤 ${m.name} · ${m.phone}`;
 }
@@ -511,6 +514,9 @@ export async function sendConversationInteractive(input: {
       break;
     case "location_request":
       metaMessageId = await sendWhatsAppLocationRequest({ ...base, body: m.body });
+      break;
+    case "call_permission":
+      metaMessageId = await sendWhatsAppCallPermissionRequest({ ...base, body: m.body });
       break;
     case "phone_request":
       metaMessageId = await sendWhatsAppPhoneRequest({ ...base, body: m.body });

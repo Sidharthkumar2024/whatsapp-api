@@ -273,13 +273,13 @@ const completeFeaturePages = {
   },
   calling: {
     title: "WhatsApp Calling",
-    intro: "Incoming human voice calls on eligible Meta-connected WhatsApp numbers, in the web or Android app while the app is open.",
+    intro: "Voice calls between your team and customers on eligible Meta-connected WhatsApp numbers. Call from the web app; answer in the web or Android app while it is open.",
     icon: Phone,
     bullets: [
       "Check Meta eligibility and calling enablement for your connected WhatsApp number.",
-      "A customer starts the incoming call; a teammate answers in the open web or Android app.",
+      "When a customer calls, a teammate answers in the open web or Android app.",
       "Review recorded call outcomes and related customer information.",
-      "Business-initiated outgoing calling is coming soon. This Beta does not include AI voice or background calling.",
+      "Call a customer from their chat in the web app after they allow calls. This Beta does not include AI voice or background calling.",
     ],
     workflow: ["Connect an eligible number", "Enable calling", "Customer calls", "A teammate answers", "Review the outcome"],
   },

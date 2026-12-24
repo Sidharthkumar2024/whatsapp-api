@@ -114,3 +114,23 @@ test("A custom role without create access cannot open the merge workflow", async
   await expect(page.getByRole("searchbox", { name: "Search contacts" })).toHaveCount(0);
   expect(writes).toEqual([]);
 });
+
+test("a linked profile can be made a separate contact again", async ({ page, baseURL }) => {
+  await fixture(page, baseURL!);
+  const headers = { "Access-Control-Allow-Origin": new URL(baseURL!).origin, "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, OPTIONS" };
+  const separated: string[] = [];
+  await page.route(/\/api\/v1\/contacts\/[^/]+\/(identities|unmerge)$/, (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    if (path.endsWith("/unmerge")) separated.push(path.split("/").at(-2)!);
+    return route.fulfill({ headers, json: { success: true, data: path.endsWith("/identities") ? [{ ...source, isPrimary: true }, { ...source, id: "alias", name: "Old number", isPrimary: false }] : { id: "alias", mergedIntoId: null } } });
+  });
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.goto("/contacts/source/merge", { waitUntil: "domcontentloaded" });
+  const linked = page.getByRole("region", { name: "Profiles linked to Source contact", exact: true });
+  await expect(linked.getByText("Old number")).toBeVisible();
+  await linked.getByRole("button", { name: "Separate Old number", exact: true }).click();
+  await expect(linked.getByRole("status")).toHaveText("Old number is a separate contact again.");
+  await expect(linked.getByRole("button")).toHaveCount(0);
+  expect(separated).toEqual(["alias"]);
+});

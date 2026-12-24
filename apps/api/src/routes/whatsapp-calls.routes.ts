@@ -4,6 +4,7 @@ import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, type RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
 import { acceptWhatsAppCall, currentCallActor, claimWhatsAppCall, endWhatsAppCall, heartbeatWhatsAppCall, listWhatsAppCallHistory, listWhatsAppCalls, preAcceptWhatsAppCall, readWhatsAppCall, whatsAppCallingEnabled, whatsAppCallHistoryQuerySchema } from "../services/whatsappCalling.service";
+import { askCallPermission, getCallPermission, readOutgoingCall, startWhatsAppCall } from "../services/whatsappOutgoingCall.service";
 import { assertFreshCallingNumberScope, getCallingPolicy, recheckCallingPolicy, saveCallingPolicy, setOwnCallRing, writeCallingPanelPresence } from "../services/whatsappCallingPolicy.service";
 import { numberCallingSettings } from "../services/numberManagement.service";
 import { requireAvailableChannel } from "../middleware/channelAvailability";
@@ -41,6 +42,17 @@ router.post("/panel-presence", wrap(async (req,res) => {const body=z.object({pan
 router.post("/numbers/:id/ring-preference", wrap(async (req,res) => {const body=z.object({enabled:z.boolean()}).strict().parse(req.body);return res.json({success:true,data:await setOwnCallRing(req,req.params.id,body.enabled)});}));
 router.get("/", wrap(async (req, res) => res.json({ success: true, data: await listWhatsAppCalls(req) })));
 router.get("/history", wrap(async (req, res) => res.json({ success: true, data: await listWhatsAppCallHistory(req, whatsAppCallHistoryQuerySchema.parse(req.query)) })));
+// Calls the team starts from a chat (ADR-138).
+router.get("/conversations/:conversationId/permission", wrap(async (req, res) => res.json({ success: true, data: await getCallPermission(req, req.params.conversationId) })));
+router.post("/conversations/:conversationId/permission", wrap(async (req, res) => res.status(201).json({ success: true, data: await askCallPermission(req, req.params.conversationId) })));
+router.post("/conversations/:conversationId/start", wrap(async (req, res) => {
+  const body = z.object({ offer: z.string().max(64 * 1024) }).strict().parse(req.body);
+  return res.status(201).json({ success: true, data: await startWhatsAppCall(req, req.params.conversationId, body.offer) });
+}));
+router.post("/:id/progress", wrap(async (req, res) => {
+  const body = tokenBody.parse(req.body);
+  return res.json({ success: true, data: await readOutgoingCall(req, req.params.id, body.claimToken) });
+}));
 router.get("/:id", wrap(async (req, res) => res.json({ success: true, data: await readWhatsAppCall(req, req.params.id) })));
 router.post("/:id/claim", wrap(async (req, res) => res.json({ success: true, data: await claimWhatsAppCall(req, req.params.id) })));
 router.post("/:id/pre-accept", wrap(async (req, res) => {

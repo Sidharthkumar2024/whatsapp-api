@@ -96,6 +96,7 @@ for (const role of ["FINANCE", "AUDITOR"] as const) test(`${role} reads migratio
     if (path.endsWith("/statuses")) return reply([{ status: "PENDING_ELIGIBILITY", nextActionLabel: "Check eligibility", allowedNextStatuses: ["ELIGIBLE"], cancellable: true, live: true }]);
     if (path.includes("number-migrations")) return reply({ items: [], pagination: { page: 1, limit: 50, total: 0, totalPages: 0 } });
     if (path.endsWith("last-run")) return reply(null);
+    if (path.endsWith("/compliance-escalations")) return reply([]);
     return reply([monitorItem()]);
   });
   await page.goto("/display-name-status"); await expect(page.getByRole("button", { name: "Sync Meta", exact: true })).toBeDisabled();
@@ -256,4 +257,33 @@ test("Languages Active-only keeps its latest results when an earlier all-languag
   const oldResponse = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/admin/languages" && !new URL(response.url()).searchParams.has("activeOnly"));
   await release!(); await (await oldResponse).finished(); await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await expect(page.getByRole("row").filter({ hasText: "Inactive French" })).toHaveCount(0); await expect(page.getByRole("checkbox", { name: "Active only", exact: true })).toBeChecked();
+});
+
+test("Accounts under a safety limit can be suspended or cleared, and wallets checked", async ({ page, baseURL }) => {
+  const row = { id: "e1", tenantId: "customer-a", stage: "BLOCK", reason: "Many messages were blocked.", pendingSuspendConfirmation: true, autoManaged: true, stageChangedAt: "2026-12-24T08:00:00Z", tenant: { id: "customer-a", name: "Fixture customer", status: "ACTIVE" } };
+  let rows = [row, { ...row, id: "e2", tenantId: "customer-b", stage: "THROTTLE", pendingSuspendConfirmation: false, tenant: { ...row.tenant, id: "customer-b", name: "Second customer" } }];
+  const posts: string[] = [];
+  await setup(page, baseURL!, "OWNER", async (route, path, reply) => {
+    if (route.request().method() === "POST") posts.push(path);
+    if (path.endsWith("/compliance-escalations")) return reply(rows);
+    if (path.endsWith("/confirm-suspend")) { rows = rows.map(item => item.id === "e1" ? { ...item, stage: "SUSPEND", pendingSuspendConfirmation: false } : item); return reply({}); }
+    if (path.endsWith("/clear")) { rows = rows.filter(item => item.id !== "e2"); return reply({}); }
+    if (path.endsWith("/wallet-reconciliation/last-run")) return reply(null);
+    if (path.endsWith("/wallet-reconciliation/run")) return reply({ scanned: 5, clean: 4, drifted: 1, drifts: [{ walletId: "w1", tenantId: "customer-a", driftFromLedger: -250 }] });
+    if (path.endsWith("/items")) return reply([]);
+    return reply("Unexpected endpoint", 404);
+  });
+  page.on("dialog", dialog => void dialog.accept());
+  await page.goto("/platform-monitor");
+  const accounts = page.getByRole("region", { name: "Accounts under a safety limit", exact: true });
+  await accounts.getByRole("button", { name: "Suspend account", exact: true }).click();
+  await expect(page.getByText("Fixture customer is suspended.", { exact: true })).toBeVisible();
+  await expect(accounts.getByRole("button", { name: "Suspend account", exact: true })).toHaveCount(0);
+  await accounts.getByRole("button", { name: "Remove limit", exact: true }).click();
+  await expect(accounts.getByText("Second customer", { exact: true })).toHaveCount(0);
+  const wallets = page.getByRole("region", { name: "Wallet check", exact: true });
+  await wallets.getByRole("button", { name: "Check wallets now", exact: true }).click();
+  await expect(wallets.getByRole("status")).toHaveText("1 of 5 wallets do not match.");
+  await expect(wallets.getByText(/off by ₹2\.50/)).toBeVisible();
+  expect(posts.map(path => path.split("/").slice(-2).join("/"))).toEqual(["customer-a/confirm-suspend", "customer-b/clear", "wallet-reconciliation/run"]);
 });

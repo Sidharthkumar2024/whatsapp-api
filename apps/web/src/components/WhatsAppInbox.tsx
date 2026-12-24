@@ -1,5 +1,6 @@
 "use client";
 
+import { startWhatsAppCall, useWhatsAppCallsEnabled } from "../lib/whatsappCallUi";
 import { isUsernameOnly, phoneLabel } from "../lib/contactIdentity";
 import { visibleMetaInboxChannels } from "../lib/metaPublicAvailability";
 
@@ -935,6 +936,8 @@ export function WhatsAppInbox({
       setChatbotUpdateId((current) => current === conversationId ? null : current);
     }
   }
+
+  const callsEnabled = useWhatsAppCallsEnabled();
 
   async function askForPhone(conversationId: string) {
     const body = "Could you share your phone number so we can help you faster?";
@@ -2687,6 +2690,14 @@ export function WhatsAppInbox({
                   onClick={() => void createDealFromChat(thread.id, thread.contact)}
                   className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs">
                   Create deal
+                </button>
+              )}
+              {callsEnabled && isWhatsApp && thread?.id === selectedId && thread && !thread.contact.whatsappBlockedAt && (
+                <button type="button" disabled={channelReadOnly}
+                  title="Meta needs the customer's permission before you can call"
+                  onClick={() => startWhatsAppCall({ conversationId: thread.id, name: thread.contact.name || "this customer" })}
+                  className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs">
+                  Call on WhatsApp
                 </button>
               )}
               {isWhatsApp && thread?.id === selectedId && thread && isUsernameOnly(thread.contact.phoneNumber) && (

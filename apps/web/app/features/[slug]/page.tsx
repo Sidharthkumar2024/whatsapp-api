@@ -31,7 +31,7 @@ export default async function FeaturePage({params}:{params:Promise<{slug:string}
  return <MarketingPageShell light><PublicBreadcrumbs items={[{label:"Home",path:"/"},{label:"Platform features",path:"/features"},{label:feature.title,path:`/features/${slug}`}]} />
   <StoryHero slug={slug} kicker="Platform feature" title={feature.title} intro={feature.intro}
    actions={<><Link className={stage.start} href={customerPortalHref("/signup")}>Start free</Link>{film && <ProductFilmButton label="Watch the tour" slug={slug} title={feature.title} />}</>}
-   notice={slug === "calling" ? "Incoming human WhatsApp Calling Beta. Meta eligibility and live audio acceptance are required. Outgoing calling is coming soon." : "Your plan, permissions and connected accounts decide which parts you can use."} />
+   notice={slug === "calling" ? "WhatsApp Calling Beta for your team. Meta eligibility is required, and a customer must allow calls before you can call them." : "Your plan, permissions and connected accounts decide which parts you can use."} />
   <nav className={story.nav} aria-label="On this feature page"><a href="#capabilities">What you can do</a>{screens && <a href="#screens">See it</a>}<a href="#workflow">How it works</a><a href="#getting-started">Get started</a><a href="#questions">Questions</a></nav>
   <section className={`${stage.section} scroll-mt-32`} id="capabilities"><div className={stage.inner}><Reveal><div className={stage.head}><h2>{`What you can do with ${feature.title}`}</h2></div></Reveal>
    <ul className={story.points}>{feature.bullets.map((line, index) => <li key={line}><Reveal className="h-full" delay={(index % 2) * 80}><div><CheckCircle2 size={22} aria-hidden="true" />{line}</div></Reveal></li>)}</ul></div></section>

@@ -57,6 +57,9 @@ export default function MergeContactPage() {
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [mergeError, setMergeError] = useState("");
+  const [linked, setLinked] = useState<ContactSummary[]>([]);
+  const [splitId, setSplitId] = useState<string | null>(null);
+  const [linkNotice, setLinkNotice] = useState<{ error: boolean; text: string } | null>(null);
 
   useEffect(() => {
     if (!canMerge || !id) return;
@@ -74,6 +77,31 @@ export default function MergeContactPage() {
       });
     return () => controller.abort();
   }, [canMerge, id, sourceAttempt]);
+
+  useEffect(() => {
+    if (!source || source.id !== id || !canMerge) return;
+    const controller = new AbortController();
+    void api.get<Array<ContactSummary & { isPrimary: boolean }>>(`/api/v1/contacts/${encodeURIComponent(id)}/identities`, { signal: controller.signal, cache: "no-store" })
+      .then((rows) => { if (!controller.signal.aborted) setLinked(rows.filter((row) => !row.isPrimary)); })
+      .catch(() => { if (!controller.signal.aborted) setLinkNotice({ error: true, text: "Linked profiles could not be loaded." }); });
+    return () => controller.abort();
+  }, [canMerge, id, source]);
+
+  async function split(contact: ContactSummary) {
+    if (splitId || busy || !window.confirm(`Make ${contact.name} a separate contact again?`)) return;
+    setSplitId(contact.id);
+    setLinkNotice(null);
+    try {
+      await api.post(`/api/v1/contacts/${encodeURIComponent(contact.id)}/unmerge`, {});
+      setLinked((rows) => rows.filter((row) => row.id !== contact.id));
+      setListAttempt((value) => value + 1);
+      setLinkNotice({ error: false, text: `${contact.name} is a separate contact again.` });
+    } catch (error) {
+      setLinkNotice({ error: true, text: error instanceof ApiClientError ? error.message : "Unable to separate this contact." });
+    } finally {
+      setSplitId(null);
+    }
+  }
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -140,6 +168,17 @@ export default function MergeContactPage() {
             <button type="button" className={button} onClick={() => { setSourceError(""); setSourceAttempt((value) => value + 1); }}>Retry</button>
           </div>
           : !source || source.id !== id ? <p role="status" className={`${section} p-4 text-sm text-[var(--nx-muted)]`}>Loading source contact…</p> : (
+            <>
+            {(linked.length > 0 || linkNotice) && <section aria-labelledby="linked-heading" className={`${section} mb-4 p-4`}>
+              <h2 id="linked-heading" className="text-base font-semibold">Profiles linked to {source.name}</h2>
+              {linkNotice && <p role={linkNotice.error ? "alert" : "status"} className="mt-1 text-sm text-[var(--nx-muted)]">{linkNotice.text}</p>}
+              {linked.length > 0 && <ul className="mt-2 divide-y divide-[var(--nx-border)]">{linked.map((contact) => (
+                <li key={contact.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <ContactIdentity contact={contact} />
+                  <button type="button" className={button} disabled={Boolean(splitId) || busy} aria-label={`Separate ${contact.name}`} onClick={() => void split(contact)}>{splitId === contact.id ? "Separating…" : "Separate"}</button>
+                </li>
+              ))}</ul>}
+            </section>}
             <div className="grid gap-4 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
               <section aria-labelledby="target-heading" className={`${section} min-w-0`}>
                 <div className="border-b border-[var(--nx-border)] p-4">
@@ -210,6 +249,7 @@ export default function MergeContactPage() {
                 </div>
               </section>
             </div>
+            </>
           )}
       </div>
     </DashboardShell>

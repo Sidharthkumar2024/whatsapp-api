@@ -635,6 +635,30 @@ export async function sendWhatsAppPhoneRequest(
   return result.providerMessageId;
 }
 
+/** Ask the customer to allow WhatsApp calls from this business (ADR-138). */
+export async function sendWhatsAppCallPermissionRequest(
+  args: SendLocationRequestArgs & ProviderSelector,
+): Promise<string> {
+  const result = await routedSend({
+    to: args.to,
+    tenantId: args.tenantId,
+    phoneNumberId: args.phoneNumberId,
+    accessToken: args.accessToken,
+    metaBillingDirect: args.metaBillingDirect,
+    kind: WhatsAppSendKind.TEXT,
+    send: (provider) =>
+      provider.sendCallPermissionRequest
+        ? provider.sendCallPermissionRequest({
+            phoneNumberId: args.phoneNumberId,
+            accessToken: args.accessToken,
+            to: args.to,
+            body: args.body,
+          })
+        : Promise.reject(new Error("This WhatsApp provider does not support call permission requests.")),
+  });
+  return result.providerMessageId;
+}
+
 /** React to a message with an emoji. Providers without sendReaction reject. */
 export async function sendWhatsAppReaction(
   args: SendReactionArgs & ProviderSelector,

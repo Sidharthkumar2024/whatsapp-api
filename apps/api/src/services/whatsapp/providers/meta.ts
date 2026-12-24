@@ -224,6 +224,18 @@ export const metaProvider: WhatsAppProvider = {
     return { providerMessageId: unwrapMessageId(res) };
   },
 
+  async sendCallPermissionRequest(args: SendLocationRequestArgs, _ctx?: SendContext): Promise<SendResult> {
+    const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
+    const res = await postToMeta(url, args.accessToken, {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      ...metaAddressee(args.to),
+      type: "interactive",
+      interactive: { type: "call_permission_request", body: { text: args.body }, action: { name: "call_permission_request" } },
+    });
+    return { providerMessageId: unwrapMessageId(res) };
+  },
+
   async sendReaction(args: SendReactionArgs, _ctx?: SendContext): Promise<SendResult> {
     const url = `${META_GRAPH_BASE}/${args.phoneNumberId}/messages`;
     const res = await postToMeta(url, args.accessToken, {
