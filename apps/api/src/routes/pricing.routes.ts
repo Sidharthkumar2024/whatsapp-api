@@ -1,3 +1,4 @@
+import { LIFETIME_OFFER } from "../services/customerCycleCatalog";
 import { Router, Response, NextFunction } from "express";
 import { prismaRead } from "@nexaflow/db";
 import { RequestWithAuth } from "../middleware/auth";
@@ -70,7 +71,10 @@ router.get(
 
       res.set("Cache-Control", "no-store")
         .set("X-NexaFlow-Catalog-Selector", CUSTOMER_ANNUAL_CATALOG_REVISION)
-        .json({ success: true, data: selectCurrentCustomerCatalogPlans(plans).map(publicPlan).filter(Boolean) });
+        .json({ success: true, data: selectCurrentCustomerCatalogPlans(plans).map(plan => ({
+          ...publicPlan(plan),
+          ...(plan.id === LIFETIME_OFFER.id ? { offerEndsAt: LIFETIME_OFFER.endsAt } : {}),
+        })) });
     } catch (err) {
       next(err);
     }

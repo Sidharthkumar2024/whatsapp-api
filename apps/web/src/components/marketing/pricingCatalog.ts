@@ -18,6 +18,8 @@ export interface PublicPlan {
   creativeStudioEnabled: boolean;
   adsIntegrationEnabled: boolean;
   apiAccessEnabled: boolean;
+  /** Only on a sale plan: when it leaves the catalog. */
+  offerEndsAt?: string;
 }
 
 export function fallbackPublicPlans(): PublicPlan[] {
@@ -52,6 +54,11 @@ export function formatCurrencyFromPaisa(value: number) {
 
 export function isCustomPlan(plan: Pick<PublicPlan, "name">) {
   return plan.name.toUpperCase() === "CUSTOM";
+}
+
+/** The sale plan comes with its end date; the server drops both when the sale ends. */
+export function lifetimeOffer(plans: PublicPlan[], now = Date.now()) {
+  return plans.find(plan => plan.billingCycle === "lifetime" && plan.offerEndsAt && Date.parse(plan.offerEndsAt) > now) ?? null;
 }
 
 export function formatPlanNumber(value: number) {

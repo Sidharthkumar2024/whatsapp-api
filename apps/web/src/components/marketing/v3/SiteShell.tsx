@@ -8,6 +8,7 @@ import { customerPortalHref } from "../../../lib/portalLinks";
 import { ScrollEffects } from "../motion/ScrollEffects";
 import { DirectMetaNotice } from "./DirectMetaNotice";
 import { LandingHeader } from "./LandingHeader";
+import { SaleOfferPopup } from "./SaleOffer";
 import { SalesChatButton, SITE_LINKS, SiteFooter } from "./SiteChrome";
 import landing from "./landing.module.css";
 import styles from "./site.module.css";
@@ -24,6 +25,7 @@ export function SiteShell({ children, light = false }: { children: ReactNode; li
       <DirectMetaNotice />
       <SiteFooter />
       <SalesChatButton />
+      <SaleOfferPopup />
     </div>
   );
 }

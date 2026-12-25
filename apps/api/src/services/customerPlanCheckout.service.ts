@@ -23,6 +23,8 @@ import {
   unusedTermCredit, type UpgradeFunding,
 } from "./customerPlanUpgrade.service";
 
+import { LIFETIME_MONTHS } from "../lib/planPeriod";
+
 export { addPlanMonths } from "./customerPlanUpgrade.service";
 export { lockTenantPlans } from "./customerPlanLock.service";
 
@@ -78,6 +80,9 @@ function planTerms(plan: CheckoutPlan, current: CurrentPlan | null, taxRate: num
   funding: UpgradeFunding | null) {
   const months = customerPlanPeriodMonths(plan.billingCycle);
   if (!checkoutPlans.has(plan.name) || !months || plan.priceInPaisa <= 0) return null;
+
+  // A lifetime plan is paid once; there is no term to renew.
+  if (months === LIFETIME_MONTHS && current?.planId === plan.id && current.currentPeriodEnd > now) return null;
 
   let upgradeFrom: UpgradeFunding | null = null;
   let credit = 0;

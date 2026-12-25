@@ -15,7 +15,7 @@ export const metadata=publicPageMetadata("/product-tour","Take the Nexadly produ
 export default function ProductTour() {
   return <MarketingPageShell light>
     <section className={stage.section} aria-labelledby="tour-title"><div className={stage.inner}>
-      <div className={stage.head}><h1 id="tour-title">See inside <em>the real Nexadly</em></h1><p>Create an account, connect WhatsApp with Meta, and see what each feature is for. {TOUR_LENGTH}, with captions and sound.</p></div>
+      <div className={stage.head}><h1 id="tour-title">See inside <em>the real Nexadly</em></h1><p>Create an account, connect WhatsApp with Meta, and see what each feature is for. {TOUR_LENGTH}, with a spoken guide and captions.</p></div>
       <TourFilm />
       <div className={styles.linkRow}><a href="#chatbot">See the chatbot →</a><a href="#guided-tour">Try each step yourself →</a><a href="#films">Browse short films →</a><a href="/demos/nexadly-full-tour.mp4" download>Download the film →</a></div>
       <p className="mt-6 text-[15px] text-[#4b5563]">The shop, names, orders and figures are samples. No message was sent to a real customer.</p>

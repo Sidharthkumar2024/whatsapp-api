@@ -10,6 +10,7 @@ import { useState } from "react";
 import { usePublicPricingCatalog } from "../PublicPricingCatalog";
 import { pricingSignupHref } from "../../../lib/billingIntent";
 import styles from "./landing.module.css";
+import { SaleOfferStrip } from "./SaleOffer";
 import { customerPortalHref } from "../../../lib/portalLinks";
 import { billingLabel, formatCurrencyFromPaisa, isCustomPlan, type PublicPlan } from "../pricingCatalog";
 
@@ -79,7 +80,7 @@ function PlanCard({ plan }: { plan: PublicPlan }) {
 }
 
 export function PricingCards({ enterprise = true }: { enterprise?: boolean }) {
-  const { plans, status, cycle, setCycle, savings } = usePublicPricingCatalog();
+  const { plans, offer, status, cycle, setCycle, savings } = usePublicPricingCatalog();
   const visible = plans.filter((plan) => PRIMARY.includes(plan.name));
   return (
     <div>
@@ -92,6 +93,7 @@ export function PricingCards({ enterprise = true }: { enterprise?: boolean }) {
           Paid plans are temporarily unavailable. You can still create a free account.
         </p>
       )}
+      {offer && <SaleOfferStrip offer={offer} />}
       <div className={visible.length === 1 ? "mx-auto grid max-w-4xl gap-4 md:grid-cols-2" : `grid gap-4 sm:grid-cols-2 lg:grid-cols-3 ${visible.length===5 ? "xl:grid-cols-5" : "xl:grid-cols-4"}`}>
         {visible.map((plan) => <PlanCard key={plan.id} plan={plan} />)}
         {visible.length === 1 && <aside className="flex flex-col justify-center rounded-[26px] border border-[#cfe5d6] bg-gradient-to-br from-[#d9f5e1] to-white p-8">

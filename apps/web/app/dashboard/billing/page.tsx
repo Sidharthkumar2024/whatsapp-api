@@ -119,15 +119,22 @@ const exactPlanCurrency = new Intl.NumberFormat("en-IN", {
   style: "currency", currency: "INR", minimumFractionDigits: 0, maximumFractionDigits: 2,
 });
 
+type BillingPeriod = "month" | "quarter" | "year" | "lifetime";
+
+function periodText(months: number) {
+  return months >= 1200 ? "lifetime access" : months === 12 ? "one year" : months === 3 ? "three months" : "one month";
+}
+
 function formatPlanPrice(plan: Plan, resellerCatalog = false) {
   const price = resellerCatalog ? exactPlanCurrency.format(plan.priceInPaisa / 100) : formatCurrencyFromPaisa(plan.priceInPaisa);
   if (resellerCatalog && isCustomPlan(plan)) return plan.priceInPaisa > 0 ? `From ${price}` : "Custom quote";
+  if (billingLabel(plan.billingCycle) === "lifetime") return `${price} once`;
   return plan.priceInPaisa === 0 ? price : `${price} / ${billingLabel(plan.billingCycle)}`;
 }
 
 function hasSupportedCycle(plan: Plan) {
   const cycle = billingLabel(plan.billingCycle);
-  return plan.priceInPaisa === 0 || cycle === "month" || cycle === "quarter" || cycle === "year";
+  return plan.priceInPaisa === 0 || cycle === "month" || cycle === "quarter" || cycle === "year" || cycle === "lifetime";
 }
 
 const feeCurrency = new Intl.NumberFormat("en-IN", {
@@ -166,6 +173,7 @@ function subscriptionTerm(subscription: CurrentSubscription, directCatalog: bool
   const end = new Date(subscription.currentPeriodEnd);
   const dateAvailable = Number.isFinite(end.getTime());
   const ended = dateAvailable && end.getTime() <= Date.now();
+  const lifetime = billingLabel(subscription.plan.billingCycle) === "lifetime";
   const free = directCatalog && subscription.plan.name === "STARTER" && subscription.plan.priceInPaisa === 0;
   const active = subscription.status === "ACTIVE" && (free || !ended);
   const labels: Record<string, string> = {
@@ -178,8 +186,9 @@ function subscriptionTerm(subscription: CurrentSubscription, directCatalog: bool
     active,
     label: labels[subscription.status] ?? subscription.status,
     periodLabel: ended ? "Period ended" : "Period ends",
-    date: dateAvailable && !(free && active) ? end : null,
+    date: dateAvailable && !((free || lifetime) && active) ? end : null,
     free,
+    lifetime,
   };
 }
 
@@ -208,7 +217,7 @@ export default function DashboardBillingPage() {
     roles: ["BUSINESS_ADMIN", "WHITE_LABEL_ADMIN"],
   });
   const [billing, setBilling] = useState<TenantBillingResponse | null>(null);
-  const [cycle, setCycle] = useState<"month" | "quarter" | "year">("year");
+  const [cycle, setCycle] = useState<BillingPeriod>("year");
   const [selectedPlanId, setSelectedPlanId] = useState("");
   const [requestedPlan, setRequestedPlan] = useState<string | null>(null);
   const [requesting, setRequesting] = useState(false);
@@ -251,7 +260,7 @@ export default function DashboardBillingPage() {
       if (data.pendingPlanCheckout) setCheckout(data.pendingPlanCheckout);
       const initial = preferred ?? data.currentSubscription?.plan;
       const preferredCycle = initial && initial.priceInPaisa > 0 ? billingLabel(initial.billingCycle) : null;
-      const periods = ["year", "month", "quarter"] as const;
+      const periods = ["year", "month", "quarter", "lifetime"] as const;
       const offered = (period: string | null) => plans.some(plan => plan.priceInPaisa > 0 && billingLabel(plan.billingCycle) === period);
       setCycle(periods.find(period => period === preferredCycle && offered(period)) ?? periods.find(offered) ?? "year");
       setSelectedPlanId(initial?.id ?? plans[0]?.id ?? "");
@@ -548,6 +557,7 @@ export default function DashboardBillingPage() {
                   <p className="mt-1 text-sm text-[var(--nx-muted)]">
                     {term?.date ? <>{term.periodLabel} <time dateTime={term.date.toISOString()}>{periodDateFormat.format(term.date)}</time>{term.active && daysLeft(term.date)}</>
                       : term?.free ? "Free plan"
+                      : term?.lifetime ? "Paid once. No renewal."
                       : term ? "Period end date unavailable."
                       : t("billing.noPlanHint")}
                   </p>
@@ -629,7 +639,7 @@ export default function DashboardBillingPage() {
                   {selectedOffer && isUpgradeOffer(selectedOffer) && <UpgradeOfferBreakdown offer={selectedOffer} supersedesDowngrade={Boolean(scheduledDowngrade)} />}
                   {selectedOffer && !isUpgradeOffer(selectedOffer) && (
                     <p className="mt-3 text-sm text-[var(--nx-muted)]">
-                      Pay {feeCurrency.format(selectedOffer.amountInPaisa / 100)} once for {selectedOffer.periodMonths === 12 ? "one year" : "one month"}.
+                      Pay {feeCurrency.format(selectedOffer.amountInPaisa / 100)} once for {periodText(selectedOffer.periodMonths)}.
                       {selectedOffer.taxInPaisa > 0 && ` Includes ${feeCurrency.format(selectedOffer.taxInPaisa / 100)} tax.`}
                     </p>
                   )}
@@ -720,17 +730,17 @@ export default function DashboardBillingPage() {
                 </div>
               )}
               {billing.plans.some(plan => plan.priceInPaisa > 0) && <div role="group" aria-label="Billing period" className="flex flex-wrap gap-2">
-                {(["month", "quarter", "year"] as const).map(period => (
+                {(["month", "quarter", "year", ...(billing.plans.some(plan => billingLabel(plan.billingCycle) === "lifetime") ? ["lifetime" as const] : [])] as const).map(period => (
                   <button type="button" key={period} disabled={requesting} aria-pressed={cycle === period} onClick={() => setCycle(period)}
                     className={`nx-workspace-button min-h-11 px-4 ${cycle === period ? "nx-workspace-button-primary" : ""}`}>
-                    {period === "month" ? "Monthly" : period === "quarter" ? savingLabel("Quarterly", periodSaving(billing.plans, "quarterly")) : savingLabel("Yearly", periodSaving(billing.plans, "annual"))}
+                    {period === "lifetime" ? "Lifetime offer" : period === "month" ? "Monthly" : period === "quarter" ? savingLabel("Quarterly", periodSaving(billing.plans, "quarterly")) : savingLabel("Yearly", periodSaving(billing.plans, "annual"))}
                   </button>
                 ))}
               </div>}
             </div>
           </div>
           {!visiblePlans.some(plan => plan.priceInPaisa > 0) &&
-            <p className="mb-4 text-sm text-[var(--nx-muted)]">No paid {billing.plans.some(plan => plan.priceInPaisa > 0) ? `${cycle === "month" ? "monthly" : cycle === "quarter" ? "quarterly" : "yearly"} ` : ""}plans are available.</p>}
+            <p className="mb-4 text-sm text-[var(--nx-muted)]">No paid {billing.plans.some(plan => plan.priceInPaisa > 0) ? `${cycle === "month" ? "monthly" : cycle === "quarter" ? "quarterly" : cycle === "lifetime" ? "lifetime" : "yearly"} ` : ""}plans are available.</p>}
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Available plans">
             {visiblePlans.map((plan) => {
               const isCurrent = currentPlanId === plan.id;
@@ -774,7 +784,7 @@ export default function DashboardBillingPage() {
                           {offer.taxInPaisa > 0 && ` Includes ${feeCurrency.format(offer.taxInPaisa / 100)} tax.`}
                         </p>}
                         {isUpgradeOffer(offer) && <p>Payment via {checkoutGatewayLabels[selectedGateway]}.</p>}
-                        {isRenewal && <p>Renews your current plan for {offer.periodMonths === 12 ? "one year" : offer.periodMonths === 3 ? "three months" : "one month"} after this term ends.</p>}
+                        {isRenewal && <p>Renews your current plan for {periodText(offer.periodMonths)} after this term ends.</p>}
                       </div>
                       <button
                         type="button"

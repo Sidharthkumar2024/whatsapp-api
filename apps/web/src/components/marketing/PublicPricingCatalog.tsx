@@ -3,11 +3,13 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { api } from "../../lib/api";
 import { periodSaving } from "../../lib/planSavings";
-import { fallbackPublicPlans, type PublicPlan } from "./pricingCatalog";
+import { fallbackPublicPlans, lifetimeOffer, type PublicPlan } from "./pricingCatalog";
 
 type Catalog = {
   plans: PublicPlan[];
   status: "loading" | "live" | "unavailable";
+  /** The one-time sale plan, while it is on sale. */
+  offer?: PublicPlan | null;
   cycle?: string;
   setCycle?: (value: string) => void;
   savings?: { quarterly: number; annual: number };
@@ -48,7 +50,7 @@ export function PublicPricingCatalog({ children }: { children: ReactNode }) {
     return () => controller.abort();
   }, []);
 
-  return <CatalogContext.Provider value={{ ...catalog, cycle, setCycle, savings: { quarterly: periodSaving(catalog.plans, "quarterly"), annual: periodSaving(catalog.plans, "annual") }, plans: catalog.plans.filter(p => p.priceInPaisa === 0 || billingPeriod(p) === cycle) }}>{children}</CatalogContext.Provider>;
+  return <CatalogContext.Provider value={{ ...catalog, offer: lifetimeOffer(catalog.plans), cycle, setCycle, savings: { quarterly: periodSaving(catalog.plans, "quarterly"), annual: periodSaving(catalog.plans, "annual") }, plans: catalog.plans.filter(p => p.priceInPaisa === 0 || billingPeriod(p) === cycle) }}>{children}</CatalogContext.Provider>;
 }
 
 export function usePublicPricingCatalog() {

@@ -36,6 +36,7 @@ import { IconField } from "./IconField";
 import { RollingFact } from "./RollingFact";
 import { LandingHeader } from "./LandingHeader";
 import { PricingCards } from "./PricingCards";
+import { SaleOfferPopup } from "./SaleOffer";
 import { SalesChatButton, SITE_LINKS, SiteFooter } from "./SiteChrome";
 import styles from "./landing.module.css";
 import stage from "./stage.module.css";
@@ -238,6 +239,7 @@ export function LandingPage() {
       <DirectMetaNotice />
       <SiteFooter />
       <SalesChatButton />
+      <SaleOfferPopup />
     </div></ProofProvider>
   );
 }

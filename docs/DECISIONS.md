@@ -3634,3 +3634,11 @@ Meta keeps an approved sample only for review, so `sendWhatsAppTemplate` now add
 - **`Plan.partnerYearlyPricePaise`:** Without it a partner could sell Pro Plus for the ₹2,500 Full account rate. When set, the partner pays that amount (or the tier rate if higher) less the volume discount, and included or prepaid accounts never cover it. Moving between plans charges the difference for the days left.
 - **Partner Basic:** Solo sold by a partner is inbox and broadcasts only, and the partner catalog says so. Partners see yearly plans only, because their accounts run for a year.
 - **Publish:** `publish-cycle-plans.ts --dry-run`, review, then `--apply --expected-proposal-sha256 <hash>`. A local database needs no production guard.
+
+## ADR-155 — Christmas lifetime offer (2026-12-25)
+
+- **Offer:** Growth, paid once for ₹25,000 plus GST, until 31 December 2026 (India time). It has Growth's limits. Meta's message charges stay with the customer.
+- **How:** One plan row with the cycle `lifetime`, sold through the normal checkout. The paid term is 100 years, so expiry, renewal and downgrade never apply. The catalog and checkout stop offering it at the end time without a deploy; a payment link opened before then still counts.
+- **Direct customers only:** Partners cannot assign it, because their accounts are charged by the year.
+- **Popup:** Opens once per browser on public pages, after eight seconds, never over a video or while someone types. Price, limits and end date come from the live catalog. The real end date is shown; there is no invented countdown or stock.
+- **Cost to watch:** Monthly AI credits continue for these customers without further income.

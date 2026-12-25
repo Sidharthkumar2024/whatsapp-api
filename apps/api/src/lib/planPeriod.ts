@@ -1,3 +1,8 @@
+/** A one-time plan runs for 100 years, so it never comes up for renewal. */
+export const LIFETIME_MONTHS = 1_200;
+
+export const isLifetimeCycle = (cycle: string) => cycle.trim().toLowerCase() === "lifetime";
+
 /** Months a plan's billing cycle covers, or null when the cycle is unknown. */
 export function customerPlanPeriodMonths(cycle: string) {
   switch (cycle.trim().toLowerCase()) {
@@ -10,6 +15,8 @@ export function customerPlanPeriodMonths(cycle: string) {
       return 3;
     case "monthly":
       return 1;
+    case "lifetime":
+      return LIFETIME_MONTHS;
     default:
       return null;
   }

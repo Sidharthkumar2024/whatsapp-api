@@ -3,6 +3,7 @@ import { ApiError, ErrorCodes, PlanName, SubscriptionStatus, TenantStatus, Tenan
 import { logAudit, type AuditInput } from "./audit.service";
 import { lockCustomerPlanCatalog, lockTenantPlans } from "./customerPlanLock.service";
 import { addPlanMonths, customerPlanPeriodMonths, directPlanRank } from "./customerPlanUpgrade.service";
+import { isLifetimeCycle } from "../lib/planPeriod";
 import { selectCurrentCustomerCatalogPlans } from "./customerCatalogRevision";
 
 const directPlans = [PlanName.STARTER, PlanName.SOLO, PlanName.GROWTH, PlanName.PRO, PlanName.PRO_PLUS];
@@ -17,6 +18,8 @@ export function canScheduleDirectDowngrade(source: PlanTerms, target: PlanTerms)
   const from = directPlanRank(source.name);
   const to = directPlanRank(target.name);
   if (source.priceInPaisa <= 0 || source.name === PlanName.STARTER || from === undefined || to === undefined || to >= from) return false;
+  // A lifetime plan has no end of term to move at.
+  if (isLifetimeCycle(source.billingCycle)) return false;
   if (target.name === PlanName.STARTER) return target.priceInPaisa === 0;
   const months = customerPlanPeriodMonths(source.billingCycle);
   return target.priceInPaisa > 0 && months !== null && months === customerPlanPeriodMonths(target.billingCycle);

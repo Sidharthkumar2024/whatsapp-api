@@ -86,6 +86,10 @@ export async function expireDirectSubscriptions(now = new Date()) {
 export function buildSubscriptionLifecycleEmail(event: Event, planName: string, periodEnd: Date) {
   const name = planName.replace(/\s+/g, " ").trim();
   if (event === "ACTIVATED") {
+    // Paid once: a date a century away would only confuse.
+    if (periodEnd.getTime() - Date.now() > 50 * 365 * 86_400_000) {
+      return { subject: "Your Nexadly plan is active", text: `Your ${name} plan is active. You paid once, so there is nothing to renew. You can view your plan and invoice in Billing.` };
+    }
     const end = new Intl.DateTimeFormat("en-IN", { dateStyle: "long", timeZone: "Asia/Kolkata" }).format(periodEnd);
     return { subject: "Your Nexadly plan is active", text: `Your ${name} plan is active through ${end} (India time). You can view your plan and billing details in Billing.` };
   }
