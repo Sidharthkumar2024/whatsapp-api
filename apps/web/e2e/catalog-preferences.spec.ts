@@ -169,6 +169,8 @@ async function productFixture(page: Page, baseURL: string, theme = "light") {
     }
     if (path === "/api/v1/commerce/products/bag" && method === "DELETE") { products = products.filter((product) => product.id !== "bag"); return ok(null); }
     if (path === "/api/v1/commerce/catalogs/studio/connect-meta") { catalog = { ...catalog, metaCatalogId: request.postDataJSON().metaCatalogId }; return ok(catalog); }
+    if (path === "/api/v1/commerce/meta-catalogs") return ok([{ id: "123456789", name: "Studio Facebook shop" }]);
+    if (path === "/api/v1/commerce/catalogs/studio/send-to-meta") return ok({ sent: 2, missingPhoto: 1, rejected: [{ sku: "BAG-002", reason: "Image too small" }] });
     if (path === "/api/v1/commerce/catalogs/studio/sync") {
       products.push({ ...initialProducts[0], id: "synced", retailerId: "META-004", title: "Imported desk organiser" });
       return ok({ synced: 1 });
@@ -226,7 +228,7 @@ test("Catalog product edits keep the draft on failure and retry the existing pro
   expect(state.writes.at(-1)).toEqual({ path: "/api/v1/commerce/products/bag", method: "DELETE", body: null });
 });
 
-test("Catalog settings tab preserves unsaved number and product fields and keeps Meta ID save distinct from sync", async ({ page, baseURL }) => {
+test("Catalog settings tab preserves unsaved number and product fields and keeps connecting, sending and syncing separate", async ({ page, baseURL }) => {
   const state = await productFixture(page, baseURL!);
   await page.goto("/commerce");
   await page.getByRole("button", { name: "Add product", exact: true }).click();
@@ -244,10 +246,13 @@ test("Catalog settings tab preserves unsaved number and product fields and keeps
   await page.getByRole("button", { name: "Bind Meta catalog" }).click();
   await expect(cart).not.toBeChecked();
   expect(state.writes).toEqual([]);
-  await page.getByRole("textbox", { name: "Meta catalog ID", exact: true }).fill("123456789");
-  await page.getByRole("button", { name: "Save catalog ID" }).click();
-  await expect(page.getByText("Meta catalog ID saved.", { exact: true })).toBeVisible();
+  await page.getByRole("combobox", { name: "Meta catalog", exact: true }).selectOption({ label: "Studio Facebook shop" });
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(page.getByText("Meta catalog connected.", { exact: true })).toBeVisible();
   expect(state.writes).toEqual([{ path: "/api/v1/commerce/catalogs/studio/connect-meta", method: "POST", body: { metaCatalogId: "123456789" } }]);
+  await expect(page.getByText("Connected to Studio Facebook shop")).toBeVisible();
+  await page.getByRole("button", { name: "Send products to Meta" }).click();
+  await expect(page.getByText(/Sent 2 product\(s\) to Meta\..*1 need a photo first\. Not accepted: BAG-002 \(Image too small\)\./)).toBeVisible();
   await page.getByRole("button", { name: "Sync from Meta" }).click();
   await expect(page.getByText("Synced 1 product(s) from Meta.", { exact: true })).toBeVisible();
   await productsTab.click();

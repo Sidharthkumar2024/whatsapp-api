@@ -3609,3 +3609,11 @@ Meta keeps an approved sample only for review, so `sendWhatsAppTemplate` now add
 - **Link:** A signed Shopify or WooCommerce order stores its number with the customer (`store_order_customer`). A verified Shiprocket update with the same order number starts the shipment chatbot for that customer.
 - **Safety:** A link made by hand wins. If two stores share a number for different customers, nobody is messaged. Opt-in, pause and duplicate checks are unchanged, and a phone number in the callback is never used.
 - **Limit:** Only orders received after this change are matched.
+
+## ADR-152 — Products can be sent to the Facebook and WhatsApp catalog (2026-12-25)
+
+- **Why:** Customers could only type a Meta catalog ID and import. Products made here never reached WhatsApp, and the Graph address was an old fixed version with the token in the URL.
+- **Choose, do not type:** `GET /commerce/meta-catalogs` lists the catalogs linked to the workspace's own WhatsApp accounts. The customer picks one.
+- **Send:** `POST /commerce/catalogs/:id/send-to-meta` uses `items_batch` with upsert. Items without an https photo are skipped and counted. Refusals are shown by SKU. A new item gets a WhatsApp chat link; an existing item keeps its own link and brand.
+- **Access:** The number's token is tried first, then the Meta Ads connection. Tokens travel in the header only.
+- **Limits:** Deleting here does not delete at Meta. At most 2,000 products. The catalog itself is created in Commerce Manager. The app needs Meta's `catalog_management` permission.

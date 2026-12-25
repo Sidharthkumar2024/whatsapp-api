@@ -111,8 +111,10 @@ export function LandingPage() {
         </section>
         <CustomerWall />
 
-        <section aria-labelledby="reach-title" className={`${stage.dark} ${stage.band}`}>
-          <IconField />
+        {/* One dark surface for both sections, so the icons and glow run on without a seam. */}
+        <div className={`${stage.dark} ${stage.joined}`}>
+        <IconField />
+        <section aria-labelledby="reach-title" className={stage.band}>
           <h2 id="reach-title">Skip the unread email. <em>Start a chat they know.</em></h2>
           <p>Same news, two very different places. In WhatsApp your customer can ask, choose and pay in the reply.</p>
           <div className={stage.versus}>
@@ -131,12 +133,12 @@ export function LandingPage() {
           <a className={stage.source} href="https://about.fb.com/news/2025/09/introducing-message-translations-whatsapp/" target="_blank" rel="noreferrer">WhatsApp country figure: Meta, September 2025</a>
         </section>
 
-        <section id="chatbot" aria-labelledby="chatbot-title" className={`${stage.dark} ${stage.section} scroll-mt-20`}>
-          <IconField />
+        <section id="chatbot" aria-labelledby="chatbot-title" className={`${stage.section} scroll-mt-20`}>
           <div className={stage.inner}><div className={stage.head}><h2 id="chatbot-title" style={{ color: "#fff" }}>Build a chatbot <em style={{ color: "#86efac" }}>without writing code</em></h2><p style={{ color: "#d3e3d9" }}>Connect the steps, test the chat, then publish. A teammate can take over at any time.</p></div>
             <ChatbotStage />
             <div className="mt-12 flex flex-wrap justify-center gap-3"><a href={START} className={stage.start}>Build a chatbot free<ArrowRight size={18} aria-hidden="true" /></a><ProductFilmButton at={CHATBOT_AT} label="Watch it in the tour" /><Link href="/features/workflows" className={stage.second}>See every chatbot step</Link></div></div>
         </section>
+        </div>
 
         <section aria-labelledby="broadcast-title" className={`${stage.section} ${stage.tint}`}>
           <div className={`${stage.inner} ${stage.split}`}>

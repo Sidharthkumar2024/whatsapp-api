@@ -60,8 +60,8 @@ export function parseMetaPrice(
 /** Map Meta's availability strings to our enum. */
 export function mapMetaAvailability(raw: unknown): "IN_STOCK" | "OUT_OF_STOCK" | "PREORDER" {
   const v = typeof raw === "string" ? raw.toLowerCase().replace(/[\s_-]+/g, " ").trim() : "";
-  if (v === "out of stock") return "OUT_OF_STOCK";
-  if (v === "preorder" || v === "available for order" || v === "discontinued") return "PREORDER";
+  if (v === "out of stock" || v === "discontinued") return "OUT_OF_STOCK";
+  if (v === "preorder" || v === "available for order") return "PREORDER";
   return "IN_STOCK";
 }
 

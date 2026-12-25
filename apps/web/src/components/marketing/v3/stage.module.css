@@ -140,6 +140,7 @@
 .close { padding: 84px 20px; }
 /* Shade behind the words keeps them clear of the icons. */
 .band::before, .close::before { content: ""; position: absolute; z-index: 1; inset: 0; pointer-events: none; background: radial-gradient(42% 48% at 50% 42%, #06140ee6 35%, transparent 100%); }
+.joined > .band::before { z-index: -1; }
 .close::before { background: radial-gradient(46% 78% at 26% 50%, #06140ee0 35%, transparent 100%); }
 .closeRow { display: flex; max-width: 1160px; align-items: center; justify-content: space-between; gap: 40px; margin: 0 auto; }
 .closeRow h2 { font-size: clamp(2rem, 4.6vw, 3.6rem); font-weight: 700; line-height: 1.1; letter-spacing: -.035em; text-wrap: balance; }

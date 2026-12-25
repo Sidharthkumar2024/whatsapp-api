@@ -67,9 +67,12 @@ function CatalogWorkspace({ user, features, products: productAccess, signOut }: 
   const [metaCatalogId, setMetaCatalogId] = useState("");
   const [linking, setLinking] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [metaCatalogs, setMetaCatalogs] = useState<Array<{ id: string; name: string }> | null>(null);
+  const [metaCatalogsError, setMetaCatalogsError] = useState<string | null>(null);
   const linkedMetaCatalogId = catalogs.find(({ id }) => id === selected)?.metaCatalogId;
   const products = productList?.catalogId === selected ? productList.rows : undefined;
-  const catalogBusy = busy || linking || syncing;
+  const catalogBusy = busy || linking || syncing || sending;
 
   const loadCatalogs = useCallback(async () => {
     setCatalogsLoading(true);
@@ -209,6 +212,28 @@ function CatalogWorkspace({ user, features, products: productAccess, signOut }: 
     }
   }
 
+  const loadMetaCatalogs = useCallback(async () => {
+    setMetaCatalogs(null); setMetaCatalogsError(null);
+    try { setMetaCatalogs(await api.get<Array<{ id: string; name: string }>>("/api/v1/commerce/meta-catalogs")); }
+    catch (e) { setMetaCatalogsError(e instanceof ApiClientError ? e.message : "Unable to load your Meta catalogs."); }
+  }, []);
+  useEffect(() => { if (catalogView === "settings") void loadMetaCatalogs(); }, [catalogView, loadMetaCatalogs]);
+
+  async function sendToMeta() {
+    if (!selected || !linkedMetaCatalogId || catalogBusy) return;
+    setSending(true); setErr(null); setNotice(null);
+    try {
+      const r = await api.post<{ sent: number; missingPhoto: number; rejected: Array<{ sku: string; reason: string }> }>(`/api/v1/commerce/catalogs/${selected}/send-to-meta`, {});
+      setNotice([`Sent ${r.sent} product(s) to Meta. Meta checks them before customers can see them.`,
+        r.missingPhoto ? `${r.missingPhoto} need a photo first.` : "",
+        r.rejected.length ? `Not accepted: ${r.rejected.slice(0, 5).map((row) => `${row.sku} (${row.reason})`).join(", ")}.` : ""].filter(Boolean).join(" "));
+    } catch (e) {
+      setErr(e instanceof ApiClientError ? e.message : "Unable to send products to Meta.");
+    } finally {
+      setSending(false);
+    }
+  }
+
   async function connectMeta() {
     if (!selected || !metaCatalogId.trim() || catalogBusy) return;
     setLinking(true);
@@ -220,9 +245,9 @@ function CatalogWorkspace({ user, features, products: productAccess, signOut }: 
       });
       setMetaCatalogId("");
       await loadCatalogs();
-      setNotice("Meta catalog ID saved.");
+      setNotice("Meta catalog connected.");
     } catch (e) {
-      setErr(e instanceof ApiClientError ? e.message : "Unable to save the Meta catalog ID.");
+      setErr(e instanceof ApiClientError ? e.message : "Unable to connect the Meta catalog.");
     } finally {
       setLinking(false);
     }
@@ -375,21 +400,32 @@ function CatalogWorkspace({ user, features, products: productAccess, signOut }: 
           <div className="min-w-0">
             {selected ? <>
               <section aria-labelledby="meta-catalog-connection" className="mb-4 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">
-                <h3 id="meta-catalog-connection" className="text-sm font-semibold text-[var(--nx-text)]">Import products from Meta</h3>
-                <p className="mt-1 text-sm text-[var(--nx-muted)]">Link the catalog to your WhatsApp Business Account in Commerce Manager, then save its catalog ID here. Product sync uses the Meta account connected under Meta Ads.</p>
-                {linkedMetaCatalogId && <p className="mt-2 break-words text-sm text-[var(--nx-text)]">Saved catalog ID <span className="font-mono">{linkedMetaCatalogId}</span></p>}
+                <h3 id="meta-catalog-connection" className="text-sm font-semibold text-[var(--nx-text)]">Facebook and WhatsApp catalog</h3>
+                <p className="mt-1 text-sm text-[var(--nx-muted)]">Choose the Meta catalog linked to your WhatsApp account. Then send your products there, or bring its products here.</p>
+                {linkedMetaCatalogId && <p className="mt-2 break-words text-sm text-[var(--nx-text)]">Connected to {metaCatalogs?.find((row) => row.id === linkedMetaCatalogId)?.name ?? <span className="font-mono">{linkedMetaCatalogId}</span>}</p>}
+                {metaCatalogsError && <p role="status" className="mt-2 text-sm text-[var(--nx-muted)]">{metaCatalogsError} <button type="button" className="underline" onClick={() => void loadMetaCatalogs()}>Try again</button></p>}
+                {metaCatalogs?.length === 0 && <p role="status" className="mt-2 text-sm text-[var(--nx-muted)]">No catalog is linked to your WhatsApp account yet. Create one in Commerce Manager, link it to WhatsApp, then <button type="button" className="underline" onClick={() => void loadMetaCatalogs()}>check again</button>.</p>}
                 <div className="mt-3 flex flex-wrap items-end gap-2">
-                  <label className={`${label} w-full sm:w-48`}>
-                    Meta catalog ID
-                    <input value={metaCatalogId} onChange={(e) => setMetaCatalogId(e.target.value)} placeholder="Meta catalog ID" disabled={catalogBusy} className={field} />
+                  <label className={`${label} w-full sm:w-64`}>
+                    Meta catalog
+                    <select value={metaCatalogId} onChange={(e) => setMetaCatalogId(e.target.value)} disabled={catalogBusy || !metaCatalogs?.length} className={`${field} nx-workspace-select`}>
+                      <option value="">{metaCatalogs === null && !metaCatalogsError ? "Loading…" : "Choose a catalog"}</option>
+                      {metaCatalogs?.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
+                    </select>
                   </label>
                   <button type="button" onClick={connectMeta} disabled={catalogBusy || !metaCatalogId.trim()} className={button}>
-                    {linking ? "Saving…" : "Save catalog ID"}
+                    {linking ? "Connecting…" : "Connect"}
                   </button>
-                  <button type="button" onClick={syncMeta} disabled={catalogBusy || !linkedMetaCatalogId} className={`${button} nx-workspace-button-primary`}>
+                </div>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" onClick={sendToMeta} disabled={catalogBusy || !linkedMetaCatalogId} className={`${button} nx-workspace-button-primary`}>
+                    {sending ? "Sending…" : "Send products to Meta"}
+                  </button>
+                  <button type="button" onClick={syncMeta} disabled={catalogBusy || !linkedMetaCatalogId} className={button}>
                     {syncing ? "Syncing…" : "Sync from Meta"}
                   </button>
                 </div>
+                <p className="mt-2 text-xs text-[var(--nx-muted)]">Deleting a product here does not remove it from Meta. Remove it in Commerce Manager too.</p>
                 <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm font-medium text-[var(--ag-green-strong)]">
                   <a href="https://business.facebook.com/commerce" target="_blank" rel="noreferrer" className={button}><ArrowUpRight size={15} aria-hidden="true" /> Open Commerce Manager</a>
                   <Link href="/meta-ads" className={button}><Link2 size={15} aria-hidden="true" /> Manage Meta account connection</Link>
@@ -400,7 +436,7 @@ function CatalogWorkspace({ user, features, products: productAccess, signOut }: 
                 <p className="mb-3 mt-1 text-sm text-[var(--nx-muted)]">Deleting the catalog also removes its saved products.</p>
                 <button type="button" onClick={() => void deleteCatalog(selected)} disabled={catalogBusy} className={`${button} nx-action-danger`}><Trash2 size={15} aria-hidden="true" />Delete catalog</button>
               </div>
-            </> : <p className="rounded-xl border border-dashed border-[var(--nx-border)] p-5 text-sm text-[var(--nx-muted)]">Create a catalog to save its Meta catalog ID and import products.</p>}
+            </> : <p className="rounded-xl border border-dashed border-[var(--nx-border)] p-5 text-sm text-[var(--nx-muted)]">Create a catalog here first, then connect it to your Meta catalog.</p>}
           </div>
         </div>
       </section>

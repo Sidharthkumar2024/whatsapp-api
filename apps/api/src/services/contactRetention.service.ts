@@ -436,6 +436,8 @@ export async function scanRetention(): Promise<number> {
       // the rest of the scan.
       await runRetentionAutopilot({ tenantId: tenant.id, triggeredBy: "worker" });
     } catch (err) {
+      // The workspace does not have this feature turned on: nothing to scan.
+      if (err instanceof ApiError && [403, 404].includes(err.statusCode)) continue;
       console.error(`[retention] scan failed for tenant ${tenant.id}:`, err);
     }
   }

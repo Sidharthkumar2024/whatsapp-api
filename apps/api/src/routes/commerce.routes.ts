@@ -23,7 +23,7 @@ import {
   syncCatalogProducts,
   updateProduct,
 } from "../services/commerce.service";
-import { fetchMetaCatalogProducts, getMetaCommercePreferences, updateMetaCommercePreferences } from "../services/commerceCatalogMeta.service";
+import { fetchMetaCatalogProducts, getMetaCommercePreferences, listLinkedMetaCatalogs, pushCatalogToMeta, updateMetaCommercePreferences } from "../services/commerceCatalogMeta.service";
 import {
   createOrder,
   deleteOrder,
@@ -102,7 +102,23 @@ router.delete("/catalogs/:id", auditAfter("DELETE", "CommerceCatalog"), async (r
   }
 });
 
-const connectMetaSchema = z.object({ metaCatalogId: z.string().trim().min(1).max(120) });
+const connectMetaSchema = z.object({ metaCatalogId: z.string().trim().regex(/^\d{5,30}$/, "Choose a Meta catalog.") });
+
+router.get("/meta-catalogs", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    res.set("Cache-Control", "private, no-store").json({ success: true, data: await listLinkedMetaCatalogs(req.tenantId!) });
+  } catch (err) { next(err); }
+});
+
+router.post("/catalogs/:id/send-to-meta", async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const metaCatalogId = await requireMetaCatalogId(req.tenantId!, req.params.id);
+    const data = await pushCatalogToMeta(req.tenantId!, req.params.id, metaCatalogId);
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "MetaCatalogProducts", resourceId: req.params.id,
+      newValues: { metaCatalogId, sent: data.sent, missingPhoto: data.missingPhoto, rejected: data.rejected.length }, ...extractRequestMeta(req) });
+    res.json({ success: true, data });
+  } catch (err) { next(err); }
+});
 
 router.post(
   "/catalogs/:id/connect-meta", auditAfter("UPDATE", "CommerceCatalog"),
