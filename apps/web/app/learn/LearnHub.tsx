@@ -8,6 +8,8 @@ import { PortalAppearance, usePortalAppearance } from "../../src/components/Port
 import { platformAppHref } from "../../src/lib/platformOrigins";
 import { LEARN_CATEGORIES, LEARN_GUIDES, LEARN_TOPICS } from "./guides";
 import { GUIDE_DETAILS } from "./guideDetails";
+import { LessonShelf, filmLength } from "./LessonFilms";
+import { LESSON_VIDEOS } from "./lessonVideos";
 
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#168562]";
 const topicLink = `rounded-lg px-3 py-2 text-sm font-semibold text-[var(--nx-text)] hover:bg-[var(--nx-live-soft)] ${focus}`;
@@ -21,6 +23,7 @@ const resources = [
 
 function GuideCard({ guide }: { guide: (typeof LEARN_GUIDES)[number] }) {
   const details = guide.details ?? GUIDE_DETAILS[guide.id];
+  const film = LESSON_VIDEOS.find((item) => item.guideId === guide.id);
   return (
     <details id={guide.id} className="group scroll-mt-6 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] lg:scroll-mt-24">
       <summary className={`flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 hover:bg-[var(--nx-live-soft)] [&::-webkit-details-marker]:hidden ${focus}`}>
@@ -33,7 +36,7 @@ function GuideCard({ guide }: { guide: (typeof LEARN_GUIDES)[number] }) {
       </summary>
       <div className="border-t border-[var(--nx-border)] px-4 py-4">
         <p className="text-sm leading-6 text-[var(--nx-muted)]">{details?.goal ?? guide.summary}</p>
-        <p className="mt-2 text-xs font-medium text-[var(--nx-muted)]">{guide.steps.length} steps · {guide.level ?? "beginner"}{details?.roles?.length ? ` · ${details.roles[0]}` : ""}</p>
+        <p className="mt-2 text-xs font-medium text-[var(--nx-muted)]">{film ? `${filmLength(film.seconds)} film · ` : ""}{guide.steps.length} steps · {guide.level ?? "beginner"}{details?.roles?.length ? ` · ${details.roles[0]}` : ""}</p>
         <div className="mt-4 flex flex-wrap gap-2">
           <Link href={`/learn/guide/${guide.id}`} className="nx-workspace-button nx-workspace-button-primary min-h-10">Open step-by-step guide <ArrowRight aria-hidden="true" className="size-4" /></Link>
           {guide.links.map(({ href, label }) => (
@@ -138,6 +141,7 @@ export function LearnHub({ searchOnly = false }: { searchOnly?: boolean }) {
             {!filtering && (
               <div className="mt-4 flex flex-wrap justify-center gap-2">
                 <Link href="#getting-started" className="nx-workspace-button nx-workspace-button-primary min-h-10 px-4">Quick start <ArrowRight aria-hidden="true" className="size-4" /></Link>
+                <Link href="#films" className="nx-workspace-button min-h-10 px-4">Watch short films</Link>
                 <Link href="#advanced-workflows" className="nx-workspace-button min-h-10 px-4">Browse workflows</Link>
               </div>
             )}
@@ -177,6 +181,7 @@ export function LearnHub({ searchOnly = false }: { searchOnly?: boolean }) {
             </section>
           ) : (
             <>
+              <LessonShelf />
               <nav aria-label="Browse by topic" className="mt-6 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
                 {LEARN_TOPICS.map((topic) => {
                   const Icon = topic.id === "developer-api" ? Braces : BookOpen;

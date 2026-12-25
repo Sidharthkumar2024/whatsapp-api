@@ -1,0 +1,19 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:05.805
+In this lesson, you connect your own software with an API key.
+
+00:00:05.805 --> 00:00:09.610
+Give the key a name, so you know where it is used.
+
+00:00:09.610 --> 00:00:14.559
+If your software only reads data, choose Read only.
+
+00:00:14.559 --> 00:00:24.545
+Create the key and copy it at once. It is shown only one time. Keep it on your server, never in a web page.
+
+00:00:24.545 --> 00:00:28.900
+The examples on this page show how to send a message.
+
+00:00:28.900 --> 00:00:34.596
+If a key leaks, delete it here and make a new one.

@@ -1,0 +1,19 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.090
+This lesson is for white-label partners. You connect your own domain.
+
+00:00:06.090 --> 00:00:12.945
+Type the address for your customer portal, and press Generate DNS records.
+
+00:00:12.945 --> 00:00:23.596
+You get two records: a CNAME, which points your address to us, and a TXT, which proves it is yours.
+
+00:00:23.596 --> 00:00:35.140
+Copy both to your domain company, such as GoDaddy or Cloudflare. In Cloudflare, keep the CNAME as DNS only.
+
+00:00:35.140 --> 00:00:45.357
+We check again by ourselves. It can take a few minutes, or up to a day. The lock, called SSL, is added for you.
+
+00:00:45.357 --> 00:00:51.909
+When it says Live, share the address with your customers.

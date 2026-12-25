@@ -1,5 +1,6 @@
 import { SUPPORT_GUIDES } from "@nexaflow/shared";
 import { GUIDE_DETAILS, type LearnGuideDetails } from "./guideDetails";
+import { LESSON_GUIDES } from "./lessonGuides";
 
 export type Guide = {
   id: string;
@@ -14,6 +15,8 @@ export type Guide = {
 };
 
 const [account, subscription, team, numbers, mobile, api] = SUPPORT_GUIDES;
+
+const PARTNER_GUIDE_IDS = ["partner-customers", "partner-pricing", "partner-support", "white-label", "white-label-domain"] as const;
 
 export const LEARN_TOPICS = [
   {
@@ -380,6 +383,18 @@ export const LEARN_TOPICS = [
     ],
   },
   {
+    id: "everyday-tasks",
+    title: "Everyday tasks",
+    description: "Short guides with a film for agents, bookings, reports, reminders and support.",
+    guides: LESSON_GUIDES.filter(({ id }) => !PARTNER_GUIDE_IDS.some((partnerId) => partnerId === id)),
+  },
+  {
+    id: "partners",
+    title: "Partners and white label",
+    description: "Add customers, set your prices, answer tickets and use your own brand and domain.",
+    guides: LESSON_GUIDES.filter(({ id }) => PARTNER_GUIDE_IDS.some((partnerId) => partnerId === id)),
+  },
+  {
     id: "developer-api",
     title: "Developer API",
     description: "Authenticate a workspace integration, inspect endpoints and connect webhooks.",
@@ -388,23 +403,24 @@ export const LEARN_TOPICS = [
 ] satisfies readonly { id: string; title: string; description: string; guides: readonly Guide[] }[];
 
 export const LEARN_GUIDES: readonly Guide[] = LEARN_TOPICS.flatMap(({ guides }) => guides as readonly Guide[])
-  .map((guide) => ({ ...guide, details: GUIDE_DETAILS[guide.id] }));
+  .map((guide) => ({ ...guide, details: GUIDE_DETAILS[guide.id] ?? guide.details }));
 
 export const LEARN_CATEGORIES = [
-  { id: "getting-started", title: "Getting started", guideIds: ["first-conversation", "account", "subscription", "mobile"] },
+  { id: "getting-started", title: "Getting started", guideIds: ["first-conversation", "account", "subscription", "support-ticket", "mobile"] },
   { id: "connect-number", title: "Connect your number", guideIds: ["meta-whatsapp-connect", "numbers"] },
-  { id: "inbox-team", title: "Inbox & team", guideIds: ["team", "first-conversation", "connected-channels", "whatsapp-calling"] },
-  { id: "contacts-audience", title: "Contacts & audience", guideIds: ["contacts-and-audience"] },
-  { id: "templates", title: "Templates", guideIds: ["campaigns"] },
-  { id: "campaigns-analytics", title: "Campaigns & analytics", guideIds: ["campaigns"] },
-  { id: "automation", title: "Automation & chatbot builder", guideIds: ["greetings-and-away", "chatbot-builder", "instagram-dm-chatbots", "comment-to-dm", "youtube-comment-replies", "youtube-live-chat"] },
+  { id: "inbox-team", title: "Inbox & team", guideIds: ["team", "first-conversation", "support-agent", "bookings", "connected-channels", "whatsapp-calling"] },
+  { id: "contacts-audience", title: "Contacts & audience", guideIds: ["contacts-and-audience", "contact-groups", "lead-sources"] },
+  { id: "templates", title: "Templates", guideIds: ["templates"] },
+  { id: "campaigns-analytics", title: "Campaigns & analytics", guideIds: ["campaigns", "drip-sequences", "reports"] },
+  { id: "automation", title: "Automation & chatbot builder", guideIds: ["greetings-and-away", "chatbot-builder", "auto-reminders", "instagram-dm-chatbots", "comment-to-dm", "youtube-comment-replies", "youtube-live-chat"] },
   { id: "whatsapp-flows", title: "WhatsApp Flows", guideIds: ["whatsapp-forms"] },
-  { id: "ai-knowledge", title: "AI & knowledge base", guideIds: ["knowledge-base", "ai-voice-preview"] },
+  { id: "ai-knowledge", title: "AI & knowledge base", guideIds: ["knowledge-base", "ai-receptionist", "vani", "ai-voice-preview"] },
   { id: "sales-pipeline", title: "Sales pipeline", guideIds: ["sales-pipeline"] },
   { id: "commerce-payments", title: "Commerce & payments", guideIds: ["commerce", "shopify-commerce"] },
   { id: "integrations", title: "Integrations", guideIds: ["integrations", "shopify-commerce", "connected-channels", "comment-to-dm"] },
   { id: "growth-tools", title: "Growth tools", guideIds: ["growth-tools"] },
   { id: "marketing-channels", title: "SMS, email & social publishing", guideIds: ["sms-marketing", "email-marketing", "social-publishing"] },
   { id: "youtube", title: "YouTube", guideIds: ["youtube-publishing", "youtube-comment-replies", "youtube-live-chat"] },
+  { id: "partners", title: "Partners & white label", guideIds: PARTNER_GUIDE_IDS },
   { id: "developer-api", title: "Developer API", guideIds: ["api"] },
 ] as const;

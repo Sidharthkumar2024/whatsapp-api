@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { LEARN_CATEGORIES, LEARN_GUIDES } from "../../app/learn/guides";
+import { LESSON_VIDEOS } from "../../app/learn/lessonVideos";
 
 describe("Learn content integrity", () => {
   it("keeps category, related-guide and step references valid", () => {
@@ -18,6 +19,25 @@ describe("Learn content integrity", () => {
         const asset = fileURLToPath(new URL(`../../public${visual.src}`, import.meta.url));
         expect(existsSync(asset), visual.src).toBe(true);
       }
+    }
+  });
+
+  it("gives every film a guide, captions and a poster", () => {
+    expect(LESSON_VIDEOS.length).toBeGreaterThanOrEqual(32);
+    expect(new Set(LESSON_VIDEOS.map(({ id }) => id)).size).toBe(LESSON_VIDEOS.length);
+    expect(new Set(LESSON_VIDEOS.map(({ guideId }) => guideId)).size).toBe(LESSON_VIDEOS.length);
+    for (const film of LESSON_VIDEOS) {
+      expect(LEARN_GUIDES.some(({ id }) => id === film.guideId), film.id).toBe(true);
+      expect(film.seconds, film.id).toBeGreaterThan(15);
+      for (const kind of ["mp4", "vtt", "jpg"]) expect(existsSync(fileURLToPath(new URL(`../../public/demos/learn/${film.id}.${kind}`, import.meta.url))), `${film.id}.${kind}`).toBe(true);
+    }
+  });
+
+  it("links every guide to a page that exists", () => {
+    for (const guide of LEARN_GUIDES) for (const link of guide.links) {
+      const pathname = new URL(link.href, "https://workspace.example.test").pathname;
+      const page = ["", "/(auth)"].some((group) => existsSync(fileURLToPath(new URL(`../../app${group}${pathname}/page.tsx`, import.meta.url))));
+      expect(page, `${guide.id}: ${link.href}`).toBe(true);
     }
   });
 

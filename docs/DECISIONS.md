@@ -3642,3 +3642,11 @@ Meta keeps an approved sample only for review, so `sendWhatsAppTemplate` now add
 - **Direct customers only:** Partners cannot assign it, because their accounts are charged by the year.
 - **Popup:** Opens once per browser on public pages, after eight seconds, never over a video or while someone types. Price, limits and end date come from the live catalog. The real end date is shown; there is no invented countdown or stock.
 - **Cost to watch:** Monthly AI credits continue for these customers without further income.
+
+## ADR-156 — Learn hub films, one per task; add-on prices (2026-12-25)
+
+- **Films:** 32 short films, one task each, for customers, agents, partners and white label. `scripts/product-film/lessons.mjs` holds the script; `LESSON=<id> record-app.mjs` records it on the sample shop with the real screens; `publish-lessons.mjs` puts film, captions and poster into `public/demos/learn` and writes `lessonVideos.ts`.
+- **Where:** On top of the matching guide, on the Learn home page by topic, and from "Help for this page" in the workspace. New guides cover tasks that had none, such as raising a ticket and partner setup. Nothing downloads before play.
+- **Voice:** Licensed ElevenLabs voice. Change a line in `lessons.mjs` and only that line needs a new recording. When a screen changes, record its lesson again.
+- **Honest screens:** Meta's window is explained with our own card. No film sends a message to a real person or saves a real number.
+- **Add-ons:** Extra agent seat ₹500 and extra number ₹799, before GST, one time. Business verification help (₹2,000) and Blue Tick help (₹40,000) are unchanged. The two prices come from `CUSTOMER_ADD_ON_AGENT_SEAT_PAISA` and `CUSTOMER_ADD_ON_WHATSAPP_NUMBER_PAISA`.

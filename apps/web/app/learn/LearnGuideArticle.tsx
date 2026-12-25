@@ -6,6 +6,8 @@ import { PublicBrandLockup } from "../../src/components/marketing/PublicBrandLoc
 import { PortalAppearance, usePortalAppearance } from "../../src/components/PortalAppearance";
 import { platformAppHref } from "../../src/lib/platformOrigins";
 import { LEARN_CATEGORIES, LEARN_GUIDES, type Guide } from "./guides";
+import { LessonFilm } from "./LessonFilms";
+import { LESSON_VIDEOS } from "./lessonVideos";
 
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nx-live)]";
 
@@ -13,6 +15,7 @@ export function LearnGuideArticle({ guide }: { guide: Guide }) {
   const { dark } = usePortalAppearance();
   const details = guide.details;
   const category = LEARN_CATEGORIES.find((item) => item.guideIds.some((id) => id === guide.id));
+  const film = LESSON_VIDEOS.find((item) => item.guideId === guide.id);
   const related = (details?.relatedGuideIds ?? []).flatMap((id) => {
     const match = LEARN_GUIDES.find((item) => item.id === id);
     return match ? [match] : [];
@@ -63,6 +66,7 @@ export function LearnGuideArticle({ guide }: { guide: Guide }) {
           <div className="mb-4 flex flex-wrap gap-2 text-xs font-medium"><span className="rounded-full bg-[var(--nx-live-soft)] px-3 py-1.5 capitalize text-[var(--ag-green-strong)]">{guide.level ?? "beginner"}</span><span className="rounded-full bg-[var(--nx-surface-raised)] px-3 py-1.5 text-[var(--nx-muted)]">{guide.steps.length} steps</span>{guide.tutorial && <span className="rounded-full bg-[var(--nx-surface-raised)] px-3 py-1.5 text-[var(--nx-muted)]">Walkthrough</span>}</div>
           <h1 className="text-3xl font-semibold leading-tight tracking-tight text-[var(--nx-text)] sm:text-4xl">{guide.title}</h1>
           <p className="mt-4 text-base leading-7 text-[var(--nx-muted)]">{guide.summary}</p>
+          {film && <LessonFilm film={film} />}
           <details className="mt-6 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] 2xl:hidden">
             <summary className={`flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold hover:bg-[var(--nx-live-soft)] [&::-webkit-details-marker]:hidden ${focus}`}><List size={17} aria-hidden="true" />On this page<ChevronDown size={16} aria-hidden="true" className="ms-auto" /></summary>
             <nav aria-label="On this page" className="border-t border-[var(--nx-border)] px-4 pb-3">{contents}</nav>

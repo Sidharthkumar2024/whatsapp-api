@@ -20,6 +20,19 @@ const pick = (list) => list[Math.floor(rand() * list.length)];
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR, now = Date.now();
 const ago = (ms) => new Date(now - ms);
 
+// The partner above this shop, for the reseller and white-label lessons.
+const partner = await db.user.findFirst({ where: { role: "WHITE_LABEL_ADMIN", status: "ACTIVE", tenant: { type: "WHITE_LABEL" } } });
+if (partner) {
+  await db.tenant.update({ where: { id: partner.tenantId }, data: { name: "Bright Digital" } });
+  await db.user.update({ where: { id: partner.id }, data: { name: "Kabir Sethi", email: "kabir@brightdigital.example" } });
+  const tier = await db.partnerTier.findUnique({ where: { code: "PAID_WHITE_LABEL" } });
+  if (tier) await db.tenant.update({ where: { id: partner.tenantId }, data: { partnerTierId: tier.id, partnerTierSince: ago(40 * DAY), partnerTierPaidUntil: ago(-325 * DAY), partnerFirstTermPaymentRequired: false } });
+  await db.domain.deleteMany({ where: { tenantId: partner.tenantId } });
+  await db.supportTicket.deleteMany({ where: { tenantId } });
+  await db.supportTicket.create({ data: { tenantId, subject: "How do I add a second WhatsApp number?", priority: "MEDIUM", createdByUserId: owner.id, createdAt: ago(3 * HOUR),
+    messages: { create: [{ senderType: "CUSTOMER", senderUserId: owner.id, content: "We opened a new shop and want its number in the same inbox.", createdAt: ago(3 * HOUR) }] } } });
+}
+
 // A clean start: only this workspace, only in the throwaway copy.
 for (const model of ["appointment", "campaign", "lead", "conversation", "contact", "chatbotFlow", "whatsAppTemplate", "service", "label", "contactGroup", "contactGroupMember", "order", "catalogProduct", "commerceCatalog", "knowledgeBaseEntry", "aiAgent", "wabaNumber", "csatResponse", "bookingSettings"]) await db[model].deleteMany({ where: { tenantId } });
 

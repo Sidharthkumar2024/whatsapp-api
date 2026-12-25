@@ -12,8 +12,8 @@ const pro = { ...basePlan, id: "plan-pro", name: "PRO", displayName: "Pro", pric
 const plans = [free, solo, growth, pro];
 const addOns = [
   { key: "business-verification", name: "Business verification assistance", description: "Meta decides the outcome.", priceInPaisa: 200_000 },
-  { key: "extra-whatsapp-number", name: "Extra WhatsApp number", description: "One more WhatsApp number.", priceInPaisa: 100_000 },
-  { key: "extra-agent-seat", name: "Extra Agent seat", description: "One more Agent seat on your account.", priceInPaisa: 100_000 },
+  { key: "extra-whatsapp-number", name: "Extra WhatsApp number", description: "One more WhatsApp number.", priceInPaisa: 79_900 },
+  { key: "extra-agent-seat", name: "Extra Agent seat", description: "One more Agent seat on your account.", priceInPaisa: 50_000 },
 ];
 
 const templateFees = { enabled: false, feeInPaisa: 8, deliveredCount: 16, assessedInPaisa: 128, settledInPaisa: 64 };
@@ -494,11 +494,11 @@ test("public and owner billing share one-time add-ons and open a support draft b
   await expect(publicCatalog.getByRole("article")).toHaveCount(3);
   await expect(publicCatalog.getByText("One-time prices before GST.", { exact: false })).toBeVisible();
   await expect(publicCatalog.getByRole("article").filter({ hasText: "Business verification assistance" })).toContainText("₹2,000");
-  for (const name of ["Extra WhatsApp number", "Extra Agent seat"]) {
-    await expect(publicCatalog.getByRole("article").filter({ hasText: name })).toContainText("₹1,000");
+  for (const [name, price] of [["Extra WhatsApp number", "₹799 + GST"], ["Extra Agent seat", "₹500 + GST"]]) {
+    await expect(publicCatalog.getByRole("article").filter({ hasText: name })).toContainText(price);
   }
 
-  await publicCatalog.getByRole("link", { name: "Sign in to request an add-on" }).click();
+  await publicCatalog.getByRole("link", { name: "Sign in to request Extra Agent seat" }).click();
   await expect(page).toHaveURL(/\/login\?billing=1$/);
   const billingCatalog = page.getByRole("region", { name: "Paid add-ons" });
   for (const addOn of addOns) {

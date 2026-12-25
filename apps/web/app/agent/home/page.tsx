@@ -177,7 +177,7 @@ function AgentHomeWorkspace({ user, signOut }: { user: NonNullable<ReturnType<ty
                       </span>
                     ) : waiting ? (
                       <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
-                        waiting {mins}m
+                        waiting {mins < 60 ? `${mins} min` : mins < 1440 ? `${Math.floor(mins / 60)} hr` : `${Math.floor(mins / 1440)} days`}
                       </span>
                     ) : null}
                   </Link>

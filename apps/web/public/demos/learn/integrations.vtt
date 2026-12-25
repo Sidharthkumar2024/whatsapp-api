@@ -1,0 +1,16 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:04.427
+In this lesson, you connect the tools you already use.
+
+00:00:04.427 --> 00:00:12.851
+Open Integrations. Find your store, CRM, calendar, sheet or payment gateway.
+
+00:00:12.851 --> 00:00:19.305
+Press Connect, sign in to that tool and allow access. Then you come back here.
+
+00:00:19.305 --> 00:00:27.675
+After that, use its events in a chatbot, such as an order placed or a cart left behind.
+
+00:00:27.675 --> 00:00:33.680
+If a tool is not listed, use an incoming webhook.
