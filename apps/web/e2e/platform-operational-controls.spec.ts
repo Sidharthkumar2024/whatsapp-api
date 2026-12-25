@@ -16,6 +16,7 @@ async function setup(page: Page, baseURL: string, role: Role, handle: (route: Ro
     const reply: Reply = (data, status = 200) => route.fulfill({ status, headers, json: status < 400 ? { success: true, data } : { success: false, error: { code: "FIXTURE", message: data } } });
     if (url.pathname === "/api/v1/auth/me") return reply({ user: { id: "operator", tenantId: "platform", role: "SUPER_ADMIN", platformRole: identity?.role ?? role, name: "Fixture operator", email: "operator@example.invalid" } });
     if (method !== "GET") writes.push({ method, path: url.pathname, body: request.postData() ? request.postDataJSON() : null });
+    if (url.pathname === "/api/v1/admin/storage-config/usage") return reply({ files: 0, bytes: 0, workspaces: 0, top: [] });
     if (url.pathname.startsWith("/api/v1/admin/") || url.pathname === "/api/v1/tenants") return handle(route, url.pathname, reply);
     return reply("Outside isolated fixture", 404);
   });
