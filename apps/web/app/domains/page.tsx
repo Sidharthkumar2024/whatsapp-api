@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { PortalLoading } from "../../src/components/PortalLoading";
 import { Permissions, RolePermissions, type AuthUserPublic } from "@nexaflow/shared";
 import { canEditPlatformOperations, platformActorUiKey } from "../../src/lib/platformNavigation";
@@ -49,12 +49,12 @@ interface ConnectedDomain {
   createdAt: string;
 }
 
-const PORTAL_TYPES: Array<{ value: PortalType; label: string; hint: string }> = [
-  { value: "PARTNER", label: "Partner portal", hint: "partner.agency.com" },
-  { value: "CUSTOMER", label: "Customer portal", hint: "app.agency.com" },
-  { value: "DEMO", label: "Demo portal", hint: "demo.agency.com" },
-  { value: "API", label: "API domain", hint: "api.agency.com" },
-  { value: "TRACKING", label: "Tracking domain", hint: "track.agency.com" },
+const PORTAL_TYPES: Array<{ value: PortalType; label: string }> = [
+  { value: "PARTNER", label: "Partner portal" },
+  { value: "CUSTOMER", label: "Customer portal" },
+  { value: "DEMO", label: "Demo portal" },
+  { value: "API", label: "API domain" },
+  { value: "TRACKING", label: "Tracking domain" },
 ];
 
 function statusClass(status: DomainStatus) {
@@ -94,17 +94,12 @@ function DomainsWorkspace({ user, features, signOut, canEdit }: { user: AuthUser
   const [tenants, setTenants] = useState<TenantSummary[]>([]);
   const [tenantId, setTenantId] = useState("");
   const [domain, setDomain] = useState("");
-  const [portalType, setPortalType] = useState<PortalType>("CUSTOMER");
   const [isPrimary, setIsPrimary] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const isSuperAdmin = user?.role === "SUPER_ADMIN";
-  const selectedPortal = useMemo(
-    () => PORTAL_TYPES.find((item) => item.value === portalType),
-    [portalType],
-  );
 
   const loadDomains = useCallback(async () => {
     if (!isCurrent()) return;
@@ -142,7 +137,7 @@ function DomainsWorkspace({ user, features, signOut, canEdit }: { user: AuthUser
     try {
       const created = await api.post<ConnectedDomain>("/api/v1/domains", {
         domain,
-        portalType,
+        portalType: "CUSTOMER",
         isPrimary,
         ...(isSuperAdmin && tenantId ? { tenantId } : {}),
       });
@@ -256,29 +251,12 @@ function DomainsWorkspace({ user, features, signOut, canEdit }: { user: AuthUser
           <fieldset disabled={!mayEdit || busy}>
           <label className="mt-4 block text-sm">
             <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500">
-              Portal type
-            </span>
-            <select
-              value={portalType}
-              onChange={(event) => setPortalType(event.target.value as PortalType)}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
-            >
-              {PORTAL_TYPES.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="mt-4 block text-sm">
-            <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500">
               Domain
             </span>
             <input
               value={domain}
               onChange={(event) => setDomain(event.target.value)}
-              placeholder={selectedPortal?.hint}
+              placeholder="app.agency.com"
               required
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
             />

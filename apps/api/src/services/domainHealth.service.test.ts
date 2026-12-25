@@ -135,7 +135,10 @@ describe("pending customer domain setup", () => {
       where: {
         portalType: "CUSTOMER",
         status: { in: ["PENDING_DNS", "DNS_FOUND", "TXT_VERIFIED", "SSL_PENDING"] },
-        tenant: { type: "WHITE_LABEL", status: "ACTIVE", domainAsleepSince: null },
+        tenant: { status: "ACTIVE", OR: [
+          { type: "WHITE_LABEL", domainAsleepSince: null },
+          { type: "BUSINESS", parentTenant: { type: "WHITE_LABEL", status: "ACTIVE", domainAsleepSince: null } },
+        ] },
         OR: [{ lastCheckedAt: null }, { lastCheckedAt: { lte: new Date("2026-11-13T11:55:00.000Z") } }],
       },
       orderBy: [{ lastCheckedAt: { sort: "asc", nulls: "first" } }, { createdAt: "asc" }, { id: "asc" }],

@@ -33,6 +33,7 @@ beforeEach(() => {
   m.conversation.mockImplementation(({ where }) => Promise.resolve(where.chatbotPaused ? null : { id: "chat-1" }));
   m.contact.mockResolvedValue({ id: "contact-1" });
   m.link.mockResolvedValue({ id: "binding-1", metadata });
+  m.links.mockResolvedValue([]);
   m.receipt.mockResolvedValue({ count: 1 });
   m.flows.mockResolvedValue([{ id: "flow-1" }]);
   m.runs.mockResolvedValue({ count: 1 });
@@ -66,6 +67,26 @@ describe("verified Shiprocket customer shipment automation", () => {
     expect(m.link.mock.calls[1][0].where.remoteId).not.toBe(first);
     await queueShiprocketShipmentStatus({ ...delivery, providerOrderId: "another-order" });
     expect(m.link.mock.calls[2][0].where.remoteId).not.toBe(first);
+  });
+
+  it("reaches the customer of the store order with the same number, without a link made by hand", async () => {
+    m.link.mockResolvedValue(null);
+    m.links.mockResolvedValue([{ metadata: { contactId: "contact-1" } }, { metadata: { contactId: "contact-1" } }]);
+    expect(await queueShiprocketShipmentStatus({ ...delivery, providerOrderId: " #1042 " })).toEqual({ outcome: "processed", scheduled: 1 });
+    expect(m.links).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({
+      tenantId: "t1", objectType: "store_order_customer", remoteId: "1042",
+      integration: { tenantId: "t1", status: "CONNECTED", provider: { in: ["SHOPIFY", "WOOCOMMERCE"] } } }) }));
+    expect(m.order).not.toHaveBeenCalled();
+    expect(m.runs.mock.calls[0][0].data[0]).toMatchObject({ contactId: "contact-1", conversationId: "chat-1" });
+    m.contact.mockResolvedValueOnce(null);
+    expect((await queueShiprocketShipmentStatus(delivery)).outcome).toBe("no_consent");
+  });
+
+  it("messages nobody when two stores share the order number", async () => {
+    m.link.mockResolvedValue(null);
+    m.links.mockResolvedValue([{ metadata: { contactId: "contact-1" } }, { metadata: { contactId: "contact-2" } }]);
+    expect((await queueShiprocketShipmentStatus(delivery)).outcome).toBe("unbound_shipment");
+    expect(m.runs).not.toHaveBeenCalled();
   });
 
   it("rechecks the order/contact/conversation relationship before claiming a receipt", async () => {

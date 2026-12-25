@@ -51,7 +51,7 @@ function getFromAddress(): string {
     process.env.EMAIL_FROM ??
     process.env.EMAIL_FROM_ADDRESS ??
     process.env.SMTP_USER ??
-    "noreply@nexaflow.ai"
+    "noreply@nexadly.com"
   );
 }
 

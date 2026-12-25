@@ -18,13 +18,9 @@ import {
 import { resolvePublicWebhookDestination } from "../lib/ssrfGuard";
 import { assertExternallyManagedDomain } from "../lib/resellerManagedHost";
 
-const CNAME_TARGETS: Record<DomainPortalType, string> = {
-  [DomainPortalType.PARTNER]: "partner.nexaflow.ai",
-  [DomainPortalType.CUSTOMER]: "cname.nexaflow.ai",
-  [DomainPortalType.DEMO]: "demo.nexaflow.ai",
-  [DomainPortalType.API]: "api.nexaflow.ai",
-  [DomainPortalType.TRACKING]: "track.nexaflow.ai",
-};
+// Every custom domain points here: Cloudflare sends it to our server, which opens
+// the workspace that owns it. Never use a domain Nexadly does not own.
+const DEFAULT_CNAME_TARGET = "customers.nexadly.com";
 
 const DOMAIN_RE =
   /^(?=.{1,253}$)(?!-)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
@@ -63,10 +59,7 @@ export function buildDomainRecords(
   portalType: DomainPortalType,
   verificationToken = generateVerificationToken(),
 ) {
-  const customerTarget = process.env.WHITELABEL_CUSTOMER_CNAME_TARGET?.trim();
-  const cnameValue = portalType === DomainPortalType.CUSTOMER && customerTarget
-    ? normalizeDnsValue(customerTarget)
-    : CNAME_TARGETS[portalType];
+  const cnameValue = normalizeDnsValue(process.env.WHITELABEL_CUSTOMER_CNAME_TARGET?.trim() || DEFAULT_CNAME_TARGET);
   if (!DOMAIN_RE.test(cnameValue) || cnameValue === domain) {
     throw new ApiError(ErrorCodes.CONFLICT, 409, "The portal CNAME target is invalid. Contact platform support.");
   }

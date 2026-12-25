@@ -3596,3 +3596,16 @@ Meta keeps an approved sample only for review, so `sendWhatsAppTemplate` now add
 - **Length:** Meta allows 20 to 40 characters in a field label and 30 in an option. A longer question is shown in full above its field, and a longer option in its description. A screen over 50 components is refused before it reaches Meta.
 - **Policy:** A form cannot be published while it asks for card, bank or ID numbers, a PIN or a one-time code. WhatsApp's business policy forbids it.
 - **Meta side:** Form names get a short suffix there because Meta wants them unique. A draft that Meta rejects is deleted, so failed tries do not pile up. An unconfirmed publish is kept.
+
+## ADR-150 — Custom domains point only at an address we own (2026-12-25)
+
+- **Target:** Every custom domain record uses `WHITELABEL_CUSTOMER_CNAME_TARGET`, or `customers.nexadly.com`. The old per-type targets were on `nexaflow.ai`, which Nexadly does not own, so a domain set up that way could have been sent to someone else's site.
+- **Types:** Only a customer portal domain can be added. No portal ever answered on the partner, demo, API or tracking types. Old rows keep their type.
+- **Owner:** A platform admin can add one only for a white-label partner or that partner's customer, because the host check accepts no one else.
+- **Automatic checks:** Pending domains of a partner's customers are rechecked in the background too, not just the partner's own.
+
+## ADR-151 — Shiprocket updates find the store customer on their own (2026-12-25)
+
+- **Link:** A signed Shopify or WooCommerce order stores its number with the customer (`store_order_customer`). A verified Shiprocket update with the same order number starts the shipment chatbot for that customer.
+- **Safety:** A link made by hand wins. If two stores share a number for different customers, nobody is messaged. Opt-in, pause and duplicate checks are unchanged, and a phone number in the callback is never used.
+- **Limit:** Only orders received after this change are matched.

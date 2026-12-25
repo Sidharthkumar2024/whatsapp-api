@@ -52,6 +52,40 @@ function viewBinding(row: { id: string; metadata: Prisma.JsonValue; remoteId: st
   return { id: row.id, ...metadata, createdAt: row.createdAt };
 }
 
+export const STORE_ORDER_CUSTOMER_LINK = "store_order_customer";
+const orderReference = (value: string) => value.trim().replace(/^#/, "").trim().toLowerCase().slice(0, 180);
+
+/** Remembers which customer a store order belongs to, so its Shiprocket updates
+ * reach them without linking each parcel by hand (ADR-151). */
+export async function rememberStoreOrderCustomer(tx: Prisma.TransactionClient, args: {
+  tenantId: string; integrationId: string; contactId: string; references: unknown[];
+}) {
+  const references = [...new Set(args.references.filter(value => typeof value === "string" || typeof value === "number")
+    .map(value => orderReference(String(value))).filter(Boolean))];
+  if (references.length) await tx.integrationObjectLink.createMany({
+    data: references.map(value => ({ tenantId: args.tenantId, integrationId: args.integrationId, objectType: STORE_ORDER_CUSTOMER_LINK,
+      localId: value, remoteId: value, metadata: { contactId: args.contactId } })), skipDuplicates: true,
+  });
+}
+
+/** The one customer whose store order carries this number. Two stores can share a
+ * number, so more than one match means nobody is messaged. */
+async function storeOrderCustomer(tx: Prisma.TransactionClient, tenantId: string, providerOrderId: string) {
+  const rows = await tx.integrationObjectLink.findMany({
+    where: { tenantId, objectType: STORE_ORDER_CUSTOMER_LINK, remoteId: orderReference(providerOrderId),
+      integration: { tenantId, status: "CONNECTED", provider: { in: ["SHOPIFY", "WOOCOMMERCE"] } } },
+    select: { metadata: true }, take: 5,
+  });
+  const contacts = new Set(rows.map(row => z.object({ contactId: z.string() }).safeParse(row.metadata).data?.contactId));
+  const [contactId] = contacts;
+  if (contacts.size !== 1 || !contactId) return null;
+  const conversation = await tx.conversation.findFirst({
+    where: { tenantId, contactId, channel: "WHATSAPP", contact: { tenantId }, ...activeNumber(tenantId) },
+    orderBy: { updatedAt: "desc" }, select: { id: true },
+  });
+  return { contactId, conversationId: conversation?.id ?? null };
+}
+
 type ShipmentActor = { userId: string; role: UserRole; chatAccess?: ChatAccess | null };
 
 export async function listShiprocketShipments(tenantId: string, integrationId: string, actor: ShipmentActor) {
@@ -133,7 +167,8 @@ export async function removeShiprocketShipment(tenantId: string, integrationId: 
 }
 
 /** Only a token-verified callback may call this path. Customer identity comes
- * from an authenticated shipment binding, never a phone in the callback. */
+ * from an authenticated shipment binding or the store order with the same
+ * number, never a phone in the callback. */
 export async function queueShiprocketShipmentStatus(args: {
   tenantId: string; integrationId: string; awb: string; providerOrderId: string; status: string; verified: boolean;
   secretId?: string | null;
@@ -156,36 +191,38 @@ export async function queueShiprocketShipmentStatus(args: {
           select: { id: true, metadata: true },
         });
         const parsed = bindingMetadata.safeParse(binding?.metadata);
-        if (!binding || !parsed.success) return { outcome: "unbound_shipment", scheduled: 0 };
-        const recipient = parsed.data;
-        const order = await tx.order.findFirst({
+        const automatic = binding ? null : await storeOrderCustomer(tx, args.tenantId, args.providerOrderId);
+        const recipient = parsed.success ? parsed.data : automatic && { ...automatic, orderId: null };
+        if (!recipient) return { outcome: "unbound_shipment", scheduled: 0 };
+        const order = recipient.orderId === null ? null : await tx.order.findFirst({
           where: { id: recipient.orderId, tenantId: args.tenantId, contactId: recipient.contactId, status: { not: "CANCELLED" } }, select: { id: true },
         });
-        const conversation = order && await tx.conversation.findFirst({
+        const conversation = order && recipient.conversationId && await tx.conversation.findFirst({
           where: { id: recipient.conversationId, tenantId: args.tenantId, contactId: recipient.contactId, channel: "WHATSAPP", contact: { tenantId: args.tenantId }, ...activeNumber(args.tenantId) }, select: { id: true },
         });
-        if (!order || !conversation) return { outcome: "binding_unavailable", scheduled: 0 };
+        if (!automatic && (!order || !conversation)) return { outcome: "binding_unavailable", scheduled: 0 };
+        const conversationId = automatic ? automatic.conversationId : recipient.conversationId;
         const receiptId = hash([remoteIdentity(args.providerOrderId, args.awb), statusKey]);
         const receipt = await tx.integrationObjectLink.createMany({
           data: [{ tenantId: args.tenantId, integrationId: args.integrationId, objectType: SHIPROCKET_STATUS_RECEIPT,
-            localId: receiptId, remoteId: receiptId, metadata: { bindingId: binding.id, orderId: order.id, status: args.status, statusKey } }], skipDuplicates: true,
+            localId: receiptId, remoteId: receiptId, metadata: { bindingId: binding?.id ?? null, orderId: recipient.orderId, status: args.status, statusKey } }], skipDuplicates: true,
         });
         if (!receipt.count) return { outcome: "duplicate_status", scheduled: 0 };
         const consent = await tx.contact.findFirst({
           where: { id: recipient.contactId, tenantId: args.tenantId, channel: "WHATSAPP", optedOut: false, optedInAt: { not: null }, mergedIntoId: null }, select: { id: true },
         });
         if (!consent) return { outcome: "no_consent", scheduled: 0 };
-        if (await isConversationChatbotPaused({ tenantId: args.tenantId, conversationId: conversation.id }, tx)) return { outcome: "chatbot_paused", scheduled: 0 };
+        if (await isConversationChatbotPaused({ tenantId: args.tenantId, ...(conversationId ? { conversationId } : { contactId: recipient.contactId }) }, tx)) return { outcome: "chatbot_paused", scheduled: 0 };
         const flows = await tx.chatbotFlow.findMany({
           where: { tenantId: args.tenantId, trigger: SHIPROCKET_STATUS_TRIGGER, isActive: true, isPublished: true,
             OR: [{ triggerKeywords: { isEmpty: true } }, { triggerKeywords: { has: statusKey } }] },
           orderBy: { id: "asc" }, take: MAX_RUNS_PER_EVENT, select: { id: true },
         });
         if (flows.length) await tx.flowRun.createMany({ data: flows.map(flow => ({
-          tenantId: args.tenantId, flowId: flow.id, contactId: recipient.contactId, conversationId: conversation.id,
+          tenantId: args.tenantId, flowId: flow.id, contactId: recipient.contactId, conversationId,
           status: "WAITING" as const, resumeAt: new Date(), context: JSON.stringify({
             shipmentAwb: normalizeAwb(args.awb), shipmentOrderId: args.providerOrderId, shipmentStatus: args.status,
-            shipmentStatusKey: statusKey, orderId: order.id, integrationId: args.integrationId,
+            shipmentStatusKey: statusKey, ...(recipient.orderId ? { orderId: recipient.orderId } : {}), integrationId: args.integrationId,
           }),
         })) });
         return { outcome: "processed", scheduled: flows.length };

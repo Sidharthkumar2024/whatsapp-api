@@ -47,7 +47,8 @@ const listSchema = z.object({
 const createSchema = z.object({
   tenantId: z.string().cuid().optional(),
   domain: z.string().min(3).max(253),
-  portalType: z.nativeEnum(DomainPortalType),
+  // The other types are only kept for older rows: no portal answers on them.
+  portalType: z.nativeEnum(DomainPortalType).refine((type) => type === DomainPortalType.CUSTOMER, "Only a customer portal can use its own domain."),
   isPrimary: z.boolean().optional(),
 });
 
@@ -365,6 +366,15 @@ router.post(
           400,
           "tenantId is required when a SuperAdmin creates a domain.",
         );
+      }
+
+      if (req.userRole === UserRole.SUPER_ADMIN) {
+        const owner = await prisma.tenant.findUnique({
+          where: { id: tenantId }, select: { type: true, parentTenant: { select: { type: true } } },
+        });
+        if (owner?.type !== TenantType.WHITE_LABEL && owner?.parentTenant?.type !== TenantType.WHITE_LABEL) {
+          throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Only a white-label partner or one of its customers can use its own domain.");
+        }
       }
 
       const normalizedDomain = normalizeDomain(body.domain);

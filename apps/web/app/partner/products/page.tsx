@@ -113,7 +113,7 @@ function badge(category: string): string {
     BILLING: "bg-emerald-100 text-emerald-800",
     INTEGRATION: "bg-blue-100 text-blue-700",
     SUPPORT: "bg-amber-100 text-amber-800",
-    DEVELOPER: "bg-slate-200 text-slate-800",
+    DEVELOPER: "bg-[var(--nx-surface-raised)] text-[var(--nx-text)]",
     COMPLIANCE: "bg-red-100 text-red-800",
     MARKETING: "bg-pink-100 text-pink-800",
   };

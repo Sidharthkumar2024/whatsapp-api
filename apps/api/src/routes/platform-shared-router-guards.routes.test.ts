@@ -51,7 +51,7 @@ beforeEach(() => {
   m.gateway.chat.mockResolvedValue({ provider: "OPENAI", model: "fixture-model", text: "Fixture completion", inputTokens: 1, outputTokens: 1 }); m.gateway.models.mockResolvedValue(["fixture-model"]); m.gateway.test.mockResolvedValue({ ok: true }); m.usage.mockResolvedValue({ totalEvents: 0 }); m.recordUsage.mockResolvedValue(undefined); m.audit.mockResolvedValue(undefined); m.keyLog.mockResolvedValue(undefined); m.activity.mockResolvedValue([]);
   m.domain.list.mockResolvedValue([]); m.domain.get.mockImplementation(async ({ where }: { where: { domain?: string } }) => where.domain ? null : domain()); m.domain.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ ...domain(), ...data })); m.domain.update.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ ...domain(), ...data })); m.domain.updateMany.mockResolvedValue({ count: 1 }); m.domain.remove.mockResolvedValue(undefined); m.domain.check.mockImplementation(async () => domain()); m.domain.records.mockReturnValue([]); m.domain.build.mockImplementation((value: string, portalType: string) => ({ domain: value, portalType, verificationToken: "dummy-proof", cnameHost: "chat", cnameValue: "fixture-target.test", txtHost: "_proof", txtValue: "dummy-proof" }));
   m.infra.get.mockResolvedValue({ id: "fixture-infra", hasApiToken: true }); m.infra.save.mockResolvedValue({ id: "fixture-infra", hasApiToken: true }); m.infra.test.mockResolvedValue({ ok: true }); m.infra.remediate.mockResolvedValue({ id: "fixture-run", status: "SUCCEEDED", action: "CHECK" }); m.infra.runs.mockResolvedValue([]);
-  m.tenantGet.mockResolvedValue({ id: child }); m.tenantFind.mockImplementation(async ({ where }: { where: { type?: string; id?: string; parentTenantId?: string } }) => where.type === "WHITE_LABEL" ? { partnerFirstTermPaymentRequired: true, partnerTierPaidUntil: paid ? new Date("2027-01-01") : null } : where.id === child && where.parentTenantId === own ? { id: child } : null);
+  m.tenantGet.mockResolvedValue({ id: child, type: "BUSINESS", parentTenant: { type: "WHITE_LABEL" } }); m.tenantFind.mockImplementation(async ({ where }: { where: { type?: string; id?: string; parentTenantId?: string } }) => where.type === "WHITE_LABEL" ? { partnerFirstTermPaymentRequired: true, partnerTierPaidUntil: paid ? new Date("2027-01-01") : null } : where.id === child && where.parentTenantId === own ? { id: child } : null);
   m.transaction.mockImplementation(async callback => callback({ domain: { create: m.domain.create, update: m.domain.update, updateMany: m.domain.updateMany } }));
 });
 const mutations = [
@@ -145,4 +145,13 @@ it("retains paid partner own/child ownership and blocks foreign domain effects",
   m.domain.check.mockClear(); domainTenant = foreign;
   expect((await request({ method: "POST", path: "/api/v1/domains/fixture-domain/check", body: {} }, headers)).status).toBe(403); expect(m.domain.check).not.toHaveBeenCalled();
   expect((await request({ method: "POST", path: "/api/v1/domains", body: { tenantId: foreign, domain: "new.example.test", portalType: "CUSTOMER" } }, headers)).status).toBe(403); expect(m.domain.create).not.toHaveBeenCalled();
+});
+it("refuses a domain where no portal would answer", async () => {
+  const headers = { ...signed, "test-role": "WHITE_LABEL_ADMIN" };
+  for (const portalType of ["PARTNER", "DEMO", "API", "TRACKING"]) {
+    expect((await request({ method: "POST", path: "/api/v1/domains", body: { domain: "new.example.test", portalType } }, headers)).status).toBe(400);
+  }
+  m.tenantGet.mockResolvedValue({ id: child, type: "BUSINESS", parentTenant: null });
+  expect((await request({ method: "POST", path: "/api/v1/domains", body: { tenantId: child, domain: "new.example.test", portalType: "CUSTOMER" } }, { ...signed, "test-role": "SUPER_ADMIN" })).status).toBe(400);
+  expect(m.domain.create).not.toHaveBeenCalled();
 });

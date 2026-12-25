@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Page not found", robots: { index: fa
 export default function NotFound() {
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-8 bg-[var(--nx-canvas)] px-6 py-16 text-center text-[var(--nx-text)]">
-      <PublicBrandLockup />
+      <PublicBrandLockup themed />
       <div className="max-w-md">
         <p className="text-sm font-semibold text-[var(--ag-green-strong)]">404</p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight">We can&apos;t find that page</h1>

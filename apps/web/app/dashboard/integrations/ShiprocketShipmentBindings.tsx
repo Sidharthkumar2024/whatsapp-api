@@ -122,7 +122,7 @@ export function ShiprocketShipmentBindings({ integrationId }: { integrationId: s
               {bindings.length ? <ul className="mt-3 space-y-2">{bindings.map(binding => <li key={binding.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--nx-border)] p-3">
                 <div className="min-w-0 text-sm"><p className="break-all font-medium">{binding.awb}</p><p className="break-all text-xs text-[var(--nx-muted)]">{reference(binding.orderId)} · Store order {binding.providerOrderId}</p></div>
                 <button type="button" disabled={busy} onClick={() => void remove(binding.id)} className={`${button} nx-action-danger`}>Unlink</button>
-              </li>)}</ul> : <p className="mt-2 text-sm text-[var(--nx-muted)]">No customer shipments linked yet. Unlinked callbacks only update connection tracking and configured account alerts.</p>}
+              </li>)}</ul> : <p className="mt-2 text-sm text-[var(--nx-muted)]">No shipments linked by hand. Orders from a connected Shopify or WooCommerce store are matched by order number on their own.</p>}
             </section>
           </>}
         </div>

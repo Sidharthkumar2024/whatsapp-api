@@ -25,7 +25,7 @@ const mocks = vi.hoisted(() => ({
   flowRunCreateMany: vi.fn(),
   recordStoreEvent: vi.fn(),
   enqueueBusinessAlert: vi.fn(),
-  queueShipmentStatus: vi.fn(),
+  queueShipmentStatus: vi.fn(), rememberOrder: vi.fn(),
   reminderRuleFindMany: vi.fn(),
   reminderEventCreateMany: vi.fn(),
   reminderEventUpdateMany: vi.fn(),
@@ -57,7 +57,7 @@ vi.mock("./reminderEvents.service", async (original) => ({
   ...await original<typeof import("./reminderEvents.service")>(), recordStoreEvent: mocks.recordStoreEvent,
 }));
 vi.mock("./businessWhatsAppAlerts.service", () => ({ enqueueBusinessWhatsAppAlert: mocks.enqueueBusinessAlert }));
-vi.mock("./shiprocketShipment.service", () => ({ queueShiprocketShipmentStatus: mocks.queueShipmentStatus }));
+vi.mock("./shiprocketShipment.service", () => ({ queueShiprocketShipmentStatus: mocks.queueShipmentStatus, rememberStoreOrderCustomer: mocks.rememberOrder }));
 
 import {
   verifyBase64Hmac,

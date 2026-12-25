@@ -46,12 +46,12 @@ describe("white-label domain records", () => {
     expect(buildDomainRecords(domain, DomainPortalType.CUSTOMER, "verify")).toMatchObject({
       domain, cnameHost: domain, cnameValue: "www.brands.example.com", txtHost: `_nexaflow_verify.${domain}`,
     });
-    expect(buildDomainRecords(domain, DomainPortalType.PARTNER).cnameValue).toBe("partner.nexaflow.ai");
+    expect(buildDomainRecords(domain, DomainPortalType.PARTNER).cnameValue).toBe("www.brands.example.com");
   });
 
   it("keeps the default customer target when unset and rejects malformed or self-referencing settings", () => {
     vi.stubEnv("WHITELABEL_CUSTOMER_CNAME_TARGET", "");
-    expect(buildDomainRecords("www.customer.com", DomainPortalType.CUSTOMER).cnameValue).toBe("cname.nexaflow.ai");
+    expect(buildDomainRecords("www.customer.com", DomainPortalType.CUSTOMER).cnameValue).toBe("customers.nexadly.com");
     for (const invalidTarget of ["https://example.com", "www.customer.com.", "127.0.0.1"]) {
       vi.stubEnv("WHITELABEL_CUSTOMER_CNAME_TARGET", invalidTarget);
       expect(() => buildDomainRecords("www.customer.com", DomainPortalType.CUSTOMER)).toThrow("CNAME target is invalid");

@@ -29,7 +29,7 @@ import { decryptToken, encryptToken } from "../lib/tokenCrypto";
 import { shopifyBindingProof, shopifyDomain, verifiedShopifyDomain } from "../lib/shopifyDomain";
 import { eventUsage, recordStoreEvent } from "./reminderEvents.service";
 import { enqueueBusinessWhatsAppAlert } from "./businessWhatsAppAlerts.service";
-import { queueShiprocketShipmentStatus } from "./shiprocketShipment.service";
+import { queueShiprocketShipmentStatus, rememberStoreOrderCustomer } from "./shiprocketShipment.service";
 
 export function verifyBase64Hmac(args: {
   rawBody: Buffer | undefined;
@@ -537,6 +537,8 @@ async function applyShopifyEvent(
     if (!claimed) return { outcome: "skipped_duplicate" } as const;
 
     const contact = consented ?? await upsertStoreContact(tx, input, phoneNumber);
+    await rememberStoreOrderCustomer(tx, { tenantId: input.tenantId, integrationId: input.integrationId, contactId: contact.id,
+      references: [input.vars.orderId, input.vars.orderName] });
     const { count: tagged } = await tx.contact.updateMany({
       where: { id: contact.id, tenantId: input.tenantId, NOT: { tags: { has: input.tag } } },
       data: { tags: { push: input.tag } },
@@ -784,6 +786,8 @@ export async function handleWooEvent(args: {
     if (!phoneNumber) return { outcome: "skipped_no_phone" } as const;
 
     const contact = await upsertStoreContact(tx, input, phoneNumber);
+    if (orderKey) await rememberStoreOrderCustomer(tx, { tenantId: input.tenantId, integrationId: input.integrationId, contactId: contact.id,
+      references: [input.vars.orderId, input.vars.orderNumber] });
     const { count: tagged } = await tx.contact.updateMany({
       where: { id: contact.id, tenantId: input.tenantId, NOT: { tags: { has: input.tag } } },
       data: { tags: { push: input.tag } },

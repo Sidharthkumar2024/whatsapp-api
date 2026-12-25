@@ -384,7 +384,10 @@ export async function retryPendingCustomerDomainSetup(now = new Date()): Promise
   const due: Prisma.DomainWhereInput = {
     portalType: DomainPortalType.CUSTOMER,
     status: { in: SETUP_PENDING_STATES },
-    tenant: { type: TenantType.WHITE_LABEL, status: TenantStatus.ACTIVE, domainAsleepSince: null },
+    tenant: { status: TenantStatus.ACTIVE, OR: [
+      { type: TenantType.WHITE_LABEL, domainAsleepSince: null },
+      { type: TenantType.BUSINESS, parentTenant: { type: TenantType.WHITE_LABEL, status: TenantStatus.ACTIVE, domainAsleepSince: null } },
+    ] },
     OR: [{ lastCheckedAt: null }, { lastCheckedAt: { lte: new Date(now.getTime() - SETUP_RETRY_INTERVAL_MS) } }],
   };
   const domains = await prisma.domain.findMany({
