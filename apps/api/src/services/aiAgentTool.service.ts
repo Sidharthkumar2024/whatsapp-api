@@ -37,6 +37,16 @@ export interface ToolDispatchContext {
   contactId: string | null;
   conversationId: string | null;
   allowedTools: string[];
+  /** Tells chatbots about a new lead, tag or booking. Off inside a chatbot, so a bot cannot start itself again. */
+  startsChatbots?: boolean;
+}
+
+function startChatbots(ctx: ToolDispatchContext, event: { trigger: "lead_created" | "tag_added" | "appointment_booked"; tag?: string; initialVars?: Record<string, unknown> }) {
+  if (!ctx.startsChatbots) return;
+  // Loaded on use: the trigger service itself starts the AI agent.
+  void import("./flow/flowTrigger.service")
+    .then(({ dispatchFlowTriggers }) => dispatchFlowTriggers({ tenantId: ctx.tenantId, contactId: ctx.contactId, conversationId: ctx.conversationId, ...event }))
+    .catch((err) => console.error("[ai-agent] chatbot trigger failed", err));
 }
 
 export interface ToolDispatchInput {
@@ -97,6 +107,7 @@ async function createLead(
         ...(description ? { description } : {}),
       },
     });
+    startChatbots(ctx, { trigger: "lead_created", initialVars: { leadId: lead.id, leadTitle: lead.title, source: "ai_agent" } });
     return ok("CREATE_LEAD", { leadId: lead.id, title: lead.title });
   } catch (err) {
     return fail(
@@ -125,6 +136,7 @@ async function addTag(
     where: { id: contact.id },
     data: { tags: [...contact.tags, tag] },
   });
+  startChatbots(ctx, { trigger: "tag_added", tag });
   return ok("ADD_TAG", { tag, alreadyPresent: false });
 }
 
@@ -196,6 +208,10 @@ async function bookAppointment(
       eventType: "APPOINTMENT_BOOKED",
       referenceId: appointment.id,
       details: `${service.name} · ${appointment.scheduledAt.toISOString()}`,
+    });
+    startChatbots(ctx, {
+      trigger: "appointment_booked",
+      initialVars: { appointmentId: appointment.id, serviceName: service.name, scheduledAt: appointment.scheduledAt.toISOString() },
     });
     return ok("BOOK_APPOINTMENT", {
       appointmentId: appointment.id,

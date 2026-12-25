@@ -440,6 +440,10 @@ export default function FlowEditPage() {
         triggerSettings={({ start, update, save, dirty, disabled }) => {
           const options = start?.config.triggerOptions && typeof start.config.triggerOptions === "object"
             ? start.config.triggerOptions as Record<string, unknown> : {};
+          const words = keywords.split(options.keywordMatch === "regex" ? "\n" : ",").map((word) => word.trim()).filter(Boolean);
+          const badWords = words.filter((word) => word.length > 40);
+          const keywordProblem = badWords.length ? `Use up to 40 characters: “${badWords[0].slice(0, 30)}…” is too long.`
+            : words.length > 20 ? "Use up to 20." : trigger === "keyword" && words.length === 0 ? "Add at least one word, or this chatbot never starts." : null;
           const chooseTrigger = (next: string) => {
             if (next === trigger) return;
             const groups = (options.conditions as { groups?: unknown[] } | undefined)?.groups;
@@ -498,9 +502,11 @@ export default function FlowEditPage() {
                 <input
                   value={keywords}
                   onChange={(e) => setKeywords(e.target.value)}
-                  placeholder="book, price, vip"
+                  placeholder={trigger === "tag_added" ? "vip, new lead" : "hi, hello, price"}
                   className={triggerField}
                 />
+                {keywordProblem ? <span role="alert" className="mt-1 block text-[var(--nx-warning)]">{keywordProblem}</span>
+                  : trigger === "tag_added" && <span className="mt-1 block">Leave blank to start on any tag.</span>}
               </label>
             )}
             {trigger === "keyword" && options.keywordMatch !== "regex" && (
@@ -598,7 +604,7 @@ export default function FlowEditPage() {
                 className={triggerField}
               />
             </label>
-            <button type="button" onClick={() => void save()} disabled={disabled || (!dirty && !settingsDirty)}
+            <button type="button" onClick={() => void save()} disabled={disabled || (["keyword", "tag_added"].includes(trigger) && (badWords.length > 0 || words.length > 20)) || (!dirty && !settingsDirty)}
               className="nx-workspace-button nx-workspace-button-primary">Save settings</button>
           </div>;
         }}
@@ -613,7 +619,10 @@ export default function FlowEditPage() {
               }} />
             <button type="button" aria-haspopup="dialog" onClick={() => {
               const definition = getDefinition();
-              setPublishProblems(checkFlow(definition.nodes, definition.edges).map(problem => {
+              setPublishProblems([
+                ...(trigger === "keyword" && readTriggerKeywords(trigger, keywords, definition).length === 0 ? [{ nodeId: null, severity: "error" as const, message: "Add at least one keyword, such as hi or hello." }] : []),
+                ...checkFlow(definition.nodes, definition.edges),
+              ].map(problem => {
                 const node = definition.nodes.find(item => item.id === problem.nodeId);
                 const label = node?.config.name || node?.type || problem.nodeId;
                 return label ? { ...problem, message: `${label}: ${problem.message}` } : problem;

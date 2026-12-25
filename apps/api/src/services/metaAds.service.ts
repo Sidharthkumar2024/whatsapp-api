@@ -680,6 +680,8 @@ interface MetaLead {
   field_data: MetaFieldDatum[];
 }
 
+const FRESH_LEAD_MS = 24 * 60 * 60 * 1000;
+
 async function importLead(args: {
   tenantId: string;
   form: MetaAdsLeadForm;
@@ -754,7 +756,7 @@ async function importLead(args: {
   // Always create a Lead row pointing at this contact so the pipeline
   // surfaces the new entry. Use the Meta lead id in the title so operators
   // can correlate with the Meta UI.
-  await prisma.lead.create({
+  const lead = await prisma.lead.create({
     data: {
       tenantId: args.tenantId,
       contactId,
@@ -764,6 +766,14 @@ async function importLead(args: {
       metaLeadId: args.metaLead.id,
     },
   });
+
+  // Only a fresh lead starts chatbots: the first sync of a form also brings in months of old ones.
+  if (Date.now() - Date.parse(args.metaLead.created_time) < FRESH_LEAD_MS) {
+    const { dispatchFlowTriggers } = await import("./flow/flowTrigger.service");
+    const event = { tenantId: args.tenantId, contactId };
+    await dispatchFlowTriggers({ ...event, trigger: "lead_created", initialVars: { leadId: lead.id, leadTitle: lead.title, source: "meta_ads" } });
+    if (importTag && !existing?.tags.includes(importTag)) await dispatchFlowTriggers({ ...event, trigger: "tag_added", tag: importTag });
+  }
 
   return outcome;
 }

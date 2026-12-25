@@ -22,7 +22,7 @@ import { summarizeFlowRuns } from "../services/flowAnalytics.service";
 import { listNativeChannelOptions, NATIVE_AI_CHANNELS } from "../services/aiAgentChannelBinding.service";
 import { nativeFlowCapabilities } from "../services/flow/nativeFlowCapabilities";
 import { listNativeFlowBindings, replaceNativeFlowBindings } from "../services/flow/nativeFlowBinding.service";
-import { createFlowSchema, flowDefinitionSchema, validateFlowDefinition, validateIncomingTrigger } from "../services/flow/flowValidation";
+import { createFlowSchema, flowDefinitionSchema, validateFlowDefinition, validateIncomingTrigger, validateLiveTrigger } from "../services/flow/flowValidation";
 import {
   draftContent, flowContent, flowNotFound, publishFlow, recordRuntimeVersion, requireVersion,
   saveFlowDraft, updateFlowDirectly, versionSummaryFields, type FlowContent,
@@ -107,6 +107,7 @@ function validateReleaseContent(content: FlowContent) {
   if (!definition.success) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Save a valid chatbot definition before publishing.");
   validateFlowDefinition(definition.data, true);
   validateIncomingTrigger(content.trigger, content.triggerKeywords, definition.data.nodes);
+  validateLiveTrigger(content.trigger, content.triggerKeywords);
 }
 
 // GET /flows
@@ -393,7 +394,7 @@ router.patch("/:id/draft", requirePermission(Permissions.FLOW_PUBLISH), async (r
         fallbackMessage: body.fallbackMessage === undefined ? previous.fallbackMessage : body.fallbackMessage,
       };
       const definition = flowDefinitionSchema.safeParse(readDefinition(draft));
-      validateIncomingTrigger(draft.trigger, draft.triggerKeywords, definition.success ? definition.data.nodes : undefined);
+      validateIncomingTrigger(draft.trigger, draft.triggerKeywords, definition.success ? definition.data.nodes : undefined, true);
       return draft;
     });
     await logAudit({

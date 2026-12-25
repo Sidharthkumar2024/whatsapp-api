@@ -30,6 +30,19 @@ describe("assertSafeOutboundUrl", () => {
 describe("resolvePublicWebhookDestination", () => {
   beforeEach(() => lookup.mockReset());
 
+  it("ignores a made-up NAT64 address but still checks the site's own", async () => {
+    const nat64 = { address: "64:ff9b::a00:1", family: 6 };
+    lookup.mockResolvedValue([nat64, { address: "93.184.216.34", family: 4 }]);
+    const { lookup: pinned } = await resolvePublicWebhookDestination("https://example.com/hook");
+    const used = await new Promise((resolve) => pinned("example.com", { all: true }, (_error, found) => resolve(found)));
+    expect(used).toEqual([{ address: "93.184.216.34", family: 4 }]);
+
+    lookup.mockResolvedValue([nat64, { address: "10.0.0.1", family: 4 }]);
+    await expect(resolvePublicWebhookDestination("https://example.com/hook")).rejects.toThrow(/public/);
+    lookup.mockResolvedValue([nat64]);
+    await expect(resolvePublicWebhookDestination("https://example.com/hook")).rejects.toThrow(/public/);
+  });
+
   it.each([
     "https://localhost./hook",
     "https://sub.localhost./hook",

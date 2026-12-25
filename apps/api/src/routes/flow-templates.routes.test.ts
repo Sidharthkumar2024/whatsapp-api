@@ -40,6 +40,7 @@ const definitions = {
   legacy: { nodes },
   keyword: { nodes, starterTrigger: { trigger: "keyword", triggerKeywords: ["feedback"] } },
   shopify: { nodes, starterTrigger: { trigger: "shopify_order_paid" } },
+  shiprocket: { nodes, starterTrigger: { trigger: "shiprocket_shipment_status" } },
   broken: { nodes: [{ id: "start", type: "START", config: {}, branches: { invalid: "missing" } }] },
 };
 
@@ -103,6 +104,12 @@ describe("install chatbot starters", () => {
     expect(mocks.createFlow).toHaveBeenCalledWith({ data: expect.objectContaining({
       tenantId: "tenant-b", trigger: "woo_order_completed", isActive: false, isPublished: false,
     }) });
+  });
+
+  it("installs the Shiprocket starter with its shipment trigger", async () => {
+    const response = await fetch(`${url}/shiprocket/install`, { method: "POST", headers: { "content-type": "application/json", "x-test-tenant": "tenant-a" }, body: "{}" });
+    expect(response.status).toBe(201);
+    expect(mocks.createFlow.mock.calls[0][0].data).toMatchObject({ trigger: "shiprocket_shipment_status", isActive: false });
   });
 
   it("installs Shopify's event trigger as an inactive, unpublished draft in the requested tenant", async () => {

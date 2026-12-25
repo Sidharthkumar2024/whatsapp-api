@@ -31,46 +31,47 @@ export const flowDefinitionSchema = z.object({
     .optional(),
 });
 
+/** Every event that can start a chatbot. Templates use the same list. */
+export const flowTriggerSchema = z.enum([
+  "keyword",
+  "message_received",
+  "ad_referral",
+  "first_message",
+  "outside_business_hours",
+  "unmatched_message",
+  "manual",
+  "lead_created",
+  "lead_stage_changed",
+  "tag_added",
+  "form_submitted",
+  "opt_in",
+  "order_created",
+  "order_status_changed",
+  "payment_confirmed",
+  "shopify_order_created",
+  "shopify_order_paid",
+  "shopify_order_fulfilled",
+  "shopify_payment_failed",
+  "woo_order_created",
+  "woo_order_completed",
+  "woo_order_cancelled",
+  "shopify_order_cancelled",
+  "cod_order_created",
+  "calendly_booked",
+  "calendly_cancelled",
+  "shiprocket_shipment_status",
+  "incoming_webhook",
+  scheduledDateTrigger,
+  "appointment_booked",
+  "contact_date",
+  "no_reply",
+  "payment_failed",
+]);
+
 export const createFlowSchema = z.object({
   name: z.string().min(1).max(120),
   description: z.string().max(2000).optional(),
-  trigger: z
-    .enum([
-      "keyword",
-      "message_received",
-      "ad_referral",
-      "first_message",
-      "outside_business_hours",
-      "unmatched_message",
-      "manual",
-      "lead_created",
-      "lead_stage_changed",
-      "tag_added",
-      "form_submitted",
-      "opt_in",
-      "order_created",
-      "order_status_changed",
-      "payment_confirmed",
-      "shopify_order_created",
-      "shopify_order_paid",
-      "shopify_order_fulfilled",
-      "shopify_payment_failed",
-      "woo_order_created",
-      "woo_order_completed",
-      "woo_order_cancelled",
-      "shopify_order_cancelled",
-      "cod_order_created",
-      "calendly_booked",
-      "calendly_cancelled",
-      "shiprocket_shipment_status",
-      "incoming_webhook",
-      scheduledDateTrigger,
-      "appointment_booked",
-      "contact_date",
-      "no_reply",
-      "payment_failed",
-    ])
-    .default("keyword"),
+  trigger: flowTriggerSchema.default("keyword"),
   triggerKeywords: z.array(z.string().min(1).max(40)).max(20).default([]),
   definition: flowDefinitionSchema,
   isActive: z.boolean().default(false),
@@ -86,12 +87,19 @@ export const createFlowSchema = z.object({
   }).optional(),
 });
 
-export function validateIncomingTrigger(trigger: string, keywords: string[], nodes?: z.infer<typeof flowDefinitionSchema>["nodes"]) {
+export function validateIncomingTrigger(trigger: string, keywords: string[], nodes?: z.infer<typeof flowDefinitionSchema>["nodes"], draft = false) {
   validateTimeTrigger(trigger, keywords);
-  if (nodes) validateTriggerOptions(triggerOptionsOf(nodes), trigger, keywords);
+  if (nodes) validateTriggerOptions(triggerOptionsOf(nodes), trigger, keywords, draft);
   if (trigger === "incoming_webhook" &&
       (keywords.length !== 1 || !incomingTriggerNamePattern.test(keywords[0]))) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Use one webhook name with up to 40 letters, numbers, dashes or underscores.");
+  }
+}
+
+/** A live keyword bot without a word to listen for would never start. */
+export function validateLiveTrigger(trigger: string, keywords: string[]) {
+  if (trigger === "keyword" && !keywords.some((word) => word.trim())) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Add at least one keyword, such as hi or hello, or choose another trigger.");
   }
 }
 
@@ -127,7 +135,7 @@ export function validateConfiguredRoutes(
 }
 
 export function validateFlowDefinition(def: z.infer<typeof flowDefinitionSchema>, readyToRun = false): void {
-  validateTriggerOptions(triggerOptionsOf(def.nodes));
+  validateTriggerOptions(triggerOptionsOf(def.nodes), undefined, undefined, !readyToRun);
   const ids = new Set(def.nodes.map((n) => n.id));
   if (ids.size !== def.nodes.length) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Node ids must be unique within a flow.");
@@ -157,7 +165,7 @@ export function validateFlowDefinition(def: z.infer<typeof flowDefinitionSchema>
       );
     }
     if (node.type === "CONDITION" && node.config.conditions !== undefined) {
-      validateGroupedConditions(node.config.conditions, `step "${node.id}"`);
+      validateGroupedConditions(node.config.conditions, `step "${node.id}"`, !readyToRun);
       if (Object.keys(node.branches ?? {}).some((key) => key !== "yes" && key !== "no")) {
         throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Use Yes and No outputs on "${node.id}".`);
       }
@@ -188,6 +196,10 @@ export function validateFlowDefinition(def: z.infer<typeof flowDefinitionSchema>
       if (!target || target === node.id || !ids.has(target)) {
         throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Choose the step to go to on "${node.id}".`);
       }
+    }
+    if (readyToRun && (node.type === "WEBHOOK" || node.type === "API_CONTROLLED_MESSAGE") &&
+        !(typeof node.config.url === "string" && /^https?:\/\/[^\s/?#]+/i.test(node.config.url.trim()))) {
+      throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Add the full https address on "${node.id}".`);
     }
     if (readyToRun && node.type === "PAYMENT_LINK") {
       const { amount, description } = node.config;

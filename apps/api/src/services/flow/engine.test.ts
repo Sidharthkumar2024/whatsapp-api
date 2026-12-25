@@ -971,6 +971,26 @@ describe("executeFlowRun — WEBHOOK node", () => {
     );
   });
 
+  it("sends the chosen headers and keeps the body valid JSON whatever the customer typed", async () => {
+    mocks.requestFlowUrl.mockResolvedValue({ status: 200, contentType: "application/vnd.api+json", body: '{"ok":true}' });
+    const run = seedRun(seedFlow([
+      { id: "start", type: "START", isEntry: true, next: "hook" },
+      { id: "hook", type: "WEBHOOK", next: "end", config: {
+        url: "https://example.com/hook?name={{triggerText}}", responseVar: "hookReply",
+        headers: { Authorization: "Bearer abc" }, body: '{"said":"{{triggerText}}"}',
+      } },
+      { id: "end", type: "END" },
+    ]), { context: JSON.stringify({ triggerText: 'A&B "x"\n2' }) });
+
+    await executeFlowRun(run.id);
+
+    const [url, request] = mocks.requestFlowUrl.mock.calls.at(-1)!;
+    expect(url).toBe("https://example.com/hook?name=A%26B%20%22x%22%0A2");
+    expect(request.headers).toMatchObject({ Authorization: "Bearer abc", "Content-Type": "application/json" });
+    expect(JSON.parse(request.body)).toEqual({ said: 'A&B "x"\n2' });
+    expect(JSON.parse(run.context).hookReply).toEqual({ ok: true });
+  });
+
   it("records the error and continues when the webhook call fails", async () => {
     mocks.requestFlowUrl.mockRejectedValue(new Error("connect ECONNREFUSED"));
     const flowId = seedFlow(nodes);
@@ -1002,6 +1022,16 @@ describe("executeFlowRun — API-controlled message", () => {
 
     expect(mocks.sendText).toHaveBeenCalledWith(expect.objectContaining({ body: "API reply" }));
     expect(JSON.parse(run.context)).toMatchObject({ apiMessage: "API reply" });
+  });
+
+  it("never sends an error page to the customer", async () => {
+    const run = seedRun(seedFlow(nodes), { contactId: "contact-1", conversationId: "conversation-1" });
+    mocks.requestFlowUrl.mockResolvedValue({ status: 500, contentType: "text/html", body: "<h1>Server error</h1>" });
+
+    await executeFlowRun(run.id);
+
+    expect(run.status).toBe("COMPLETED");
+    expect(mocks.sendText).not.toHaveBeenCalled();
   });
 
   it("continues after a blocked redirect without sending a WhatsApp message", async () => {

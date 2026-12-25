@@ -3553,6 +3553,16 @@ Meta keeps an approved sample only for review, so `sendWhatsAppTemplate` now add
 - **Knowledge markers** such as `[KB-1]` are removed from replies.
 - **Cost:** An action without words uses a second AI call.
 
+## ADR-144 — Chatbot: outside requests, live triggers and missed starts (2026-12-25)
+
+- **Outside requests (Call an API, API-controlled message):** The builder can now set headers and a body. Customer answers are encoded in the address after "?" and escaped in a JSON body. An API-controlled message sends nothing when the API answers with an error; before, the error page went to the customer.
+- **Headers are part of the chatbot definition,** so anyone who can edit the chatbot can see them. The builder says so.
+- **Live checks:** A keyword chatbot needs at least one keyword, and both request steps need a full address, before publishing. Drafts can stay incomplete.
+- **Missed starts:** Leads, tags and bookings made by the AI auto-reply, deals added on the Pipeline page and fresh Meta ad leads now start their chatbots. Ad leads older than 24 hours do not, because the first sync imports months of them. Actions taken inside a chatbot still start nothing, so a chatbot cannot restart itself.
+- **Template triggers:** Templates and the builder now share `flowTriggerSchema`. The template list had fallen behind, so the Shiprocket starter could not be installed.
+- **Drafts:** A condition that is still being filled in no longer stops the draft from saving. Publishing still checks it.
+- **NAT64:** The address guard ignores addresses in `64:ff9b::/96` that a network adds beside the site's own. They are never connected to, and every other address must still be public.
+
 ## ADR-145 — Android 0.2.11: Nexadly name and a truthful offline state (2026-12-25)
 
 - **Name:** The app is called Nexadly, like the site. The package and signing key are unchanged, so it installs over 0.2.10 and keeps the sign-in.

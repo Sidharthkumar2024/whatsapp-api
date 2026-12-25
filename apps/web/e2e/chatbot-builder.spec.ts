@@ -117,6 +117,7 @@ async function mockBuilder(page: Page, baseURL: string, holdFirstSave?: Promise<
           { type: "AI_CLASSIFY_INTENT", label: "AI classify intent", category: "AI" },
           { type: "AI_SUMMARIZE", label: "AI summarize", category: "AI" },
           { type: "SWITCH", label: "Switch", category: "Logic" },
+          { type: "WEBHOOK", label: "Call external webhook", category: "Integrations" },
           { type: "END", label: "End", category: "Logic" },
         ]);
       case "/api/v1/flows/builder-fixture":
@@ -1099,4 +1100,41 @@ test("Translate makes a copy, reports what to check and leaves this chatbot alon
   expect(asked).toEqual([{ language: "ta" }, { language: "ta" }]);
   expect(saves).toHaveLength(0);
   expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+});
+
+test("a keyword chatbot without words is explained and cannot go live", async ({ page, baseURL }) => {
+  await mockBuilder(page, baseURL!);
+  await page.goto("/flows/builder-fixture/edit");
+  const canvas = page.getByRole("region", { name: "Chatbot canvas" });
+  await canvas.getByTestId("rf__node-start").click();
+  const keywords = page.getByLabel("Keywords (comma-separated)");
+  await keywords.fill("x".repeat(41));
+  await expect(page.getByText("is too long.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save settings" })).toBeDisabled();
+  await keywords.fill("");
+  await expect(page.getByText("Add at least one word, or this chatbot never starts.")).toBeVisible();
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await canvas.getByRole("button", { name: "Publish", exact: true }).click();
+  const publish = page.getByRole("dialog", { name: "Publish chatbot" });
+  await expect(publish.getByText("Add at least one keyword, such as hi or hello.")).toBeVisible();
+  await expect(publish.getByRole("button", { name: "Publish version" })).toBeDisabled();
+});
+
+test("the API step saves its address, headers and body", async ({ page, baseURL }) => {
+  const { saves } = await mockBuilder(page, baseURL!);
+  await page.goto("/flows/builder-fixture/edit");
+  const actions = page.getByRole("complementary", { name: "Bot actions" });
+  await actions.getByLabel("Search bot actions").fill("webhook");
+  await actions.getByRole("button", { name: "Call external webhook", exact: true }).click();
+  await page.getByLabel("URL", { exact: true }).fill("https://example.test/orders");
+  await page.getByRole("button", { name: "Add header" }).click();
+  await page.getByLabel("Header name").fill("X-Shop");
+  await page.getByLabel("Header value").fill("demo");
+  await page.getByLabel("Body (optional)").fill('{"name":"{{contactName}}"}');
+  await page.getByRole("region", { name: "Chatbot canvas" }).getByRole("button", { name: "Save draft" }).click();
+  await expect.poll(() => saves.at(-1)?.nodes.find((node) => node.type === "WEBHOOK")?.config).toMatchObject({
+    url: "https://example.test/orders", headers: { "X-Shop": "demo" }, body: '{"name":"{{contactName}}"}',
+  });
+  await page.getByRole("button", { name: "Remove header X-Shop" }).click();
+  await expect(page.getByLabel("Header name")).toHaveCount(0);
 });

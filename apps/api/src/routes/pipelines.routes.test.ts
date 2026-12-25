@@ -15,6 +15,7 @@ vi.mock("../middleware/auth", () => ({
 }));
 vi.mock("../services/features.service", () => ({ requireFeature: () => (_req: Request, _res: Response, next: NextFunction) => next() }));
 vi.mock("../services/pipeline.service", () => ({ ensureDefaultPipeline: vi.fn() }));
+vi.mock("../services/flow/flowTrigger.service", () => ({ dispatchFlowTriggers: vi.fn() }));
 vi.mock("../services/audit.service", () => ({}));
 
 let server: Server;

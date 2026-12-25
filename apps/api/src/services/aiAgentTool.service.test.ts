@@ -29,6 +29,8 @@ vi.mock("@nexaflow/db", () => ({
   LeadStatus: { NEW: "NEW" },
 }));
 
+const flowTriggers = vi.hoisted(() => vi.fn(async () => 1));
+vi.mock("./flow/flowTrigger.service", () => ({ dispatchFlowTriggers: flowTriggers }));
 vi.mock("./routing.service", () => ({
   pickNextAgent: mocks.pickNextAgent,
 }));
@@ -378,5 +380,17 @@ describe("aiAgentTool.dispatchAgentTool", () => {
       arguments: { templateName: "missing" },
     });
     expect(out.ok).toBe(false);
+  });
+});
+
+describe("chatbots started by the AI's actions", () => {
+  it("starts New lead chatbots from an inbox reply, never from inside a chatbot", async () => {
+    mocks.leadCreate.mockResolvedValue({ id: "lead_1", title: "Hot" });
+    flowTriggers.mockClear();
+    await dispatchAgentTool(baseCtx, { tool: "CREATE_LEAD", arguments: { title: "Hot" } });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(flowTriggers).not.toHaveBeenCalled();
+    await dispatchAgentTool({ ...baseCtx, startsChatbots: true }, { tool: "CREATE_LEAD", arguments: { title: "Hot" } });
+    await vi.waitFor(() => expect(flowTriggers).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "tenant_1", trigger: "lead_created", contactId: "contact_1" })));
   });
 });

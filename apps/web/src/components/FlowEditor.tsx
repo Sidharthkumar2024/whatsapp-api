@@ -2919,6 +2919,7 @@ function NodeConfigForm({
               ))}
             </select>
           </label>
+          <OutsideRequestFields config={config} patch={patch} method={str("method", "POST")} />
           <WebhookMappingFields config={config} patch={patch} />
         </div>
       );
@@ -3364,6 +3365,7 @@ function NodeConfigForm({
               ))}
             </select>
           </label>
+          <OutsideRequestFields config={config} patch={patch} method={str("method", "GET")} />
           <label className="block text-xs font-medium text-[var(--nx-muted)]">
             Response text path (dot path, optional)
             <input
@@ -3432,6 +3434,42 @@ function BookingStepForm({
           <input type="number" min={0} max={1440} value={Number(config.timeoutMinutes ?? 60)} onChange={(e) => patch({ timeoutMinutes: Math.min(1440, Math.max(0, Number(e.target.value) || 0)) })} className={fieldInput} />
         </label>
       </div>
+    </div>
+  );
+}
+
+/** Headers and body for the steps that call an outside address. */
+function OutsideRequestFields({ config, patch, method }: {
+  config: Record<string, unknown>; patch: (p: Record<string, unknown>) => void; method: string;
+}) {
+  const saved = Object.entries((config.headers ?? {}) as Record<string, string>);
+  const [rows, setRows] = useState<Array<[string, string]>>(saved.map(([name, value]) => [name, String(value)]));
+  const write = (next: Array<[string, string]>) => {
+    setRows(next);
+    const headers = Object.fromEntries(next.map(([name, value]) => [name.trim(), value]).filter(([name]) => name));
+    patch({ headers: Object.keys(headers).length ? headers : undefined });
+  };
+  const body = typeof config.body === "string" ? config.body : config.body ? JSON.stringify(config.body, null, 2) : "";
+  return (
+    <div className="space-y-2 border-t border-[var(--nx-border)] pt-2">
+      <p className="text-[11px] font-medium text-[var(--nx-muted)]">Headers (optional)</p>
+      {rows.map(([name, value], index) => (
+        <div key={index} className="grid grid-cols-[1fr_1fr_auto] gap-1">
+          <input aria-label="Header name" value={name} maxLength={100} placeholder="Authorization" className={fieldInput}
+            onChange={(e) => write(rows.map((row, i) => i === index ? [e.target.value.replace(/[^A-Za-z0-9-_]/g, ""), row[1]] : row))} />
+          <input aria-label="Header value" value={value} maxLength={2000} placeholder="Bearer …" className={fieldInput}
+            onChange={(e) => write(rows.map((row, i) => i === index ? [row[0], e.target.value] : row))} />
+          <button type="button" aria-label={`Remove header ${name || index + 1}`} onClick={() => write(rows.filter((_, i) => i !== index))} className="nx-action-danger min-h-8 text-[11px] underline">Remove</button>
+        </div>
+      ))}
+      {rows.length < 10 && <button type="button" onClick={() => setRows([...rows, ["", ""]])} className="min-h-8 text-xs font-semibold text-[var(--ag-green-strong)] underline">Add header</button>}
+      {rows.length > 0 && <p className="text-[11px] text-[var(--nx-muted)]">Anyone who can edit this chatbot can see these values.</p>}
+      {method !== "GET" && method !== "DELETE" && (
+        <label className="block text-xs font-medium text-[var(--nx-muted)]">Body (optional)
+          <textarea rows={4} value={body} onChange={(e) => patch({ body: e.target.value || undefined })} placeholder={'{"name": "{{contactName}}"}'} className={fieldInput} />
+          <span className="mt-1 block text-[11px]">Leave blank to send all saved answers.</span>
+        </label>
+      )}
     </div>
   );
 }

@@ -134,6 +134,15 @@ for (const [address, bits] of [
   blockedIpv6.addSubnet(address, bits, "ipv6");
 }
 
+// Networks without IPv4 (many mobile hotspots) make up a NAT64 address beside the real
+// one. It is never used; the site's own addresses are still checked one by one.
+const nat64 = new BlockList();
+nat64.addSubnet("64:ff9b::", 96, "ipv6");
+function withoutNat64(records: LookupAddress[]): LookupAddress[] {
+  const own = records.filter((record) => record.family !== 6 || !nat64.check(record.address, "ipv6"));
+  return own.length ? own : records;
+}
+
 function isPublicAddress({ address, family }: LookupAddress): boolean {
   if (isIP(address) !== family) return false;
   if (family === 4) return !blockedIpv4.check(address, "ipv4");
@@ -156,7 +165,7 @@ export async function resolvePublicWebhookDestination(
   }
 
   const family = isIP(hostname);
-  const records = family ? [{ address: hostname, family }] : await lookupAddresses(hostname, signal);
+  const records = family ? [{ address: hostname, family }] : withoutNat64(await lookupAddresses(hostname, signal));
   if (!records.every(isPublicAddress)) {
     throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Webhook URL must resolve only to public IP addresses.");
   }

@@ -10,6 +10,7 @@ import {
 import { requirePermission } from "../middleware/rbac";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { nodeRegistry } from "../services/flow/nodes";
+import { flowTriggerSchema } from "../services/flow/flowValidation";
 import { requireFeature } from "../services/features.service";
 import { loadCustomizedDefinition } from "../services/flowTemplateInstaller.service";
 import { findPublicFlowTemplate, listPublicFlowTemplates } from "../services/flowTemplateCatalog.service";
@@ -47,28 +48,7 @@ router.get("/:slug", async (req: RequestWithAuth, res: Response, next: NextFunct
 });
 
 const starterTriggerSchema = z.object({
-  trigger: z
-    .enum([
-      "keyword",
-      "message_received",
-      "manual",
-      "lead_created",
-      "tag_added",
-      "appointment_booked",
-      "first_message",
-      "shopify_order_created",
-      "shopify_order_paid",
-      "shopify_order_fulfilled",
-      "shopify_payment_failed",
-      "woo_order_created",
-      "woo_order_completed",
-      "woo_order_cancelled",
-      "shopify_order_cancelled",
-      "cod_order_created",
-      "calendly_booked",
-      "calendly_cancelled",
-    ])
-    .optional(),
+  trigger: flowTriggerSchema.optional(),
   triggerKeywords: z.array(z.string().min(1).max(40)).max(20).optional(),
 });
 const installSchema = starterTriggerSchema.extend({ name: z.string().min(1).max(120).optional() });

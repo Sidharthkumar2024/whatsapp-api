@@ -39,7 +39,7 @@ import { aiFlowNodeHandlers, evaluateSwitch } from "./aiNodes";
 import { parseFlowResponseJson, requestFlowUrl } from "./flowHttp";
 import { sendFormMessage } from "../whatsappFormSend.service";
 import { waitsForButtonReply } from "./buttonReply";
-import { interpolate } from "./interpolate";
+import { interpolate, interpolateJson, interpolateUrl } from "./interpolate";
 import { ASK_STEP_TYPES, MAX_RETRIES, readAnswerRules } from "./askValidation";
 export { ASK_STEP_TYPES };
 import { actionFlowNodeHandlers, previewActionNode } from "./actionNodes";
@@ -627,6 +627,25 @@ export function mapResponseFields(parsed: unknown, mappings: WebhookConfig["resp
   return out;
 }
 
+const isJson = (contentType: string) => /[/+]json\b/i.test(contentType);
+
+/** Headers and body shared by the two steps that call an outside address. */
+function outsideRequest(cfg: { headers?: unknown; body?: unknown }, method: string, ctx: FlowExecutionContext) {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  for (const [name, value] of Object.entries((cfg.headers ?? {}) as Record<string, unknown>)) {
+    if (!name.trim() || typeof value !== "string") continue;
+    if (name.trim().toLowerCase() === "content-type") delete headers["Content-Type"];
+    headers[name.trim()] = interpolate(value, ctx.vars);
+  }
+  if (method === "GET" || method === "DELETE") return { headers, body: undefined };
+  const { body } = cfg;
+  if (typeof body === "string" && body.trim()) {
+    return { headers, body: /^\s*[[{]/.test(body) ? interpolateJson(body, ctx.vars) : interpolate(body, ctx.vars) };
+  }
+  if (body && typeof body === "object") return { headers, body: interpolateJson(JSON.stringify(body), ctx.vars) };
+  return { headers, body: JSON.stringify({ vars: ctx.vars, contactId: ctx.contactId }) };
+}
+
 const webhookHandler: NodeHandler = {
   type: "WEBHOOK",
   label: "Call external webhook",
@@ -641,29 +660,13 @@ const webhookHandler: NodeHandler = {
     const timer = setTimeout(() => controller.abort(), timeout);
 
     try {
-      const url = interpolate(cfg.url, ctx.vars);
-      const interpolatedBody =
-        typeof cfg.body === "string"
-          ? interpolate(cfg.body, ctx.vars)
-          : cfg.body
-            ? cfg.body
-            : { vars: ctx.vars, contactId: ctx.contactId };
-
+      const url = interpolateUrl(cfg.url, ctx.vars);
       const res = await requestFlowUrl(url, {
         method,
-        headers: {
-          "Content-Type": "application/json",
-          ...(cfg.headers ?? {}),
-        },
-        body:
-          method === "GET" || method === "DELETE"
-            ? undefined
-            : typeof interpolatedBody === "string"
-              ? interpolatedBody
-              : JSON.stringify(interpolatedBody),
+        ...outsideRequest(cfg, method, ctx),
         signal: controller.signal,
       });
-      const parsed = res.contentType.includes("application/json") ? parseFlowResponseJson(res.body) : res.body;
+      const parsed = isJson(res.contentType) ? parseFlowResponseJson(res.body) : res.body;
       const varKey = cfg.responseVar ?? "webhookResponse";
       const ok = res.status >= 200 && res.status < 300;
       // Success/error outputs are optional; flows without them keep following `next`.
@@ -1205,9 +1208,8 @@ const apiControlledMessageHandler: NodeHandler = {
     if (!rawUrl) {
       throw new FlowRuntimeError("API_CONTROLLED_MESSAGE node missing 'url' config", node.id);
     }
-    const url = interpolate(rawUrl, ctx.vars);
+    const url = interpolateUrl(rawUrl, ctx.vars);
     const method = (getConfig<string>(node, "method", "GET") || "GET").toUpperCase();
-    const headers = getConfig<Record<string, string>>(node, "headers", {});
     const responsePath = getConfig<string>(node, "responsePath", "").trim();
     const timeout = Math.min(getConfig<number>(node, "timeoutMs", 5000) || 5000, 15000);
 
@@ -1215,22 +1217,16 @@ const apiControlledMessageHandler: NodeHandler = {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
     try {
-      const rawBody = getConfig<unknown>(node, "body", undefined);
-      const body =
-        method === "GET" || method === "DELETE"
-          ? undefined
-          : typeof rawBody === "string"
-            ? interpolate(rawBody, ctx.vars)
-            : rawBody
-              ? JSON.stringify(rawBody)
-              : JSON.stringify({ vars: ctx.vars, contactId: ctx.contactId });
       const res = await requestFlowUrl(url, {
         method,
-        headers: { "Content-Type": "application/json", ...headers },
-        body,
+        ...outsideRequest(node.config ?? {}, method, ctx),
         signal: controller.signal,
       });
-      if (res.contentType.includes("application/json")) {
+      // An error page is for the business, never a message to the customer.
+      if (res.status < 200 || res.status >= 300) {
+        return { nextNodeId: node.next ?? null, trail: { error: `API answered ${res.status}; nothing was sent`, status: res.status } };
+      }
+      if (isJson(res.contentType)) {
         const picked = getPath(parseFlowResponseJson(res.body), responsePath);
         messageText =
           typeof picked === "string"

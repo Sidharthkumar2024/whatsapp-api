@@ -168,6 +168,7 @@ export async function maybeRunDefaultAgentReply(
             contactId: input.contactId,
             conversationId: input.conversationId,
             allowedTools,
+            startsChatbots: true,
           },
           { tool: tc.tool, arguments: tc.arguments },
         ),

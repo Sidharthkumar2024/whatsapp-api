@@ -73,14 +73,22 @@ function checkGroupPatterns(conditions: z.infer<typeof conditionGroupsSchema>, l
   checkPatterns(conditions.groups.flatMap((group) => group.rules.flatMap((rule) => rule.operator === "regex" ? [rule.value!] : [])), label);
 }
 
-export function validateGroupedConditions(value: unknown, label: string) {
+/** A draft may hold a condition that is still being filled in; only its size is checked. Publishing checks the rest. */
+const draftConditionsSchema = z.object({
+  mode,
+  groups: z.array(z.object({ mode, rules: z.array(z.object({ value: z.string().max(200).optional(), path: z.string().max(100).optional() }).passthrough()).max(8) })).max(5),
+});
+
+export function validateGroupedConditions(value: unknown, label: string, draft = false) {
+  if (draft && draftConditionsSchema.safeParse(value).success) return;
   const result = conditionGroupsSchema.safeParse(value);
   if (!result.success) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Complete all condition rows in ${label}. Use at most five groups with eight conditions each.`);
   checkGroupPatterns(result.data, label);
 }
 
-export function validateTriggerOptions(raw: unknown, trigger?: string, keywords?: string[]) {
+export function validateTriggerOptions(raw: unknown, trigger?: string, keywords?: string[], draft = false) {
   if (raw === undefined) return;
+  if (draft && triggerOptionsSchema.extend({ conditions: draftConditionsSchema.optional() }).safeParse(raw).success) return;
   const result = triggerOptionsSchema.safeParse(raw);
   if (!result.success) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Check the start trigger's keyword mode and condition groups.");
   if (trigger && !groupedInboundTriggers.has(trigger) && result.data.conditions?.groups.length) {

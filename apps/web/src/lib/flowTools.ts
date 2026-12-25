@@ -154,7 +154,8 @@ function missingConfig(node: ToolNode): string | null {
     case "GO_TO_STEP":
       return str(c.targetNodeId) ? null : "Choose the step to jump to.";
     case "WEBHOOK":
-      return /^https:\/\//.test(str(c.url)) ? null : "Add an https URL.";
+    case "API_CONTROLLED_MESSAGE":
+      return /^https:\/\/[^\s/?#]+/i.test(str(c.url)) ? null : "Add the full https address.";
     case "LINK_BOT":
       return str(c.flowId) ? null : "Choose the chatbot to continue in.";
     case "SEND_FORM":

@@ -6,6 +6,7 @@
 // TEAM_MANAGE. Agents only see and change deals assigned to them.
 // ============================================================================
 
+import { dispatchFlowTriggers } from "../services/flow/flowTrigger.service";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { prisma, Prisma } from "@nexaflow/db";
@@ -268,6 +269,9 @@ dealsRouter.post("/", write, async (req: RequestWithAuth, res: Response, next: N
       return d;
     });
     await logAudit({ tenantId, userId: req.userId!, action: "CREATE", resource: "Lead", resourceId: deal.id, newValues: { title: deal.title, stageId: stage.id }, ...extractRequestMeta(req) });
+    void dispatchFlowTriggers({
+      tenantId, trigger: "lead_created", contactId: deal.contactId, initialVars: { leadId: deal.id, leadTitle: deal.title },
+    });
     res.status(201).json({ success: true, data: deal });
   } catch (err) { next(err); }
 });
