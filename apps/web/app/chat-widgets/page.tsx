@@ -10,6 +10,7 @@ import { DashboardShell } from "../../src/components/DashboardShell";
 import { GrowthNumberField } from "../../src/components/GrowthNumberField";
 import { GrowthToolsNav } from "../../src/components/GrowthToolsNav";
 import { api, ApiClientError, API_BASE } from "../../src/lib/api";
+import { readableTextOn } from "@/lib/readableTextOn";
 
 interface Widget {
   id: string;
@@ -278,7 +279,7 @@ export default function ChatWidgetsPage() {
             >
               {previewOpen && (
                 <div className="mb-2 w-56 max-w-full overflow-hidden rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] shadow-lg">
-                  <div className="px-3 py-2 font-semibold text-slate-950" style={{ background: form.color }}>{form.name.trim() || "Your business"}</div>
+                  <div className="px-3 py-2 font-semibold" style={{ background: form.color, color: readableTextOn(form.color) }}>{form.name.trim() || "Your business"}</div>
                   <div className="space-y-3 p-3 text-sm text-[var(--nx-text)]">
                     <p>{form.welcomeMessage || "Hi! How can we help?"}</p>
                     {form.askConsent && <p className="text-xs text-[var(--nx-muted)]">□ {form.consentText || "Send me updates on WhatsApp"}</p>}
@@ -287,10 +288,10 @@ export default function ChatWidgetsPage() {
                 </div>
               )}
               <span
-                className={`inline-flex items-center justify-center gap-2 rounded-full text-sm font-semibold text-white shadow-lg ${form.buttonShape === "circle" ? "size-12" : "px-4 py-3"}`}
-                style={{ background: form.color }}
+                className={`inline-flex items-center justify-center gap-2 rounded-full text-sm font-semibold shadow-lg ${form.buttonShape === "circle" ? "size-12" : "px-4 py-3"}`}
+                style={{ background: form.color, color: readableTextOn(form.color) }}
               >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="#fff">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
                   <path d="M12 2a10 10 0 0 0-8.6 15l-1.4 5 5.1-1.3A10 10 0 1 0 12 2zm0 18a8 8 0 0 1-4.1-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8 8 0 1 1 12 20zm4.4-6c-.2-.1-1.4-.7-1.6-.8-.2-.1-.4-.1-.6.1-.2.2-.6.8-.8 1-.1.1-.3.2-.5 0-.7-.3-1.4-.6-2-1.3-.5-.5-.8-1-.9-1.2-.1-.2 0-.4.1-.5l.4-.4.2-.3v-.4c0-.1-.6-1.4-.8-1.9-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.4 0-.6.3-.2.2-.8.8-.8 2s.8 2.3.9 2.4c.1.2 1.7 2.6 4 3.5 1.6.6 2 .5 2.4.5.5 0 1.4-.6 1.6-1.1.2-.5.2-1 .1-1.1z" />
                 </svg>
                 {form.buttonShape !== "circle" && (form.buttonLabel || "Chat with us")}

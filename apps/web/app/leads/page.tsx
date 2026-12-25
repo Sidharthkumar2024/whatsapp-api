@@ -239,8 +239,8 @@ export default function LeadsPage() {
       <header className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <p className="mb-2 text-xs font-semibold text-[var(--ag-green-strong)]">WhatsApp CRM</p>
-          <h1 className="nx-display text-3xl text-[#17171f]">{t("leads.title")}</h1>
-          <p className="mt-2 text-sm text-slate-500">{t("leads.subtitle")}</p>
+          <h1 className="nx-display text-3xl text-[var(--nx-text)]">{t("leads.title")}</h1>
+          <p className="mt-2 text-sm text-[var(--nx-muted)]">{t("leads.subtitle")}</p>
         </div>
         <button type="button" onClick={() => void openCreateLead()} className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">
           <Plus className="h-4 w-4" /> New lead
@@ -281,10 +281,10 @@ export default function LeadsPage() {
             <div className="mb-3 flex items-center justify-between px-1">
               <div className="flex items-center gap-2">
                 <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" />
-                <span className="text-sm font-bold text-[#2b2b35]">{t(col.labelKey)}</span>
+                <span className="text-sm font-bold text-[var(--nx-text)]">{t(col.labelKey)}</span>
               </div>
               <div className="flex items-center gap-1.5">
-                <span className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-[#6c6c78]">
+                <span className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-[var(--nx-muted)]">
                   {board[col.status]?.length ?? 0}
                 </span>
                 {col.status === "NEW" && (
@@ -323,7 +323,7 @@ export default function LeadsPage() {
                 />
               ))}
               {(board[col.status] ?? []).length === 0 && (
-                <div className="rounded-md border border-dashed border-slate-200 p-3 text-center text-xs text-slate-500">
+                <div className="rounded-md border border-dashed border-slate-200 p-3 text-center text-xs text-[var(--nx-muted)]">
                   {t("leads.empty")}
                 </div>
               )}
@@ -341,14 +341,14 @@ export default function LeadsPage() {
           >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h2 className="nx-display text-2xl text-[#17171f]">Create lead</h2>
-                <p className="mt-1 text-sm text-[#777783]">Add a contact to the WhatsApp sales pipeline.</p>
+                <h2 className="nx-display text-2xl text-[var(--nx-text)]">Create lead</h2>
+                <p className="mt-1 text-sm text-[var(--nx-muted)]">Add a contact to the WhatsApp sales pipeline.</p>
               </div>
               <button type="button" onClick={() => setCreateOpen(false)} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-xl hover:bg-[#f4f4f8]">
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <label className="mt-5 block text-sm font-semibold text-[#454550]">
+            <label className="mt-5 block text-sm font-semibold text-[var(--nx-text)]">
               Contact
               <select
                 required
@@ -365,15 +365,15 @@ export default function LeadsPage() {
             {contacts.length === 0 && (
               <p className="mt-2 text-xs text-amber-700">Create a contact first, then return to the pipeline.</p>
             )}
-            <label className="mt-4 block text-sm font-semibold text-[#454550]">
+            <label className="mt-4 block text-sm font-semibold text-[var(--nx-text)]">
               Opportunity title
               <input required maxLength={200} value={leadForm.title} onChange={(event) => setLeadForm({ ...leadForm, title: event.target.value })} placeholder="e.g. Annual support plan" className="nx-input mt-1.5" />
             </label>
-            <label className="mt-4 block text-sm font-semibold text-[#454550]">
+            <label className="mt-4 block text-sm font-semibold text-[var(--nx-text)]">
               Deal value
               <input type="number" min="0" step="0.01" value={leadForm.value} onChange={(event) => setLeadForm({ ...leadForm, value: event.target.value })} placeholder="0" className="nx-input mt-1.5" />
             </label>
-            <label className="mt-4 block text-sm font-semibold text-[#454550]">
+            <label className="mt-4 block text-sm font-semibold text-[var(--nx-text)]">
               Notes
               <textarea rows={3} maxLength={2000} value={leadForm.description} onChange={(event) => setLeadForm({ ...leadForm, description: event.target.value })} className="nx-input mt-1.5 resize-none" />
             </label>
@@ -427,7 +427,7 @@ function LeadCard({
     >
       <div className="flex items-start justify-between gap-2">
         <div className="font-bold text-slate-900">{lead.title}</div>
-        <GripVertical className="h-4 w-4 shrink-0 text-[#aaaab5]" />
+        <GripVertical className="h-4 w-4 shrink-0 text-[var(--nx-muted)]" />
       </div>
       <div className="mt-1 text-slate-600">{lead.contact.name}</div>
       <div className="mt-1 flex flex-wrap gap-1 text-slate-700">
@@ -464,18 +464,18 @@ function LeadCard({
                     : "leads.priorityMedium",
               )}
             </span>
-            <span className="text-[10px] uppercase tracking-wide text-slate-500">
+            <span className="text-[10px] uppercase tracking-wide text-[var(--nx-muted)]">
               {lead.followUpStatus}
             </span>
           </div>
           <p className="mt-2 line-clamp-3 text-slate-700">{lead.followUpMessage}</p>
           {lead.followUpDueAt && (
-            <p className="mt-2 text-[11px] text-slate-500">
+            <p className="mt-2 text-[11px] text-[var(--nx-muted)]">
               {t("leads.due", { date: new Date(lead.followUpDueAt).toLocaleString() })}
             </p>
           )}
           {lead.followUpReason && (
-            <p className="mt-1 line-clamp-2 text-[11px] italic text-slate-500">
+            <p className="mt-1 line-clamp-2 text-[11px] italic text-[var(--nx-muted)]">
               {lead.followUpReason}
             </p>
           )}
@@ -526,13 +526,13 @@ function LeadCard({
           {t("leads.sentAt", { date: new Date(lead.followUpSentAt).toLocaleString() })}
         </div>
       )}
-      <label className="mt-3 block border-t border-[#eeeef3] pt-2 text-[10px] font-semibold uppercase tracking-wide text-[#9696a3]">
+      <label className="mt-3 block border-t border-[#eeeef3] pt-2 text-[10px] font-semibold uppercase tracking-wide text-[var(--nx-muted)]">
         Move to
         <select
           value={lead.status}
           disabled={busy}
           onChange={(event) => onMove(event.target.value as LeadStatus)}
-          className="mt-1 w-full rounded-lg border border-[#e4e4eb] bg-[#fbfbfd] px-2 py-1.5 text-xs font-medium normal-case tracking-normal text-[#555560]"
+          className="mt-1 w-full rounded-lg border border-[#e4e4eb] bg-[#fbfbfd] px-2 py-1.5 text-xs font-medium normal-case tracking-normal text-[var(--nx-text)]"
         >
           {COLUMNS.map((column) => (
             <option key={column.status} value={column.status}>{t(column.labelKey)}</option>

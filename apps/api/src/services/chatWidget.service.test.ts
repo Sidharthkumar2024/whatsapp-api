@@ -96,6 +96,10 @@ describe("buildWidgetJs", () => {
     expect(js).toContain("Talk to us");
     expect(js).toContain('"side":"left"');
   });
+  it.each([["#25D366", "#000000"], ["#0b5", "#000000"], ["#0b3d2e", "#ffffff"]])("keeps the button text readable on %s", (color, text) => {
+    expect(buildWidgetJs({ ...dbWidget(), color } as Parameters<typeof buildWidgetJs>[0])).toContain(`"text":"${text}"`);
+  });
+
   it("applies the label via textContent (no markup injection)", () => {
     expect(js).toContain("s.textContent=c.label");
   });

@@ -22,6 +22,7 @@ import { api, ApiClientError } from "../../../src/lib/api";
 import { PublicProfileForm } from "../../../src/components/partner/PublicProfileForm";
 import { PartnerSmtpForm } from "../../../src/components/partner/PartnerSmtpForm";
 import { WhiteLabelLaunch } from "../../../src/components/partner/WhiteLabelLaunch";
+import { readableTextOn } from "@/lib/readableTextOn";
 
 interface Branding {
   id: string;
@@ -77,20 +78,6 @@ const DOMAIN_STATUS_LABEL: Record<string, { label: string; cls: string }> = {
   FAILED: { label: "Failed", cls: "text-rose-700 bg-rose-50 border-rose-200" },
   SUSPENDED: { label: "Suspended", cls: "text-rose-700 bg-rose-50 border-rose-200" },
 };
-
-function previewTextColor(hex: string): string {
-  if (!/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(hex)) return "#17171f";
-  const digits = hex.slice(1);
-  const pairs = digits.length === 3
-    ? Array.from(digits, (digit) => digit.repeat(2))
-    : [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4, 6)];
-  const [r, g, b] = pairs.map((pair) => {
-    const channel = Number.parseInt(pair, 16) / 255;
-    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-  });
-  const luminance = r * 0.2126 + g * 0.7152 + b * 0.0722;
-  return luminance > 0.179 ? "#000000" : "#ffffff";
-}
 
 export default function WhitelabelPage() {
   const { user, loading, signOut } = useAuth({
@@ -453,7 +440,7 @@ export default function WhitelabelPage() {
             className="overflow-hidden rounded-xl border"
             style={{ borderColor: secondaryColor, fontFamily }}
           >
-            <div className="flex items-center justify-between gap-2 px-4 py-3" style={{ backgroundColor: primaryColor, color: previewTextColor(primaryColor) }}>
+            <div className="flex items-center justify-between gap-2 px-4 py-3" style={{ backgroundColor: primaryColor, color: readableTextOn(primaryColor) }}>
               <div className="flex items-center gap-2">
                 {logoUrl ? (
                   <img src={logoUrl} alt="Logo preview" className="h-6 max-w-[8rem] object-contain" />
@@ -464,7 +451,7 @@ export default function WhitelabelPage() {
               </div>
               <span
                 className="rounded-full px-3 py-1 text-[10px] font-semibold"
-                style={{ backgroundColor: accentColor, color: previewTextColor(accentColor) }}
+                style={{ backgroundColor: accentColor, color: readableTextOn(accentColor) }}
               >
                 Upgrade
               </span>
@@ -472,7 +459,7 @@ export default function WhitelabelPage() {
             <div className="space-y-2 p-4" style={{ backgroundColor: "#ffffff" }}>
               <div className="h-2.5 w-3/4 rounded" style={{ backgroundColor: secondaryColor }} />
               <div className="h-2.5 w-1/2 rounded" style={{ backgroundColor: secondaryColor }} />
-              <span className="mt-2 inline-block rounded px-3 py-1.5 text-xs font-semibold" style={{ backgroundColor: primaryColor, color: previewTextColor(primaryColor) }}>
+              <span className="mt-2 inline-block rounded px-3 py-1.5 text-xs font-semibold" style={{ backgroundColor: primaryColor, color: readableTextOn(primaryColor) }}>
                 Primary action
               </span>
             </div>

@@ -109,3 +109,25 @@ test("the homepage stays still for people who prefer less motion", async ({ page
   }).length);
   expect(running).toBe(0);
 });
+
+test("reach figures roll into place on scroll, and stay readable without motion", async ({ page }) => {
+  await sections(page);
+  const facts = page.locator("dl").filter({ hasText: "countries use WhatsApp" });
+  const figures = facts.locator("[data-phase]");
+  await expect(figures.first()).toHaveAttribute("data-phase", "ready");
+  await facts.scrollIntoViewIfNeeded();
+  await expect(figures.first()).toHaveAttribute("data-phase", "rolling");
+  await expect(facts.locator("dd .sr-only")).toHaveText(["3,000+", "180+", "1"]);
+  // Every digit strip comes to rest on its own number, not on zero.
+  const resting = () => figures.evaluateAll((all) => all.map((figure) => [...figure.children].map((part) => {
+    const strip = part.firstElementChild;
+    if (!strip) return part.textContent;
+    const top = part.getBoundingClientRect().top;
+    return [...strip.children].find((digit) => Math.abs(digit.getBoundingClientRect().top - top) < 1)?.textContent;
+  }).join("")));
+  await expect.poll(resting).toEqual(["3,000+", "180+", "1"]);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+  await expect(figures.first()).toHaveAttribute("data-phase", "ready");
+  expect(await resting()).toEqual(["3,000+", "180+", "1"]);
+});

@@ -50,3 +50,25 @@ test("a team lead sees only menu pages and tools their role can use", async ({ p
   await page.goto("/calling");
   await expect(page).not.toHaveURL(/\/calling$/);
 });
+
+for (const theme of ["light", "dark"]) test(`the WhatsApp link and its buttons are readable in ${theme} mode`, async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript((value) => localStorage.setItem("nx-theme", value), theme);
+  await home(page, baseURL!);
+  const link = page.getByRole("region", { name: "Your WhatsApp link" });
+  await expect(link).toBeVisible();
+  if (theme === "dark") await expect(page.locator("html")).toHaveAttribute("data-portal-canvas", "dark");
+  const ratios = await link.evaluate((region) => {
+    const channels = (value: string) => value.match(/[\d.]+/g)!.slice(0, 3).map(Number);
+    const light = (value: string) => channels(value).map((v) => v / 255).map((v) => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0);
+    const box = region.lastElementChild!;
+    const back = light(getComputedStyle(box).backgroundColor);
+    return [...box.querySelectorAll("span, svg")].map((item) => {
+      const front = light(getComputedStyle(item).color);
+      return (Math.max(front, back) + 0.05) / (Math.min(front, back) + 0.05);
+    });
+  });
+  expect(ratios).toHaveLength(3);
+  for (const ratio of ratios) expect(ratio).toBeGreaterThan(4.5);
+});

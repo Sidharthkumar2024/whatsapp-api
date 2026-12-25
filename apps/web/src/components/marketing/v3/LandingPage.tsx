@@ -33,6 +33,7 @@ import { DirectMetaNotice } from "./DirectMetaNotice";
 import { Faq } from "./Faq";
 import { HeroStage } from "./HeroStage";
 import { IconField } from "./IconField";
+import { RollingFact } from "./RollingFact";
 import { LandingHeader } from "./LandingHeader";
 import { PricingCards } from "./PricingCards";
 import { SalesChatButton, SITE_LINKS, SiteFooter } from "./SiteChrome";
@@ -126,7 +127,7 @@ export function LandingPage() {
             </figure>
           </div>
           <p className={stage.sample}>Sample messages</p>
-          <dl className={stage.facts}>{[["3,000+", "customers"], ["180+", "countries use WhatsApp"], ["1", "shared inbox for your team"]].map(([value, label]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+          <dl className={stage.facts}>{[["3,000+", "customers"], ["180+", "countries use WhatsApp"], ["1", "shared inbox for your team"]].map(([value, label]) => <RollingFact key={label} value={value} label={label} />)}</dl>
           <a className={stage.source} href="https://about.fb.com/news/2025/09/introducing-message-translations-whatsapp/" target="_blank" rel="noreferrer">WhatsApp country figure: Meta, September 2025</a>
         </section>
 

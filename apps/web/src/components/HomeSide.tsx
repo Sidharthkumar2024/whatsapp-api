@@ -62,12 +62,12 @@ export function HomeNumberLink({ label, phone }: { label: string | null; phone: 
         {label && <p className="text-sm font-medium text-[#c5ddd2]">{label}</p>}
         <p className="text-lg font-semibold tabular-nums">{phone}</p>
       </div>
-      <div className="m-3 mt-0 flex items-center gap-2 rounded-xl bg-white p-2 ps-3 text-[#17352b]">
+      <div className="m-3 mt-0 flex items-center gap-2 rounded-xl bg-[var(--nx-surface)] p-2 ps-3 text-[var(--nx-text)]">
         <span className="min-w-0 flex-1 break-all text-sm">{link}</span>
-        <button type="button" onClick={() => void copy()} aria-label={copied ? "Link copied" : "Copy link"} className="grid size-9 shrink-0 place-items-center rounded-lg hover:bg-[#e8f3ed]">
+        <button type="button" onClick={() => void copy()} aria-label={copied ? "Link copied" : "Copy link"} className="grid size-9 shrink-0 place-items-center rounded-lg hover:bg-[var(--nx-brand)]/15">
           {copied ? <Check aria-hidden="true" className="size-4" /> : <Copy aria-hidden="true" className="size-4" />}
         </button>
-        <Link href="/qr-codes" aria-label="Make a QR code" className="grid size-9 shrink-0 place-items-center rounded-lg hover:bg-[#e8f3ed]"><QrCode aria-hidden="true" className="size-4" /></Link>
+        <Link href="/qr-codes" aria-label="Make a QR code" className="grid size-9 shrink-0 place-items-center rounded-lg hover:bg-[var(--nx-brand)]/15"><QrCode aria-hidden="true" className="size-4" /></Link>
       </div>
     </section>
   );

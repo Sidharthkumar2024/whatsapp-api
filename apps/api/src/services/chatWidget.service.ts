@@ -1,5 +1,6 @@
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
+import { widgetForeground } from "./webchatWidget.service";
 
 // =====================================================================
 // Embeddable WhatsApp chat widget. The tenant configures a floating button;
@@ -48,6 +49,11 @@ export function sanitizeColor(raw: string | null | undefined): string {
   return raw && /^#[0-9a-fA-F]{3,8}$/.test(raw) ? raw : "#25D366";
 }
 
+/** Black or white, whichever reads better on the chosen button color. */
+function buttonText(color: string): string {
+  return widgetForeground(color.length < 7 ? `#${[...color.slice(1, 4)].map((digit) => digit + digit).join("")}` : color);
+}
+
 /** Pure: build a wa.me click-to-chat link with an optional prefilled message. */
 export function buildWaLink(phoneNumber: string, prefilled?: string | null): string {
   const phone = sanitizePhone(phoneNumber);
@@ -64,6 +70,7 @@ export function buildWidgetJs(w: WidgetConfig): string {
     delay: w.greetingDelay ?? 0,
     circle: w.buttonShape === "circle",
     color: sanitizeColor(w.color),
+    text: buttonText(sanitizeColor(w.color)),
     side: w.position === "left" ? "left" : "right",
     // Consent box: ticking it adds the opt-in marker to the message, so the
     // chat records a "website chat button" opt-in when it arrives.
@@ -82,8 +89,8 @@ export function buildWidgetJs(w: WidgetConfig): string {
     w.style.cssText='position:fixed;bottom:20px;'+c.side+':20px;z-index:2147483000;font-family:-apple-system,Segoe UI,Roboto,sans-serif';
     var a=document.createElement('a');a.href=c.href;a.target='_blank';a.rel='noopener';
     if(c.greeting)a.title=c.greeting;
-    a.style.cssText='display:flex;align-items:center;gap:8px;background:'+c.color+';color:#fff;padding:12px 16px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.25);text-decoration:none;font-weight:600;font-size:14px;cursor:pointer';
-    a.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" fill="#fff"><path d="M12 2a10 10 0 0 0-8.6 15l-1.4 5 5.1-1.3A10 10 0 1 0 12 2zm0 18a8 8 0 0 1-4.1-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8 8 0 1 1 12 20zm4.4-6c-.2-.1-1.4-.7-1.6-.8-.2-.1-.4-.1-.6.1-.2.2-.6.8-.8 1-.1.1-.3.2-.5 0-.7-.3-1.4-.6-2-1.3-.5-.5-.8-1-.9-1.2-.1-.2 0-.4.1-.5l.4-.4.2-.3v-.4c0-.1-.6-1.4-.8-1.9-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.4 0-.6.3-.2.2-.8.8-.8 2s.8 2.3.9 2.4c.1.2 1.7 2.6 4 3.5 1.6.6 2 .5 2.4.5.5 0 1.4-.6 1.6-1.1.2-.5.2-1 .1-1.1z"/></svg>';
+    a.style.cssText='display:flex;align-items:center;gap:8px;background:'+c.color+';color:'+c.text+';padding:12px 16px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.25);text-decoration:none;font-weight:600;font-size:14px;cursor:pointer';
+    a.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15l-1.4 5 5.1-1.3A10 10 0 1 0 12 2zm0 18a8 8 0 0 1-4.1-1.1l-.3-.2-3 .8.8-2.9-.2-.3A8 8 0 1 1 12 20zm4.4-6c-.2-.1-1.4-.7-1.6-.8-.2-.1-.4-.1-.6.1-.2.2-.6.8-.8 1-.1.1-.3.2-.5 0-.7-.3-1.4-.6-2-1.3-.5-.5-.8-1-.9-1.2-.1-.2 0-.4.1-.5l.4-.4.2-.3v-.4c0-.1-.6-1.4-.8-1.9-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.4 0-.6.3-.2.2-.8.8-.8 2s.8 2.3.9 2.4c.1.2 1.7 2.6 4 3.5 1.6.6 2 .5 2.4.5.5 0 1.4-.6 1.6-1.1.2-.5.2-1 .1-1.1z"/></svg>';
     a.setAttribute('aria-label',c.label);
     if(c.circle){a.style.width='48px';a.style.height='48px';a.style.padding='0';a.style.justifyContent='center';}
     if(!c.circle&&c.label){var s=document.createElement('span');s.textContent=c.label;a.appendChild(s);}

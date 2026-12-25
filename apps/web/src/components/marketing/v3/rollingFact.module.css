@@ -1,0 +1,11 @@
+.number { display: inline-flex; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.digit { display: block; height: 1.25em; overflow: hidden; }
+.strip { display: block; transform: translateY(calc(var(--stop) * -1.25em)); }
+.strip > span { display: block; height: 1.25em; text-align: center; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .number[data-phase="ready"] .strip { transform: none; }
+  .number[data-phase="rolling"] .strip { animation: roll 1.7s cubic-bezier(.16, .84, .3, 1) both; animation-delay: calc(var(--order) * 140ms); }
+}
+
+@keyframes roll { from { transform: none; } }
