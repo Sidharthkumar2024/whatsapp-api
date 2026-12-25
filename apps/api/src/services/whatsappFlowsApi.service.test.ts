@@ -90,6 +90,23 @@ describe("syncFormToMeta", () => {
     await expect(rejected).rejects.not.toBeInstanceOf(MetaFormPublicationUnconfirmed);
   });
 
+  it("removes the draft at Meta after a rejection, but keeps an unconfirmed one", async () => {
+    mocks.tenantFindUnique.mockResolvedValue({ wabaId: "waba1", wabaAccessToken: "enc" });
+    const run = async (status: number) => {
+      const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
+        if (url.endsWith("/flows")) return Response.json({ id: "flow_123" });
+        if (url.endsWith("/publish")) return Response.json({ error: { message: "no" } }, { status });
+        return Response.json({ success: true });
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      await expect(syncFormToMeta("t1", form)).rejects.toThrow();
+      expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body)).name).toMatch(/^Lead form · [0-9a-f]{6}$/);
+      return fetchMock.mock.calls.filter(([url, init]) => init?.method === "DELETE" && url.endsWith("/flow_123")).length;
+    };
+    expect(await run(400)).toBe(1);
+    expect(await run(502)).toBe(0);
+  });
+
   it("throws when Meta rejects the Flow JSON", async () => {
     mocks.tenantFindUnique.mockResolvedValue({ wabaId: "waba1", wabaAccessToken: "enc" });
     vi.stubGlobal(

@@ -3589,3 +3589,10 @@ Meta keeps an approved sample only for review, so `sendWhatsAppTemplate` now add
 - **Reason:** Sync now asks Meta for `rejected_reason`; it never did before, so a rejected template showed no reason. Meta's live notice also carries advice, which is kept.
 - **Notices:** A reinstated template is approved again. A notice we don't know, such as locked, no longer turns a sent template into a draft. A notice reaches every workspace on that WhatsApp account, and can link a template whose submission answer was lost.
 - **Waiting templates:** Accounts with a template in review are checked every 30 minutes instead of every 12 hours, in case Meta's notice never arrives. `TEMPLATE_STATUS_SYNC_INTERVAL_MS` still changes this.
+
+## ADR-149 — WhatsApp forms follow Meta's current form rules (2026-12-25)
+
+- **Version:** Every form is built on Flow JSON 7.3. Meta no longer publishes 5.0, which one-screen forms used, so those could not be published.
+- **Length:** Meta allows 20 to 40 characters in a field label and 30 in an option. A longer question is shown in full above its field, and a longer option in its description. A screen over 50 components is refused before it reaches Meta.
+- **Policy:** A form cannot be published while it asks for card, bank or ID numbers, a PIN or a one-time code. WhatsApp's business policy forbids it.
+- **Meta side:** Form names get a short suffix there because Meta wants them unique. A draft that Meta rejects is deleted, so failed tries do not pile up. An unconfirmed publish is kept.

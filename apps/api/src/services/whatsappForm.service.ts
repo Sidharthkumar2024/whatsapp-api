@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
-import { fieldName } from "./whatsappFlowJson";
+import { buildFlowJson, fieldName, overfullScreen } from "./whatsappFlowJson";
 import { MetaFormPublicationUnconfirmed, syncFormToMeta } from "./whatsappFlowsApi.service";
 import { supportsContactMapping } from "./whatsappFormMapping";
 
@@ -116,6 +116,13 @@ export function readFormQuestions(raw: unknown): FormQuestion[] {
   return readFormScreens(raw)?.flatMap((screen) => screen.questions) ?? normalizeQuestions(raw);
 }
 
+// WhatsApp's business policy forbids asking for these. "Last 4 digits" is fine.
+const SENSITIVE_REQUEST = /\b(aadhaa?r|cvv|cvc|otp|one[- ]time (?:password|code)|(?:atm|upi|card|bank|net ?banking) (?:pin|password)|(?:credit|debit|atm|bank|payment) card (?:number|no|details?)|bank account (?:number|no|details?)|account number|pan (?:card|number|no)|passport (?:number|no)|social security|ssn|voter id|driving licen[cs]e (?:number|no))\b/i;
+
+export function asksForSensitiveData(text: string): boolean {
+  return SENSITIVE_REQUEST.test(text) && !/\b(?:last (?:4|four)|do not|don['’]t|never)\b/i.test(text);
+}
+
 /** Pure: strict validation for publishing. Returns violations ([] = valid). */
 export function validateForm(name: string, questions: FormQuestion[]): string[] {
   const errs: string[] = [];
@@ -128,6 +135,9 @@ export function validateForm(name: string, questions: FormQuestion[]): string[] 
       errs.push(`Question ${i + 1} ("${q.label || q.type}") needs at least 2 options.`);
     }
     if (DISPLAY_TYPES.includes(q.type)) return;
+    if (asksForSensitiveData(`${q.label} ${q.placeholder ?? ""}`)) {
+      errs.push(`WhatsApp does not allow asking for card, bank, ID or one-time code details. Change question ${i + 1} ("${q.label}").`);
+    }
     const key = fieldName(q.id);
     if (fieldNames.has(key)) errs.push(`Field "${q.label}" shares a response key with another field.`);
     fieldNames.add(key);
@@ -356,6 +366,8 @@ export async function setFormStatus(
   try {
     const errs = validateForm(form.name, form.questions);
     if (form.screens) errs.push(...validateScreens(form.screens));
+    const overfull = overfullScreen(buildFlowJson(form));
+    if (overfull) errs.push(`"${overfull}" has too much on one screen for WhatsApp. Move some questions to another screen.`);
     if (errs.length > 0) {
       throw new ApiError(ErrorCodes.BAD_REQUEST, 400, errs.join(" "));
     }

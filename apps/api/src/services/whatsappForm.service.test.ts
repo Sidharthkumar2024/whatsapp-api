@@ -167,6 +167,12 @@ describe("validateForm", () => {
   it("passes a valid form", () => {
     expect(validateForm("Lead", [q()])).toEqual([]);
   });
+  it("refuses to ask for card, bank, ID or one-time code details", () => {
+    const ask = (label: string) => validateForm("Lead", [{ id: "q", type: "SHORT_ANSWER", label, required: true }]);
+    for (const label of ["Aadhaar number", "Credit card number", "Enter the OTP", "PAN card", "Bank account details"]) expect(ask(label)[0]).toMatch(/does not allow/);
+    for (const label of ["Loyalty card number", "Last 4 digits of your credit card number", "Pan size", "Describe the issue. Do not share an OTP", "Order number"]) expect(ask(label)).toEqual([]);
+  });
+
   it("requires a name and at least one question", () => {
     const errs = validateForm("", []);
     expect(errs).toContain("Form name is required.");

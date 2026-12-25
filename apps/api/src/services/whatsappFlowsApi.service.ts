@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
@@ -30,12 +31,12 @@ function authHeaders(cfg: FlowsConfig) {
   return { Authorization: `Bearer ${cfg.accessToken}` };
 }
 
-/** Create an empty Flow under the WABA; returns the new flow id. */
+/** Create an empty Flow under the WABA; returns the new flow id. Meta wants every name to be different. */
 export async function createFlow(cfg: FlowsConfig, name: string): Promise<string> {
   const res = await fetch(`${GRAPH_BASE}/${cfg.wabaId}/flows`, {
     method: "POST",
     headers: { ...authHeaders(cfg), "Content-Type": "application/json" },
-    body: JSON.stringify({ name: name.slice(0, 200), categories: ["OTHER"] }),
+    body: JSON.stringify({ name: `${name.slice(0, 180).trimEnd()} · ${crypto.randomBytes(3).toString("hex")}`, categories: ["OTHER"] }),
     signal: AbortSignal.timeout(15000),
   });
   const json = (await res.json().catch(() => ({}))) as { id?: string; error?: { message?: string } };
@@ -109,6 +110,13 @@ export async function publishFlow(cfg: FlowsConfig, flowId: string): Promise<voi
   throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Meta publish failed: ${result?.error?.message ?? res.status}`);
 }
 
+/** Remove a draft Meta did not publish, so failed tries don't pile up there. */
+async function discardDraft(cfg: FlowsConfig, flowId: string): Promise<void> {
+  await fetch(`${GRAPH_BASE}/${flowId}`, {
+    method: "DELETE", headers: authHeaders(cfg), signal: AbortSignal.timeout(10000),
+  }).catch(() => undefined);
+}
+
 export type SyncResult = { skipped: "not_configured" } | { metaFlowId: string };
 
 /**
@@ -123,7 +131,13 @@ export async function syncFormToMeta(
   if (!cfg) return { skipped: "not_configured" };
 
   const flowId = await createFlow(cfg, form.name);
-  await uploadFlowJson(cfg, flowId, buildFlowJson(form));
-  await publishFlow(cfg, flowId);
+  try {
+    await uploadFlowJson(cfg, flowId, buildFlowJson(form));
+    await publishFlow(cfg, flowId);
+  } catch (error) {
+    // An unconfirmed publish may have worked, so that form must stay.
+    if (!(error instanceof MetaFormPublicationUnconfirmed)) await discardDraft(cfg, flowId);
+    throw error;
+  }
   return { metaFlowId: flowId };
 }
