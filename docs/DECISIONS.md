@@ -3650,3 +3650,21 @@ Meta keeps an approved sample only for review, so `sendWhatsAppTemplate` now add
 - **Voice:** Licensed ElevenLabs voice. Change a line in `lessons.mjs` and only that line needs a new recording. When a screen changes, record its lesson again.
 - **Honest screens:** Meta's window is explained with our own card. No film sends a message to a real person or saves a real number.
 - **Add-ons:** Extra agent seat ₹500 and extra number ₹799, before GST, one time. Business verification help (₹2,000) and Blue Tick help (₹40,000) are unchanged. The two prices come from `CUSTOMER_ADD_ON_AGENT_SEAT_PAISA` and `CUSTOMER_ADD_ON_WHATSAPP_NUMBER_PAISA`.
+
+## ADR-157 — One feature list for plans, and a sourced comparison with named platforms
+
+- **Date**: 2026-12-25
+- **Status**: Accepted
+- **Context**: Pricing showed plan sizes but not the tools inside a plan, and
+  many built features were named nowhere on the public site. The owner asked for
+  a comparison with Interakt, Wati and AiSensy.
+- **Decision**: `content/planFeatures.ts` is the one list. The landing page,
+  `/features` and `/pricing` all read it, and each item names what the business
+  must connect. Planned tools are left out, and items behind a paused Meta
+  switch disappear with it. `vendorRows()` holds the named comparison. Each
+  vendor cell comes from that vendor's pricing page on the printed date, and
+  "Not stated" is used when the page is silent. Rows where a rival is stronger
+  (unlimited agents, calling) stay in.
+- **Consequences**: This replaces ADR-089's "kinds of tools only" rule for these
+  three vendors. Their prices change, so recheck the cells and the date together.
+

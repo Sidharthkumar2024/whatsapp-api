@@ -2,6 +2,7 @@
 // chat, tools by stage, industries, plans and support. Original wording; every
 // claim maps to a feature in the product today, and demos use sample data.
 
+import { PlanFeatureNames } from "../PlanFeatureList";
 import Link from "next/link";
 import { ArrowRight, AtSign, CalendarClock, BarChart3, CheckCircle2, ClipboardList, CreditCard, FileText, Inbox, Magnet, Mail, Megaphone, MessageCircle, MousePointerClick, Phone, Repeat2, Send, ShieldCheck, ShoppingBag, Sparkles, Users, Workflow } from "lucide-react";
 import { PRODUCT_NAME } from "../../../lib/brand";
@@ -180,6 +181,12 @@ export function LandingPage() {
         <section aria-labelledby="fan-title" className={`${stage.section} ${stage.tint} overflow-x-clip`}>
           <div className={fan.head}><h2 id="fan-title">One inbox. <em>Everything around it.</em></h2><div><p>The tools your team opens every day, working from the same customer record. Scroll to bring them out.</p><small>Move your mouse to turn the bubble.</small></div></div><FanOut items={FAN} />
         </section>
+
+        <section aria-labelledby="all-tools" className={`${stage.section} ${stage.tint}`}><div className={stage.inner}>
+          <div className={stage.head}><h2 id="all-tools">Every tool, <em>in every paid plan</em></h2><p>Bigger plans add numbers, people and contacts. They don&apos;t unlock features.</p></div>
+          <PlanFeatureNames />
+          <div className="mt-10 flex flex-wrap justify-center gap-3"><Link href="/pricing#every-feature" className={stage.start}>See what each one needs<ArrowRight size={18} aria-hidden="true" /></Link><Link href="/compare" className={stage.second}>Compare platforms</Link></div>
+        </div></section>
 
         <section aria-labelledby="join-title" className={stage.section}>
           <div className={`${stage.inner} ${stage.join}`}>

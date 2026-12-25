@@ -11,6 +11,7 @@ import type { ScreenId } from "../../src/components/marketing/pages/screenCatalo
 import pages from "../../src/components/marketing/pages/pages.module.css";
 import screens from "../../src/components/marketing/pages/screens.module.css";
 import { StoryCards, StorySignup } from "../../src/components/marketing/experience/FeatureStory";
+import { PlanFeatureList } from "../../src/components/marketing/PlanFeatureList";
 import stage from "../../src/components/marketing/v3/stage.module.css";
 import { customerPortalHref } from "../../src/lib/portalLinks";
 import { publicPageMetadata } from "../../src/lib/publicSeo";
@@ -50,6 +51,10 @@ export default function FeaturesPage() {
           <StoryCards slugs={slugs} />
         </div>)}
       </section>
+      <section aria-labelledby="full-list" className={stage.section}><div className={stage.inner}>
+        <div className={stage.head}><h2 id="full-list">The full list, <em>in every paid plan</em></h2><p>Each line says what you need to connect first.</p></div>
+        <PlanFeatureList />
+      </div></section>
       <section className={`${stage.section} ${stage.tint}`}><StorySignup title="Start small, add tools later" lines={["Begin with your inbox and one number", "Build a chatbot when questions repeat", "Send campaigns to people who opted in"]} /></section>
     <ClosingBand /></MarketingPageShell>
   );

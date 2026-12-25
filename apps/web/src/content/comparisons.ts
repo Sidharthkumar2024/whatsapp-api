@@ -1,3 +1,6 @@
+import type { OptionRow } from "../components/marketing/OptionTable";
+import { isMetaPublicConnectPaused } from "../lib/metaPublicAvailability";
+
 export const COMPARISONS = [
  {slug:"aisensy",name:"AiSensy",url:"https://aisensy.com/",pricing:"https://aisensy.com/pricing",focus:"AiSensy presents WhatsApp marketing alongside Campaign, Ads and Sales agents and an AI Assistant.",checks:["Ask which agent actions are included in the chosen plan.","Review creative, audience and spend before advertising.","Test the specific store and number you intend to connect."]},
  {slug:"interakt",name:"Interakt",url:"https://www.interakt.shop/",pricing:"https://www.interakt.shop/pricing/",focus:"Interakt presents WhatsApp engagement, a shared team inbox, Shopify commerce and AI-assisted customer journeys.",checks:["Check the Shopify connection and required store permissions.","Ask about WhatsApp, Instagram and RCS availability for your account.","Confirm automation, users and charges in the selected plan."]},
@@ -22,3 +25,27 @@ export const AISENSY_PRICE_REFERENCE = {
     { ours: "Pro Plus", theirs: "Unlimited", monthly: [4999,45000], quarterly: [13499,128250], annual: [39999,486000] },
   ],
 };
+
+/** Column order: Nexadly, Interakt, Wati, AiSensy. Each vendor cell comes from
+ * that vendor's own pricing page on the date below. When the page does not say,
+ * the cell says "Not stated": silence is never shown as a missing feature. */
+export const VENDORS = ["interakt", "wati", "aisensy"] as const;
+export const VENDORS_CHECKED = "25 December 2026";
+export const VENDOR_PRICES = ["\u20b9499/month (Solo)", "\u20b92,799/month (Growth)", "\u20b92,699/month, billed quarterly (Growth)", "\u20b91,500/month (Basic)"] as const;
+
+export function vendorRows(): OptionRow[] {
+  const social = !isMetaPublicConnectPaused("social");
+  return [
+    { feature: "Free plan", cells: [["yes", "Free Forever: 1 person, 100 contacts"], ["partly", "Free trial"], ["partly", "7-day free trial"], ["yes", "Free Forever plan"]] },
+    { feature: "People included at that price", cells: [["partly", "2 on Solo, up to 25 on Pro Plus"], ["yes", "Unlimited agents"], ["partly", "3 on Growth, 5 on Pro"], ["yes", "Unlimited, with a fair-use limit of 200"]] },
+    { feature: "Shared team inbox", cells: ["yes", "yes", "yes", "unstated"] },
+    { feature: "Instagram chats", cells: [social ? ["yes", "Every paid plan; needs a Meta account"] : ["no", "Not open to customers yet"], ["yes", "Growth and Advanced"], ["yes", "Growth"], "unstated"] },
+    { feature: "Chatbot builder", cells: [["yes", "Every paid plan, with branches"], ["partly", "Basic on Growth, branches on Advanced"], ["yes", "Connected chatbots from Pro"], ["addon", "\u20b92,500/month for 5 chatbots"]] },
+    { feature: "AI agent", cells: [["yes", "Every paid plan; needs an AI key or credits"], ["addon", "Sold as an add-on"], ["yes", "1 agent and 2,000 credits a month on Growth"], ["addon", "\u20b91,350/month with 1,000 AI messages"]] },
+    { feature: "WhatsApp forms", cells: ["yes", ["yes", "Send in campaigns from Growth"], ["yes", "Forms on Pro"], ["partly", "Listed; plan not stated"]] },
+    { feature: "WhatsApp calling", cells: [["partly", "Beta, on eligible numbers"], ["yes", "Advanced"], ["yes", "Listed in the Growth inbox"], "unstated"] },
+    { feature: "Payments in the chat", cells: [["yes", "Through your own gateway"], ["yes", "Growth"], "unstated", ["partly", "Listed; plan not stated"]] },
+    { feature: "API and webhooks", cells: [["yes", "Every paid plan"], ["yes", "API from Growth"], ["partly", "API on Growth, webhooks from Pro"], ["partly", "Listed; plan not stated"]] },
+    { feature: "White label", cells: [["yes", "Your brand, domain and prices"], ["unstated", "Has a partner program"], ["unstated", "Has a reseller program"], ["unstated", "Has a partner program"]] },
+  ];
+}

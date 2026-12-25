@@ -168,7 +168,7 @@ test.describe("public pages render without auth", () => {
     await expect(page.getByRole("status").filter({ hasText: "Paid plans are temporarily unavailable" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Create free account" })).toHaveAttribute("href", /\/signup$/);
     await expect(page.getByRole("link", { name: "Talk to our support team" }).first()).toHaveAttribute("href", "/contact-us");
-    await expect(page.getByRole("table").getByRole("columnheader")).toHaveCount(2);
+    await expect(page.getByRole("region", { name: "Plan comparison" }).getByRole("columnheader")).toHaveCount(2);
   });
 
   test("WhatsApp cost calculator updates every field and keeps table scrolling inside mobile", async ({ page, baseURL }) => {

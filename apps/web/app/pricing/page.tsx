@@ -11,6 +11,8 @@ import {
   MarketingPageShell,
   SectionHeader,
 } from "../../src/components/marketing/MarketingShell";
+import { PlanFeatureList } from "../../src/components/marketing/PlanFeatureList";
+import { VendorComparison } from "../../src/components/marketing/VendorComparison";
 import { PricingComparison } from "../../src/components/marketing/PricingComparison";
 
 import { PublicPricingCatalog } from "../../src/components/marketing/PublicPricingCatalog";
@@ -93,7 +95,7 @@ export default function PricingPage() {
           <div className="mx-auto max-w-7xl">
             <SectionHeader
               align="center"
-              title="Compare core capabilities"
+              title="Compare plan sizes"
               description="Compare connected numbers, team capacity and tools across the current plans."
             />
             <div className="mt-10">
@@ -101,6 +103,17 @@ export default function PricingPage() {
             </div>
           </div>
         </section>
+
+        <section aria-labelledby="every-feature" className={`${stage.section} ${stage.tint}`}><div className={stage.inner}>
+          <div className={stage.head}><h2 id="every-feature">Everything in <em>every paid plan</em></h2><p>Solo gets the same tools as Pro Plus. Bigger plans add numbers, people, contacts and campaigns.</p></div>
+          <PlanFeatureList />
+        </div></section>
+
+        <section aria-labelledby="other-platforms" className="bg-white px-4 py-16 sm:px-6 lg:px-8"><div className="mx-auto max-w-7xl">
+          <div className={stage.head}><h2 id="other-platforms">Compared with <em>other platforms</em></h2><p>What Interakt, Wati and AiSensy publish about their own plans.</p></div>
+          <VendorComparison />
+          <p className="mt-3 text-sm"><Link href="/compare" className="font-semibold text-[#166534] underline underline-offset-4">See every comparison</Link></p>
+        </div></section>
 
         <section aria-label="Enterprise" className="bg-white px-4 pb-16 sm:px-6 lg:px-8"><div className="mx-auto max-w-7xl"><PricingPlans segment="services" /></div></section>
       </PublicPricingCatalog>

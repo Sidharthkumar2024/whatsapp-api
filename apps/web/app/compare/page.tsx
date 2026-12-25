@@ -1,7 +1,9 @@
 import { publicPageMetadata } from "../../src/lib/publicSeo";
 import Link from "next/link";
 import { COMPARISONS } from "../../src/content/comparisons";
-import { ArrowRight, Check, Minus, Wrench, X } from "lucide-react";
+import { ArrowRight } from "lucide-react";
+import { OptionTable, type OptionRow } from "../../src/components/marketing/OptionTable";
+import { VendorComparison } from "../../src/components/marketing/VendorComparison";
 import { MarketingPageShell } from "../../src/components/marketing/MarketingShell";
 import { PRODUCT_NAME } from "../../src/lib/brand";
 import { customerPortalHref } from "../../src/lib/portalLinks";
@@ -11,12 +13,10 @@ export const metadata = publicPageMetadata("/compare", "Compare WhatsApp options
 // Comparison against kinds of tools, not named products (ADR-089): every
 // cell is something that holds for the whole kind, and every PRODUCT cell
 // is a feature that exists today.
-type Mark = "yes" | "no" | "partly" | "build";
-type Cell = Mark | [Mark, string];
 
 const COLUMNS = [PRODUCT_NAME, "WhatsApp Business app", "Unofficial WhatsApp Web tools", "Cloud API on your own"] as const;
 
-const ROWS: ReadonlyArray<{ feature: string; cells: readonly [Cell, Cell, Cell, Cell] }> = [
+const ROWS: readonly OptionRow[] = [
   { feature: "Built on Meta's official platform", cells: ["yes", "yes", ["no", "Automates WhatsApp Web, which WhatsApp's terms don't allow"], "yes"] },
   { feature: "Number eligibility and messaging quality still depend on Meta", cells: ["yes", "yes", "yes", "yes"] },
   { feature: "Message customers first with approved templates", cells: ["yes", ["partly", "Broadcast lists only reach people who saved your number"], ["partly", "Bulk sends risk the number"], "yes"] },
@@ -38,26 +38,6 @@ const COSTS = [
   "Meta's message charges + your build and hosting",
 ];
 
-const MARK: Record<Mark, { label: string; Icon: typeof Check; tone: string }> = {
-  yes: { label: "Yes", Icon: Check, tone: "bg-[#e7f4dc] text-[#2e5a12]" },
-  no: { label: "No", Icon: X, tone: "bg-[#f9e3e3] text-[#8a1f1f]" },
-  partly: { label: "Partly", Icon: Minus, tone: "bg-[#fdf1d8] text-[#7a5410]" },
-  build: { label: "Build it", Icon: Wrench, tone: "bg-[#ecebff] text-[#3d3591]" },
-};
-
-function CellView({ cell }: { cell: Cell }) {
-  const [mark, note] = Array.isArray(cell) ? cell : [cell, undefined];
-  const { label, Icon, tone } = MARK[mark];
-  return (
-    <div>
-      <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${tone}`}>
-        <Icon aria-hidden="true" className="h-3.5 w-3.5" />{label}
-      </span>
-      {note && <p className="mt-1 text-xs leading-5 text-[#6c6c78]">{note}</p>}
-    </div>
-  );
-}
-
 export default function ComparePage() {
   return (
     <MarketingPageShell light>
@@ -71,65 +51,14 @@ export default function ComparePage() {
         </div>
       </section>
 
-      <section className="bg-white px-6 py-14"><div className="mx-auto max-w-7xl"><h2 className="text-3xl font-bold text-slate-950">Compare named platforms</h2><p className="mt-4 max-w-2xl text-sm leading-7 text-slate-600">Published capabilities, relevant questions and a practical test checklist. Check current plans with each provider.</p><div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">{COMPARISONS.map(c=><Link key={c.slug} href={`/compare/${c.slug}`} className="group flex flex-col rounded-[22px] border border-[#dfe7e2] bg-white p-6 transition hover:-translate-y-1 hover:border-[#8fc7a2] hover:shadow-[0_20px_44px_#14532d1f] motion-reduce:transform-none motion-reduce:transition-none"><span aria-hidden="true" className="mb-5 flex items-center gap-2 text-sm font-bold"><i className="grid size-11 place-items-center rounded-xl bg-[#15803d] not-italic text-white">N</i><span className="text-[#5b6670]">or</span><i className="grid size-11 place-items-center rounded-xl bg-[#eef1ef] not-italic text-[#1f2937]">{c.name.slice(0,1)}</i></span><h3 className="text-lg font-bold text-green-950">Nexadly vs {c.name}</h3><p className="mt-3 flex-1 text-[15px] leading-7 text-[#4b5563]">{c.focus}</p><span className="mt-5 inline-block text-sm font-semibold text-green-800">Read the comparison →</span></Link>)}</div></div></section>
+      <section aria-labelledby="vendors-title" className="bg-white px-4 pt-14 sm:px-6 lg:px-8"><div className="mx-auto max-w-7xl"><h2 id="vendors-title" className="text-3xl font-bold text-slate-950">{PRODUCT_NAME}, Interakt, Wati and AiSensy</h2><p className="mb-8 mt-4 max-w-2xl text-sm leading-7 text-slate-600">What each company publishes about its plans, side by side.</p><VendorComparison /></div></section>
+
+      <section className="bg-white px-6 py-14"><div className="mx-auto max-w-7xl"><h2 className="text-3xl font-bold text-slate-950">Look closer at one platform</h2><p className="mt-4 max-w-2xl text-sm leading-7 text-slate-600">Published capabilities, relevant questions and a practical test checklist. Check current plans with each provider.</p><div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">{COMPARISONS.map(c=><Link key={c.slug} href={`/compare/${c.slug}`} className="group flex flex-col rounded-[22px] border border-[#dfe7e2] bg-white p-6 transition hover:-translate-y-1 hover:border-[#8fc7a2] hover:shadow-[0_20px_44px_#14532d1f] motion-reduce:transform-none motion-reduce:transition-none"><span aria-hidden="true" className="mb-5 flex items-center gap-2 text-sm font-bold"><i className="grid size-11 place-items-center rounded-xl bg-[#15803d] not-italic text-white">N</i><span className="text-[#5b6670]">or</span><i className="grid size-11 place-items-center rounded-xl bg-[#eef1ef] not-italic text-[#1f2937]">{c.name.slice(0,1)}</i></span><h3 className="text-lg font-bold text-green-950">Nexadly vs {c.name}</h3><p className="mt-3 flex-1 text-[15px] leading-7 text-[#4b5563]">{c.focus}</p><span className="mt-5 inline-block text-sm font-semibold text-green-800">Read the comparison →</span></Link>)}</div></div></section>
 
       <section aria-labelledby="table-heading" className="px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
         <div className="mx-auto max-w-7xl">
           <h2 id="table-heading" className="sr-only">Side-by-side comparison</h2>
-          {/* Phones: one card per feature instead of a wide table. */}
-          <ul className="space-y-3 md:hidden">
-            {ROWS.map((row) => (
-              <li key={row.feature} className="rounded-2xl border border-[#e4e4eb] bg-white p-4">
-                <h3 className="font-bold text-[#17171f]">{row.feature}</h3>
-                <dl className="mt-3 space-y-2.5">
-                  {row.cells.map((cell, i) => (
-                    <div key={i} className={`grid grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] gap-3 rounded-xl p-2 ${i === 0 ? "bg-[#f8fbf3]" : ""}`}>
-                      <dt className={`text-sm ${i === 0 ? "font-bold text-[#34571b]" : "text-[#3f3f49]"}`}>{COLUMNS[i]}</dt>
-                      <dd><CellView cell={cell} /></dd>
-                    </div>
-                  ))}
-                </dl>
-              </li>
-            ))}
-            <li className="rounded-2xl border border-[#e4e4eb] bg-white p-4">
-              <h3 className="font-bold text-[#17171f]">What you pay</h3>
-              <dl className="mt-3 space-y-2.5">
-                {COSTS.map((c, i) => (
-                  <div key={c} className={`grid grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] gap-3 rounded-xl p-2 ${i === 0 ? "bg-[#f8fbf3]" : ""}`}>
-                    <dt className={`text-sm ${i === 0 ? "font-bold text-[#34571b]" : "text-[#3f3f49]"}`}>{COLUMNS[i]}</dt>
-                    <dd className="text-sm text-[#3f3f49]">{c}</dd>
-                  </div>
-                ))}
-              </dl>
-            </li>
-          </ul>
-          <div className="hidden overflow-x-auto rounded-[20px] border border-[#e4e4eb] bg-white md:block">
-            <table className="w-full min-w-[880px] border-collapse text-left text-sm">
-              <caption className="sr-only">Features by option</caption>
-              <thead>
-                <tr className="border-b border-[#e4e4eb] bg-[#fbfcf8]">
-                  <th scope="col" className="w-[26%] px-4 py-3 text-xs font-semibold uppercase tracking-wide text-[#6c6c78]">Feature</th>
-                  {COLUMNS.map((c, i) => (
-                    <th key={c} scope="col" className={`px-4 py-3 font-bold ${i === 0 ? "text-[#34571b]" : "text-[#17171f]"}`}>{c}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#ececf2]">
-                {ROWS.map((row) => (
-                  <tr key={row.feature} className="align-top">
-                    <th scope="row" className="px-4 py-3 font-semibold text-[#17171f]">{row.feature}</th>
-                    {row.cells.map((cell, i) => (
-                      <td key={i} className={`px-4 py-3 ${i === 0 ? "bg-[#f8fbf3]" : ""}`}><CellView cell={cell} /></td>
-                    ))}
-                  </tr>
-                ))}
-                <tr className="align-top">
-                  <th scope="row" className="px-4 py-3 font-semibold text-[#17171f]">What you pay</th>
-                  {COSTS.map((c, i) => <td key={c} className={`px-4 py-3 text-sm text-[#3f3f49] ${i === 0 ? "bg-[#f8fbf3]" : ""}`}>{c}</td>)}
-                </tr>
-              </tbody>
-            </table>
-          </div>
+          <OptionTable caption="Features by option" columns={COLUMNS} rows={ROWS} textRow={{ label: "What you pay", values: COSTS }} />
           <p className="mt-3 text-xs leading-5 text-[#6c6c78]">
             General comparison as of November 2026. Meta&apos;s products change, so check{" "}
             <a className="underline" href="https://business.whatsapp.com/products/business-platform" target="_blank" rel="noreferrer">WhatsApp Business Platform</a> for the latest.
