@@ -3714,3 +3714,17 @@ page while the button sits at the bottom, so nobody saw it.
 - `api.post/put/patch/delete` report each write to one shared card (`SaveToast`). It confirms only buttons whose words promise
   a saved result (save, create, add, delete, turn on and similar), waits for all writes of that press to finish, and shows the
   error if any failed. Send and test buttons keep their own page messages, because accepted does not mean delivered.
+
+## ADR-161: Send many template drafts to Meta at once
+
+**Date**: 2026-12-26
+
+**Problem.** Each draft had to be opened and submitted on its own.
+
+**Decision.** The Templates page has "Select all drafts" and "Send N to Meta".
+- It calls the existing `POST /templates/:id/submit` once per draft, one after another, so every check, tenant scope, claim and
+  audit entry stays per template. There is no new bulk route.
+- Only local drafts that match the current filters are sent, on every page of the list, after one confirmation.
+- A refused template is listed with its reason and stays selected; the rest continue. An account problem (no WhatsApp
+  connection, no permission, rate limit, no network) stops the run, because every remaining template would fail the same way.
+- One run sends at most 100, Meta's hourly limit for new templates on one WhatsApp account.

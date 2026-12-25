@@ -103,6 +103,16 @@ function isLocalDraft(template: Template) {
   return template.status === "DRAFT" && !template.metaTemplateId && template.approvalReason !== AWAITING_META;
 }
 
+// Meta accepts 100 new templates an hour for one WhatsApp account.
+const BULK_SUBMIT_LIMIT = 100;
+
+/** These answers will be the same for every remaining template, so sending on is pointless. */
+function stopsBulkSubmit(error: unknown) {
+  if (!(error instanceof ApiClientError)) return true;
+  return [0, 401, 403, 429].includes(error.status)
+    || /connect your whatsapp|access token|rate limit|too many|limit (was |has been )?reached/i.test(error.message);
+}
+
 function isEditableDraft(template: Template) {
   return isLocalDraft(template) && (template.templateType ?? "CUSTOM") === "CUSTOM" && template.category !== "AUTHENTICATION";
 }
@@ -155,6 +165,9 @@ function TemplatesWorkspace() {
   const [templatesLoading, setTemplatesLoading] = useState(true);
   const [performance, setPerformance] = useState<{ tenantId: string; userId: string; rows: Map<string, TemplatePerformance> } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
+  const [bulkFailures, setBulkFailures] = useState<Array<{ id: string; name: string; reason: string }>>([]);
   const [draft, setDraft] = useState(emptyDraft());
   const [statusFilter, setStatusFilter] =
     useState<(typeof STATUS_FILTERS)[number]>("ALL");
@@ -217,6 +230,9 @@ function TemplatesWorkspace() {
       return true;
     });
   }, [templates, statusFilter, categoryFilter, typeFilter, search]);
+  // Only drafts that match the current filters can be sent, so a hidden row is never submitted by surprise.
+  const visibleDrafts = visibleTemplates.filter(isLocalDraft);
+  const checkedDrafts = visibleDrafts.filter((template) => checkedIds.has(template.id));
   const pageCount = Math.max(1, Math.ceil(visibleTemplates.length / pageSize));
   const currentPage = Math.min(listPage, pageCount);
   const firstRow = (currentPage - 1) * pageSize;
@@ -276,6 +292,8 @@ function TemplatesWorkspace() {
     if (!userId || !tenantId) return;
     const controller = new AbortController();
     setTemplatesLoading(true);
+    setCheckedIds(new Set());
+    setBulkFailures([]);
     selectTemplate(null);
     void refresh(requestedDraft, controller.signal);
     return () => controller.abort();
@@ -545,6 +563,37 @@ function TemplatesWorkspace() {
     }
   }
 
+  async function submitCheckedToMeta() {
+    if (!canManageTemplates || busy || checkedDrafts.length === 0) return;
+    const queue = checkedDrafts.slice(0, BULK_SUBMIT_LIMIT);
+    if (!window.confirm(`Send ${queue.length} template${queue.length === 1 ? "" : "s"} to Meta for review? You cannot edit them here while Meta reviews them.`)) return;
+    setBusy(true);
+    setErr(null);
+    setNotice(null);
+    setBulkFailures([]);
+    const failures: Array<{ id: string; name: string; reason: string }> = [];
+    let sent = 0;
+    let stopped = false;
+    // One at a time: Meta limits how fast an account may add templates.
+    for (const [index, template] of queue.entries()) {
+      setBulkProgress({ done: index, total: queue.length });
+      try {
+        await api.post<Template>(`/api/v1/templates/${template.id}/submit`, {});
+        sent += 1;
+        setCheckedIds((current) => { const next = new Set(current); next.delete(template.id); return next; });
+      } catch (e) {
+        failures.push({ id: template.id, name: template.name, reason: e instanceof ApiClientError ? e.message : "Could not reach the server." });
+        if (stopsBulkSubmit(e)) { stopped = index < queue.length - 1; break; }
+      }
+    }
+    setBulkFailures(failures);
+    if (sent) setNotice(`Sent ${sent} template${sent === 1 ? "" : "s"} to Meta for review.`);
+    if (stopped) setErr(`Stopped after ${sent} of ${queue.length}. The rest are still selected. ${failures.at(-1)?.reason ?? ""}`.trim());
+    setBulkProgress(null);
+    await refresh();
+    setBusy(false);
+  }
+
   if (loading || !user) {
     return <PortalLoading />;
   }
@@ -666,6 +715,32 @@ function TemplatesWorkspace() {
                 </select>
               </label>
           </div>
+          {canManageTemplates && visibleDrafts.length > 0 && (
+            <div role="group" aria-label="Send drafts to Meta" className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-[var(--nx-border)] px-3 py-2.5 sm:px-4">
+              <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-sm font-medium text-[var(--nx-text)]">
+                <input type="checkbox" className="h-4 w-4 accent-[var(--ag-green-strong)]" disabled={busy}
+                  checked={checkedDrafts.length === visibleDrafts.length}
+                  ref={(input) => { if (input) input.indeterminate = checkedDrafts.length > 0 && checkedDrafts.length < visibleDrafts.length; }}
+                  onChange={(event) => setCheckedIds(event.target.checked ? new Set(visibleDrafts.map((template) => template.id)) : new Set())} />
+                Select all {visibleDrafts.length} draft{visibleDrafts.length === 1 ? "" : "s"}
+              </label>
+              {checkedDrafts.length > 0 && <>
+                <button type="button" disabled={busy} onClick={() => void submitCheckedToMeta()} className="nx-workspace-button nx-workspace-button-primary min-h-10 rounded-xl px-4">
+                  {bulkProgress ? `Sending ${bulkProgress.done + 1} of ${bulkProgress.total}…` : `Send ${Math.min(checkedDrafts.length, BULK_SUBMIT_LIMIT)} to Meta`}
+                </button>
+                {!busy && <button type="button" onClick={() => setCheckedIds(new Set())} className="nx-workspace-button min-h-10 rounded-xl px-3.5">Clear</button>}
+                {checkedDrafts.length > BULK_SUBMIT_LIMIT && <span className="text-xs text-[var(--nx-muted)]">Meta accepts {BULK_SUBMIT_LIMIT} an hour. Send the rest later.</span>}
+              </>}
+            </div>
+          )}
+          {bulkFailures.length > 0 && (
+            <div role="alert" className="border-b border-[var(--nx-border)] px-4 py-3 text-sm text-[var(--nx-text)]">
+              <p className="font-semibold">{bulkFailures.length} not sent. Fix and send again:</p>
+              <ul className="mt-1.5 max-h-48 space-y-1 overflow-y-auto">
+                {bulkFailures.map((failure) => <li key={failure.id} className="break-words"><span className="font-mono text-xs font-semibold">{failure.name}</span>: {failure.reason}</li>)}
+              </ul>
+            </div>
+          )}
           <div aria-busy={templatesLoading} className="nx-scroll max-w-full overflow-x-auto overscroll-x-contain">
             {templatesLoading && <p role="status" className="px-4 py-8 text-center text-sm text-[var(--nx-muted)]">Loading templates…</p>}
             {!templatesLoading && visibleTemplates.length === 0 && (
@@ -686,16 +761,23 @@ function TemplatesWorkspace() {
               </thead>
               <tbody className="block divide-y divide-[var(--nx-border)] md:table-row-group">
                 {listedTemplates.map((template) => <tr key={template.id} className={`grid min-w-0 grid-cols-2 items-center gap-x-3 gap-y-2 p-3 transition-colors hover:bg-[var(--nx-surface-raised)] md:table-row md:p-0 ${selectedId === template.id ? "bg-[var(--nx-live-soft)]" : ""}`}>
-                  <td className="col-span-2 min-w-0 md:max-w-[20rem] md:py-2 md:ps-4">
+                  <td className="col-span-2 min-w-0 md:max-w-[22rem] md:py-2 md:ps-4"><div className="flex min-w-0 items-center gap-1">
+                    {canManageTemplates && visibleDrafts.length > 0 && (isLocalDraft(template)
+                      ? <label className="grid h-10 w-8 shrink-0 cursor-pointer place-items-center">
+                        <input type="checkbox" aria-label={`Select ${template.name} · ${languageName(template.language)}`} className="h-4 w-4 accent-[var(--ag-green-strong)]" disabled={busy}
+                          checked={checkedIds.has(template.id)}
+                          onChange={(event) => { const on = event.target.checked; setCheckedIds((current) => { const next = new Set(current); if (on) next.add(template.id); else next.delete(template.id); return next; }); }} />
+                      </label>
+                      : <span aria-hidden="true" className="w-8 shrink-0" />)}
                     <button type="button" aria-haspopup="dialog" disabled={busy}
                       onClick={(event) => openTemplate(template, "details", event.currentTarget)}
-                      className="block w-full rounded-lg px-1 py-1 text-start focus-visible:outline-[var(--ag-green-strong)]">
+                      className="block min-w-0 flex-1 rounded-lg px-1 py-1 text-start focus-visible:outline-[var(--ag-green-strong)]">
                       <span className="block break-all font-mono text-xs font-semibold text-[var(--nx-text)]">{template.name}</span>
                       {performanceRows && <span className="mt-0.5 block text-xs tabular-nums text-[var(--nx-muted)]">
                         {(performanceRows.get(template.id)?.sent ?? 0).toLocaleString()} sent
                       </span>}
                     </button>
-                  </td>
+                  </div></td>
                   <td className="md:p-3"><span className="sr-only">Category </span><TemplateCategoryBadge category={template.category} /></td>
                   <td className="text-xs text-[var(--nx-muted)] md:p-3"><span className="sr-only">Type </span>{templateFormat(template)}</td>
                   <td className="text-xs text-[var(--nx-muted)] md:p-3"><span className="sr-only">Language </span>{languageName(template.language)}</td>
