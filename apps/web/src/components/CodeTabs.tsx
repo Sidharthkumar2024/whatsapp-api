@@ -52,7 +52,7 @@ export function CodeTabs({ curl }: { curl: string }) {
   }
 
   return (
-    <div className="min-w-0 overflow-hidden rounded-lg bg-slate-900">
+    <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg bg-slate-900">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700 px-2 py-1.5">
         <div role="group" aria-label="Example language" className="flex flex-wrap gap-0.5">
           {SAMPLE_LANGUAGES.map((l) => (
@@ -67,7 +67,7 @@ export function CodeTabs({ curl }: { curl: string }) {
           {copyState === "copied" ? "Copied" : "Copy"}
         </button>
       </div>
-      <pre tabIndex={0} aria-label={`${language} example`} className="overflow-x-auto p-3 text-[12.5px] leading-relaxed text-slate-100">
+      <pre tabIndex={0} aria-label={`${language} example`} className="flex-1 overflow-x-auto p-3 text-[12.5px] leading-relaxed text-slate-100">
         <code>{code}</code>
       </pre>
       <span role="status" className={copyState === "error" ? "block px-3 pb-2 text-xs text-slate-300" : "sr-only"}>

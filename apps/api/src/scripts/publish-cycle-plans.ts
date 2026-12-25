@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { prisma, Prisma } from "@nexaflow/db";
-import { CYCLE_PRICES, CYCLE_TERMS, LIFETIME_OFFER, cyclePlanId } from "../services/customerCycleCatalog";
+import { CYCLE_PRICES, CYCLE_TERMS, cyclePlanId } from "../services/customerCycleCatalog";
 import { selectCurrentCustomerCatalogPlans } from "../services/customerCatalogRevision";
 import { lockCustomerPlanCatalog } from "../services/customerPlanLock.service";
 import { verifyCustomerCatalogSelector } from "../services/customerCatalogCompatibility";
@@ -16,16 +16,9 @@ function planRows(plans: Prisma.PlanGetPayload<object>[]) {
   return (Object.keys(CYCLE_TERMS) as PlanName[]).flatMap(name => {
     // Channel and connector rules set by Super Admin carry over from the plan on sale today.
     const source = current.find(p => p.name === name);
-    const periods = Object.entries(CYCLE_PRICES[name]).map(([billingCycle, priceInPaisa]) => ({
-      id: cyclePlanId(name, billingCycle), billingCycle: billingCycle as string, priceInPaisa: priceInPaisa as number, displayName: CYCLE_TERMS[name].displayName as string,
-    }));
-    if (name === LIFETIME_OFFER.name) {
-      const { id, billingCycle, priceInPaisa, displayName } = LIFETIME_OFFER;
-      periods.push({ id, billingCycle, priceInPaisa, displayName });
-    }
-    return periods.map(period => ({
+    return Object.entries(CYCLE_PRICES[name]).map(([billingCycle, priceInPaisa]) => ({
       ...CYCLE_TERMS[name],
-      ...period, name, description: null,
+      id: cyclePlanId(name, billingCycle), name, billingCycle, priceInPaisa, description: null,
       messageQuota: source?.messageQuota ?? 1_000_000,
       aiCreditsPerMonth: source?.aiCreditsPerMonth ?? 0,
       entitlements: source?.entitlements ?? null,
@@ -39,13 +32,16 @@ async function publish(tx: Prisma.TransactionClient, apply?: { userId: string; e
   const plans = await tx.plan.findMany({ orderBy: { id: "asc" } });
   const existing = (id: string) => plans.find(p => p.id === id);
   let rows = planRows(plans);
-  for (const row of rows) {
-    const p = existing(row.id);
-    if (p && (p.name !== row.name || p.billingCycle !== row.billingCycle || p.priceInPaisa !== row.priceInPaisa))
-      throw new Error("Published cycle prices differ.");
+  if (rows.every(row => existing(row.id))) {
+    for (const row of rows) {
+      const p = existing(row.id)!;
+      if (p.name !== row.name || p.billingCycle !== row.billingCycle || p.priceInPaisa !== row.priceInPaisa)
+        throw new Error("Published cycle prices differ.");
+    }
+    rows = [];
+  } else {
+    selectCurrentCustomerCatalogPlans([...plans, ...rows]);
   }
-  rows = rows.filter(row => !existing(row.id));
-  selectCurrentCustomerCatalogPlans([...plans, ...rows]);
 
   const tiers = await tx.partnerTier.findMany({ orderBy: { code: "asc" } });
   const tierChanges = PARTNER_TIER_TERMS.flatMap<TierChange>(({ code, create, previous, next }) => {

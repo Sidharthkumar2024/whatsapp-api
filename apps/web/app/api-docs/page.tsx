@@ -321,7 +321,7 @@ function methodColor(m: string): string {
     case "GET":
       return "bg-emerald-100 text-emerald-800";
     case "POST":
-      return "bg-emerald-100 text-emerald-800";
+      return "bg-sky-100 text-sky-800";
     case "PATCH":
       return "bg-amber-100 text-amber-800";
     default:
@@ -329,7 +329,8 @@ function methodColor(m: string): string {
   }
 }
 
-function CodeBlock({ code }: { code: string }) {
+/** Same frame as the language tabs, so a request and its response line up. */
+function CodeBlock({ code, label }: { code: string; label: string }) {
   const [copyState, setCopyState] = useState<"idle" | "copied" | "error">("idle");
 
   async function copy() {
@@ -342,18 +343,17 @@ function CodeBlock({ code }: { code: string }) {
   }
 
   return (
-    <div className="relative min-w-0">
-      <button
-        type="button"
-        onClick={() => void copy()}
-        className="absolute right-2 top-2 min-h-11 rounded-lg border border-slate-500 bg-slate-800 px-3 text-xs font-semibold text-slate-100 hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-      >
-        {copyState === "copied" ? "Copied" : "Copy"}
-      </button>
-      <pre className="overflow-x-auto rounded-lg bg-slate-900 p-3 pt-16 text-[12.5px] leading-relaxed text-slate-100">
+    <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg bg-slate-900">
+      <div className="flex items-center justify-between gap-2 border-b border-slate-700 px-2 py-1.5">
+        <span className="px-2.5 text-xs font-semibold text-slate-300">{label}</span>
+        <button type="button" onClick={() => void copy()} className="nx-workspace-button min-h-11 md:min-h-8 rounded-lg px-3 text-xs">
+          {copyState === "copied" ? "Copied" : "Copy"}
+        </button>
+      </div>
+      <pre tabIndex={0} aria-label={label} className="flex-1 overflow-x-auto p-3 text-[12.5px] leading-relaxed text-slate-100">
         <code>{code}</code>
       </pre>
-      <span role="status" className={copyState === "error" ? "mt-1 block text-xs text-slate-600" : "sr-only"}>
+      <span role="status" className={copyState === "error" ? "block px-3 pb-2 text-xs text-slate-300" : "sr-only"}>
         {copyState === "copied" ? "Copied to clipboard." : copyState === "error" ? "Clipboard unavailable. Select the code to copy it manually." : ""}
       </span>
     </div>
@@ -367,15 +367,15 @@ function ParamTable({ title, params }: { title: string; params: Param[] }) {
         {title}
       </div>
       <div className="overflow-x-auto rounded-lg border border-slate-200">
-        <table className="w-full text-left text-sm">
+        <table className="w-full text-left text-sm sm:table-fixed">
           <tbody className="divide-y divide-slate-100">
             {params.map((p) => (
               <tr key={p.name}>
-                <td className="whitespace-nowrap px-3 py-2 font-mono text-[13px] text-slate-800">
+                <td className="whitespace-nowrap px-3 py-2 align-top font-mono text-[13px] text-slate-800 sm:w-48">
                   {p.name}
                   {p.required && <span className="ml-1 text-red-500">*</span>}
                 </td>
-                <td className="whitespace-nowrap px-3 py-2 font-mono text-[12px] text-slate-500">
+                <td className="whitespace-nowrap px-3 py-2 align-top font-mono text-[12px] text-slate-500 sm:w-28">
                   {p.type}
                 </td>
                 <td className="px-3 py-2 text-slate-600">{p.note}</td>
@@ -404,11 +404,10 @@ export default function ApiDocsPage() {
         <p className="text-sm font-semibold text-[var(--ag-green-strong)]">Developer</p>
         <h1 className="nx-display mt-1 text-3xl font-semibold tracking-tight text-[var(--nx-text)]">API reference</h1>
         <p className="mt-1 max-w-2xl text-sm text-slate-600">
-          Programmatic access to contacts, leads, conversations, template
-          messaging and chatbot flows. Try the read-only API key check before sending a message.
+          Read and update contacts, leads and conversations, send messages and start chatbot flows from your own software.
+          Start with the API key check: it reads only.
         </p>
-        <p className="mt-3 max-w-3xl text-sm leading-6 text-[var(--nx-muted)]">This reference covers workspace-key endpoints under <code>/api/public/v1</code>. SMS and email campaigns, Instagram reply bindings and YouTube publishing or bots use signed-in dashboard workflows. Internal <code>/api/v1</code> routes are not public API-key operations; follow Channel workflow guides for setup.</p>
-        <p className="mt-3 max-w-3xl text-sm leading-6 text-[var(--nx-muted)]">Home → Connect now starts customer Meta authorization; a workspace key cannot replace it. Phone registration and the customer&apos;s own Meta payment method remain separate checks. Facebook/Instagram publishing does not connect DM/Messenger bots. YouTube publishing, comments and live chat each require their documented channel consent; External Testing access is not provider verification.</p>
+        <p className="mt-2 max-w-2xl text-sm text-[var(--nx-muted)]">Internal <code>/api/v1</code> routes are not public API-key operations. SMS, email, Instagram and YouTube are set up in the dashboard; see Channel workflow guides.</p>
         <nav aria-label="API reference resources" className="mt-4 grid gap-2 md:grid-cols-2 xl:grid-cols-3">
           {REFERENCE_RESOURCES.filter((resource) => !resource.ownerOnly || user.role === "BUSINESS_ADMIN").map(({ href, label, icon: Icon }) => (
             <Link key={href} href={href} className="flex min-h-12 min-w-0 items-center gap-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2 text-sm font-semibold text-[var(--nx-text)] transition-colors hover:border-[var(--nx-border-strong)] hover:bg-[var(--nx-surface-raised)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ag-green-strong)]">
@@ -431,20 +430,21 @@ export default function ApiDocsPage() {
 
       {/* Getting started */}
       <section id="authentication" aria-label="Authentication" className="mb-8 grid scroll-mt-24 gap-4 lg:grid-cols-2">
-        <div className="min-w-0 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
-          <h2 className="text-sm font-semibold text-slate-900">Base URL</h2>
+        <div className="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+          <h2 className="text-base font-semibold text-slate-900">Base URL</h2>
           <p className="mt-1 text-sm text-slate-600">Append the endpoint path to this base URL.</p>
-          <div className="mt-2">
-            <CodeBlock code={BASE} />
+          <div className="mt-3 flex flex-1">
+            <CodeBlock label="Base URL" code={BASE} />
           </div>
         </div>
-        <div className="min-w-0 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
-          <h2 className="text-sm font-semibold text-slate-900">Authentication</h2>
+        <div className="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+          <h2 className="text-base font-semibold text-slate-900">Authentication</h2>
           <p className="mt-1 text-sm text-slate-600">
             Send your key on every request, using either header:
           </p>
-          <div className="mt-2">
+          <div className="mt-3 flex flex-1">
             <CodeBlock
+              label="Header"
               code={`Authorization: Bearer <API_KEY>\n# or\nX-NexaFlow-API-Key: <API_KEY>`}
             />
           </div>
@@ -452,8 +452,8 @@ export default function ApiDocsPage() {
       </section>
 
       {/* Conventions */}
-      <section className="mb-8 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
-        <h2 className="text-sm font-semibold text-slate-900">Conventions</h2>
+      <section className="mb-8 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+        <h2 className="text-base font-semibold text-slate-900">Conventions</h2>
         <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-600">
           <li>
             Every response is wrapped as{" "}
@@ -508,7 +508,7 @@ export default function ApiDocsPage() {
             {g.endpoints.map((e) => (
               <article
                 key={`${e.method} ${e.path}`}
-                className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm"
+                className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-5"
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <span
@@ -517,23 +517,17 @@ export default function ApiDocsPage() {
                     {e.method}
                   </span>
                   <code className="font-mono text-sm text-slate-800">{e.path}</code>
-                  <span className="text-sm font-medium text-slate-500">— {e.title}</span>
+                  <span className="text-sm font-medium text-slate-600">{e.title}</span>
                 </div>
                 <p className="mt-2 text-sm text-slate-600">{e.desc}</p>
                 {e.query && <ParamTable title="Query parameters" params={e.query} />}
                 {e.body && <ParamTable title="Body parameters" params={e.body} />}
-                <div className="mt-3 grid gap-3 lg:grid-cols-2">
-                  <div className="min-w-0">
-                    <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      Example request
-                    </div>
+                <div className="mt-3 grid gap-3 xl:grid-cols-2">
+                  <div className="flex min-w-0" role="group" aria-label="Example request">
                     <CodeTabs curl={e.curl} />
                   </div>
-                  <div className="min-w-0">
-                    <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      Example response
-                    </div>
-                    <CodeBlock code={e.response} />
+                  <div className="flex min-w-0">
+                    <CodeBlock label="Example response" code={e.response} />
                   </div>
                 </div>
               </article>
@@ -542,8 +536,8 @@ export default function ApiDocsPage() {
         </section>
       ))}
 
-      <section id="errors" aria-labelledby="api-errors-heading" className="mb-8 scroll-mt-24 rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
-        <h2 id="api-errors-heading" className="text-sm font-semibold text-slate-900">Error codes</h2>
+      <section id="errors" aria-labelledby="api-errors-heading" className="mb-8 scroll-mt-24 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+        <h2 id="api-errors-heading" className="text-lg font-semibold text-slate-900">Error codes</h2>
         <p className="mt-1 text-sm text-slate-600">Branch on <code className="rounded bg-slate-100 px-1 font-mono text-[12px]">error.code</code>; the message is for people and may change.</p>
         <div className="mt-3 overflow-x-auto rounded-lg border border-slate-200">
           <table className="w-full min-w-[560px] text-left text-sm">
@@ -581,7 +575,7 @@ export default function ApiDocsPage() {
         </ul>
         {user.role === "BUSINESS_ADMIN" && <Link href="/webhooks" className={`${SECTION_LINK} mt-3 max-w-full`}>Manage outgoing webhooks and delivery logs</Link>}
         <div className="mt-3">
-          <CodeBlock code={VERIFY_WEBHOOK} />
+          <CodeBlock label="Check the signature (Node.js)" code={VERIFY_WEBHOOK} />
         </div>
       </section>
     </DashboardShell>

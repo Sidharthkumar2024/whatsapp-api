@@ -406,17 +406,17 @@ export const LEARN_GUIDES: readonly Guide[] = LEARN_TOPICS.flatMap(({ guides }) 
   .map((guide) => ({ ...guide, details: GUIDE_DETAILS[guide.id] ?? guide.details }));
 
 export const LEARN_CATEGORIES = [
-  { id: "getting-started", title: "Getting started", guideIds: ["first-conversation", "account", "subscription", "support-ticket", "mobile"] },
+  { id: "getting-started", title: "Getting started", guideIds: ["first-conversation", "account", "security", "subscription", "support-ticket", "mobile"] },
   { id: "connect-number", title: "Connect your number", guideIds: ["meta-whatsapp-connect", "numbers"] },
-  { id: "inbox-team", title: "Inbox & team", guideIds: ["team", "first-conversation", "support-agent", "bookings", "connected-channels", "whatsapp-calling"] },
+  { id: "inbox-team", title: "Inbox & team", guideIds: ["team", "first-conversation", "support-agent", "quick-replies", "bookings", "connected-channels", "whatsapp-calling"] },
   { id: "contacts-audience", title: "Contacts & audience", guideIds: ["contacts-and-audience", "contact-groups", "lead-sources"] },
   { id: "templates", title: "Templates", guideIds: ["templates"] },
-  { id: "campaigns-analytics", title: "Campaigns & analytics", guideIds: ["campaigns", "drip-sequences", "reports"] },
+  { id: "campaigns-analytics", title: "Campaigns & analytics", guideIds: ["campaigns", "safe-sending", "drip-sequences", "reports"] },
   { id: "automation", title: "Automation & chatbot builder", guideIds: ["greetings-and-away", "chatbot-builder", "auto-reminders", "instagram-dm-chatbots", "comment-to-dm", "youtube-comment-replies", "youtube-live-chat"] },
   { id: "whatsapp-flows", title: "WhatsApp Flows", guideIds: ["whatsapp-forms"] },
-  { id: "ai-knowledge", title: "AI & knowledge base", guideIds: ["knowledge-base", "ai-receptionist", "vani", "ai-voice-preview"] },
+  { id: "ai-knowledge", title: "AI & knowledge base", guideIds: ["knowledge-base", "ai-receptionist", "vani", "ai-apps", "ai-voice-preview"] },
   { id: "sales-pipeline", title: "Sales pipeline", guideIds: ["sales-pipeline"] },
-  { id: "commerce-payments", title: "Commerce & payments", guideIds: ["commerce", "shopify-commerce"] },
+  { id: "commerce-payments", title: "Commerce & payments", guideIds: ["commerce", "payment-links", "shopify-commerce"] },
   { id: "integrations", title: "Integrations", guideIds: ["integrations", "shopify-commerce", "connected-channels", "comment-to-dm"] },
   { id: "growth-tools", title: "Growth tools", guideIds: ["growth-tools"] },
   { id: "marketing-channels", title: "SMS, email & social publishing", guideIds: ["sms-marketing", "email-marketing", "social-publishing"] },

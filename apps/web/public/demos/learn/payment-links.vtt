@@ -1,0 +1,19 @@
+WEBVTT
+
+00:00:00.003 --> 00:00:06.499
+In this lesson, you connect a payment gateway and collect money in a chat.
+
+00:00:06.499 --> 00:00:14.029
+Open Commerce, then Payments. Choose the gateway you already use, and press Connect.
+
+00:00:14.029 --> 00:00:20.631
+Use your own account. The customer pays you directly, and the money goes to your bank.
+
+00:00:20.631 --> 00:00:28.747
+After that, send a payment link from the inbox, or add a payment step to your chatbot.
+
+00:00:28.747 --> 00:00:35.227
+With the payment webhook connected, the order changes to paid by itself.
+
+00:00:35.227 --> 00:00:39.519
+Try it once with a small amount.

@@ -83,7 +83,7 @@ test("Docs and Learn surface delivered workflow guides without implying live pro
     return url.origin === origin ? route.continue() : route.abort();
   });
   await page.goto("/docs");
-  await expect(page.getByRole("heading", { name: "Set up a real customer workflow." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Guides by channel" })).toBeVisible();
   for (const id of ["connected-channels", "shopify-commerce", "comment-to-dm"]) await expect(page.locator(`a[href="/learn/guide/${id}"]`)).toBeVisible();
   await page.goto("/learn");
   const navigation = page.getByRole("navigation", { name: "Product workflow guides" });

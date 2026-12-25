@@ -11,12 +11,12 @@ const out = `${web}public/demos/learn`;
 mkdirSync(out, { recursive: true });
 
 // Which guide each film belongs to (its own id unless listed) and where it is shown.
-const GUIDE = { "create-account": "account", "connect-whatsapp": "meta-whatsapp-connect", "team-inbox": "first-conversation", "invite-team": "team", contacts: "contacts-and-audience", chatbot: "chatbot-builder", "ai-agent": "knowledge-base", catalog: "commerce", "plans-billing": "subscription", "developer-api": "api" };
+const GUIDE = { "create-account": "account", "connect-whatsapp": "meta-whatsapp-connect", "team-inbox": "first-conversation", "invite-team": "team", contacts: "contacts-and-audience", chatbot: "chatbot-builder", "ai-agent": "knowledge-base", catalog: "commerce", "plans-billing": "subscription", "developer-api": "api", "business-hours": "greetings-and-away", sms: "sms-marketing", email: "email-marketing", "social-posts": "social-publishing", youtube: "youtube-publishing", "whatsapp-calls": "whatsapp-calling" };
 const GROUPS = [
-  ["start", ["create-account", "connect-whatsapp", "invite-team", "plans-billing", "support-ticket"]],
-  ["inbox", ["team-inbox", "support-agent", "contacts", "contact-groups", "bookings", "sales-pipeline", "reports"]],
-  ["marketing", ["templates", "campaigns", "drip-sequences", "comment-to-dm", "growth-tools", "lead-sources", "catalog"]],
-  ["automation", ["chatbot", "whatsapp-forms", "ai-agent", "ai-receptionist", "vani", "auto-reminders", "integrations", "developer-api"]],
+  ["start", ["create-account", "connect-whatsapp", "invite-team", "security", "plans-billing", "support-ticket"]],
+  ["inbox", ["team-inbox", "support-agent", "quick-replies", "business-hours", "whatsapp-calls", "contacts", "contact-groups", "bookings", "sales-pipeline", "reports"]],
+  ["marketing", ["templates", "campaigns", "safe-sending", "drip-sequences", "sms", "email", "social-posts", "youtube", "comment-to-dm", "growth-tools", "lead-sources", "catalog", "payment-links"]],
+  ["automation", ["chatbot", "whatsapp-forms", "ai-agent", "ai-receptionist", "vani", "ai-apps", "auto-reminders", "integrations", "developer-api"]],
   ["partners", ["partner-customers", "partner-pricing", "partner-support", "white-label", "white-label-domain"]],
 ];
 

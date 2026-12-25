@@ -114,7 +114,6 @@ import partnerAndroidAppRoutes from "./partner-android-app.routes";
 import { partnerCustomerWhatsAppConnectionRouter } from "./customer-whatsapp-connection.routes";
 import { lockTenantPlans } from "../services/customerPlanCheckout.service";
 
-const notLifetime = { billingCycle: { not: "lifetime" } };
 const router = Router();
 
 router.use(
@@ -354,7 +353,6 @@ function tenantLimitDataFromPlan(plan: {
 // Partner onboarding uses the same SuperAdmin-managed plan catalog as the
 // public pricing page. This keeps reseller-created customers on the same
 // limits, campaign quotas, AI credits, and billing cycles shown elsewhere.
-// The lifetime sale is for direct customers; partner accounts are charged by the year.
 router.get(
   "/plans",
   requirePermission(Permissions.CLIENT_CREATE),
@@ -363,7 +361,6 @@ router.get(
     try {
       await assertPartnerTenant(req.tenantId!);
       const plans = await prisma.plan.findMany({
-        where: notLifetime,
         orderBy: [{ priceInPaisa: "asc" }, { name: "asc" }],
       });
 
@@ -781,7 +778,7 @@ router.post(
       const partner = await assertPartnerTenant(req.tenantId!);
       const body = createCustomerSchema.parse(req.body);
       const selectedPlan = body.planId
-        ? await prisma.plan.findFirst({ where: { id: body.planId, ...notLifetime } })
+        ? await prisma.plan.findUnique({ where: { id: body.planId } })
         : null;
       if (body.planId && !selectedPlan) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Plan not found.");
@@ -1042,7 +1039,7 @@ router.get("/program/signup-plan", requirePartnerCapability(PartnerCapabilities.
     const [row, effective, plans] = await Promise.all([
       prisma.tenant.findUnique({ where: { id: partner.id }, select: { partnerSignupPlanId: true } }),
       signupPlanFor(partner.id),
-      prisma.plan.findMany({ where: notLifetime, orderBy: [{ priceInPaisa: "asc" }, { name: "asc" }], select: { id: true, displayName: true, partnerLevel: true } }),
+      prisma.plan.findMany({ orderBy: [{ priceInPaisa: "asc" }, { name: "asc" }], select: { id: true, displayName: true, partnerLevel: true } }),
     ]);
     res.json({ success: true, data: { chosenPlanId: row?.partnerSignupPlanId ?? null, effectivePlanId: effective?.id ?? null, plans } });
   } catch (err) {
@@ -1054,7 +1051,7 @@ router.put("/program/signup-plan", requirePartnerCapability(PartnerCapabilities.
   try {
     const partner = await assertPartnerTenant(req.tenantId!);
     const { planId } = z.object({ planId: z.string().min(1).max(40).nullable() }).strict().parse(req.body);
-    if (planId && !(await prisma.plan.findFirst({ where: { id: planId, ...notLifetime }, select: { id: true } }))) {
+    if (planId && !(await prisma.plan.findUnique({ where: { id: planId }, select: { id: true } }))) {
       throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Plan not found.");
     }
     await prisma.tenant.update({ where: { id: partner.id }, data: { partnerSignupPlanId: planId } });
@@ -1148,7 +1145,7 @@ router.patch(
           select: customerPortfolioSelect,
         });
         if (!customer) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Customer not found.");
-        const plan = await tx.plan.findFirst({ where: { id: body.planId, ...notLifetime } });
+        const plan = await tx.plan.findUnique({ where: { id: body.planId } });
         if (!plan) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Plan not found.");
 
         const activeSubscription = customer.subscriptions[0] ?? null;

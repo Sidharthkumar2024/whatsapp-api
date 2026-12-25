@@ -37,7 +37,6 @@ import { IconField } from "./IconField";
 import { RollingFact } from "./RollingFact";
 import { LandingHeader } from "./LandingHeader";
 import { PricingCards } from "./PricingCards";
-import { SaleOfferPopup } from "./SaleOffer";
 import { SalesChatButton, SITE_LINKS, SiteFooter } from "./SiteChrome";
 import styles from "./landing.module.css";
 import stage from "./stage.module.css";
@@ -198,7 +197,7 @@ export function LandingPage() {
 
         <IndustryWall />
         <section id="reels" aria-labelledby="reels-title" className={`${stage.section} ${stage.tint} scroll-mt-20 overflow-x-clip`}>
-          <div className={stage.inner}><div className={stage.head}><h2 id="reels-title">Short lessons <em>in Hindi</em></h2><p>Six reels, each about one everyday task.</p></div><ReelSlider /></div>
+          <div className={stage.inner}><div className={stage.head}><h2 id="reels-title">Learn it <em>in a minute</em></h2><p>Short films of the real product, one task each. <Link href="/learn" className="font-semibold text-[#166534] underline underline-offset-4">See all lessons</Link></p></div><ReelSlider /></div>
         </section>
         <ProofBand />
         {/* Pricing */}
@@ -246,7 +245,6 @@ export function LandingPage() {
       <DirectMetaNotice />
       <SiteFooter />
       <SalesChatButton />
-      <SaleOfferPopup />
     </div></ProofProvider>
   );
 }

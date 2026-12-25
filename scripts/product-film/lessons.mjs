@@ -377,4 +377,127 @@ export const LESSONS = [
     },
     outro: async ({ say }) => { await say("Quick answers keep customers with you."); },
   },
+  {
+    id: "quick-replies", title: "Save quick replies", label: "Quick replies", person: "owner", start: "/canned-replies",
+    intro: async ({ say }) => { await say("In this lesson, you save answers your team types every day."); },
+    run: async ({ button, page, wait, point, click, type, say, spokenOut }) => {
+      await say("Open Quick replies and press New quick reply."); await click(button("New quick reply")); await wait(0.6); await spokenOut();
+      await say("Give it a short name, then write the full answer."); await type(page.getByPlaceholder("Opening hours"), "Delivery time", 30); await type(page.getByLabel("Shortcut", { exact: true }), "delivery", 30); await type(page.getByLabel("Message 1", { exact: true }), "We deliver in 3 to 5 days. You get a tracking link on WhatsApp.", 30); await spokenOut();
+      await say("In a chat, type a slash and the short name. The full answer appears, and you can change it before you send."); await spokenOut();
+      await say("Have a list already? Import brings it in, and Export saves a copy."); await page.keyboard.press("Escape"); await wait(0.4); await point(button("Export")).catch(() => undefined);
+    },
+    outro: async ({ say }) => { await say("Start with your price, address and delivery answers."); },
+  },
+  {
+    id: "business-hours", title: "Set hours and away messages", label: "Business hours", person: "owner", start: "/settings/business-hours",
+    intro: async ({ say }) => { await say("In this lesson, you set your hours, and greet people when you are closed."); },
+    run: async ({ page, wait, open, point, click, type, wheel, moveTo, say, spokenOut }) => {
+      await say("Choose your time zone, and tick the days you are open."); await moveTo(560, 420); await wheel(200, 1); await spokenOut();
+      await say("Add holidays below, so nobody waits for a reply on a closed day."); await wheel(620, 1.6); await spokenOut();
+      await say("Now open Welcome and away messages. Write a welcome for people who message you the first time."); await open("/settings/auto-replies", true); await type(page.locator("textarea").first(), "Hi! Thanks for messaging Urban Loom. How can we help?", 34); await spokenOut();
+      await say("Write an away message for closed hours, switch it on and save."); await type(page.locator("textarea").nth(1), "We are closed now. We reply after 9 in the morning.", 34); await click(page.getByRole("switch", { name: "Away message" })); await wait(0.3); await point(page.getByRole("button", { name: "Save away message" }));
+    },
+    outro: async ({ say }) => { await say("Customers now know when to expect you."); },
+  },
+  {
+    id: "payment-links", title: "Take payments in a chat", label: "Payments", person: "owner", start: "/commerce/payments",
+    intro: async ({ say }) => { await say("In this lesson, you connect a payment gateway and collect money in a chat."); },
+    run: async ({ page, wait, point, wheel, moveTo, say, spokenOut }) => {
+      await say("Open Commerce, then Payments. Choose the gateway you already use, and press Connect."); await wait(0.4); await point(page.getByRole("link", { name: /Connect/ }).first()); await spokenOut();
+      await say("Use your own account. The customer pays you directly, and the money goes to your bank."); await moveTo(700, 420); await spokenOut();
+      await say("After that, send a payment link from the inbox, or add a payment step to your chatbot."); await wheel(320, 1.4); await spokenOut();
+      await say("With the payment webhook connected, the order changes to paid by itself.");
+    },
+    outro: async ({ say }) => { await say("Try it once with a small amount."); },
+  },
+  {
+    id: "sms", title: "Send an SMS campaign", label: "SMS marketing", person: "owner", start: "/sms",
+    intro: async ({ say }) => { await say("In this lesson, you send text messages from Nexadly."); },
+    run: async ({ page, button, wait, click, type, wheel, say, spokenOut }) => {
+      await say("Open Provider settings first, and connect the SMS company you use."); await click(button("Provider settings")); await wait(0.8); await spokenOut();
+      await say("Go back to Compose, and send a test to your own phone."); await click(button("Compose SMS")); await wait(0.4); await type(page.getByLabel("SMS recipient"), "+919000099999", 45); await type(page.getByLabel("Test message"), "Urban Loom: your order is ready to collect.", 34); await spokenOut();
+      await say("To reach many people, choose a segment and write your message below."); await wheel(420, 1.4); await spokenOut();
+      await say("Save templates and plan a later time here. Message history shows the result."); await wheel(-420, 0.6); await click(button("Templates & schedule"));
+    },
+    outro: async ({ say }) => { await say("In India, use a sender name and template approved under D L T rules."); },
+  },
+  {
+    id: "email", title: "Send an email campaign", label: "Email marketing", person: "owner", start: "/email-marketing",
+    intro: async ({ say }) => { await say("In this lesson, you write and send an email campaign."); },
+    run: async ({ page, button, wait, click, point, type, wheel, say, spokenOut }) => {
+      await say("If the page says the sender is not ready, ask support to set it up. You can still save drafts."); await wait(0.6); await spokenOut();
+      await say("Choose who gets it, then write a clear subject."); await wheel(300, 1); await type(page.getByLabel("Subject").first(), "New winter colours are here", 40); await spokenOut();
+      await say("Write plain text, or choose Visual blocks to add pictures and buttons."); await point(page.getByLabel("Campaign format").first()); await spokenOut();
+      await say("Send now or schedule it. Every email carries an unsubscribe link."); await point(button("Send campaign")); await spokenOut();
+      await say("Campaign history shows the result."); await wheel(-600, 0.6); await click(button("Campaign history"));
+    },
+    outro: async ({ say }) => { await say("Send a draft to yourself before the big list."); },
+  },
+  {
+    id: "social-posts", title: "Plan your social posts", label: "Social publishing", person: "owner", start: "/social",
+    intro: async ({ say }) => { await say("In this lesson, you plan a post for Facebook and Instagram."); },
+    run: async ({ page, button, wait, click, type, wheel, say, spokenOut }) => {
+      await say("Connect your page and Instagram account once with Connect now. Then press Create New Post."); await click(button("Create New Post")); await wait(0.8); await spokenOut();
+      await say("Write your caption and add a picture or a video."); await type(page.locator("textarea").first(), "Winter hoodies are back. Message us for your size.", 34); await spokenOut();
+      await say("Save a draft, post at once, or choose a time."); await wheel(360, 1.4); await spokenOut();
+      await say("The calendar shows what is planned. If a post fails, you see the reason."); await wheel(-1400, 0.8); await click(button("Calendar"));
+    },
+    outro: async ({ say }) => { await say("Plan one week at a time, and save yourself the daily work."); },
+  },
+  {
+    id: "youtube", title: "Use YouTube with Nexadly", label: "YouTube", person: "owner", start: "/youtube",
+    intro: async ({ say }) => { await say("In this lesson, you see what Nexadly can do for your YouTube channel."); },
+    run: async ({ button, wait, point, click, say, spokenOut }) => {
+      await say("Videos and Shorts lets you upload a video, add a title and choose a time."); await point(button("Videos & Shorts")); await spokenOut();
+      await say("Comment chatbot answers comments that have your chosen words. You approve the replies first."); await click(button("Comment chatbot")); await wait(0.6); await spokenOut();
+      await say("Live chat chatbot does the same while you are live."); await click(button("Live chat chatbot")); await wait(0.6); await spokenOut();
+      await say("Each one asks for its own Google permission, so you stay in control.");
+    },
+    outro: async ({ say }) => { await say("Start with one video, then add replies."); },
+  },
+  {
+    id: "whatsapp-calls", title: "Answer WhatsApp calls", label: "WhatsApp calls", person: "owner", start: "/whatsapp-numbers", steps: "Set up calls for your number",
+    intro: async ({ say }) => { await say("In this lesson, you see how WhatsApp calls work. This feature is in beta."); },
+    run: async ({ page, wait, open, point, moveTo, say, spokenOut }) => {
+      await say("Meta decides which numbers can take calls. Open WhatsApp numbers and choose your number."); await point(page.getByRole("link", { name: "Open number" }).first()); await spokenOut();
+      await say("In its calling tab, switch calls on, set your hours and choose who the call rings.", ["Switch calls on", "Set your hours", "Choose who it rings"]);
+      await say("Your team answers from this page, on a computer or in the Android app."); await open("/whatsapp-calls", true); await wait(0.6); await moveTo(700, 400); await spokenOut();
+      await say("To call a customer, ask for permission in the chat first. Meta connects the call only after they allow it.");
+    },
+    outro: async ({ say }) => { await say("If your number is not ready yet, keep chatting. Nothing else changes."); },
+  },
+  {
+    id: "ai-apps", title: "Connect Claude or ChatGPT", label: "AI apps", person: "owner", start: "/ai-apps", steps: "Add Nexadly to Claude or ChatGPT",
+    intro: async ({ say }) => { await say("In this lesson, you connect Claude or ChatGPT to your account."); },
+    run: async ({ page, button, wait, point, moveTo, say, spokenOut }) => {
+      await page.getByLabel("Your connector address").evaluate((input) => { input.value = "https://api.nexadly.com/mcp"; }); await wait(0.3);
+      await say("Copy your connector address."); await point(button("Copy address")); await spokenOut();
+      await say("In Claude or ChatGPT, open Settings, add a custom connector and paste the address.", ["Open Settings", "Add a custom connector", "Paste the address"]);
+      await say("Sign in, and choose what the app may do. It never sees your chats or full phone numbers."); await moveTo(1080, 420); await spokenOut();
+      await say("Now ask it things like, how did my last three campaigns do?");
+    },
+    outro: async ({ say }) => { await say("You can disconnect the app here at any time."); },
+  },
+  {
+    id: "security", title: "Keep your account safe", label: "Security", person: "owner", start: "/security",
+    intro: async ({ say }) => { await say("In this lesson, you add a second step to your sign-in."); },
+    run: async ({ page, button, wait, open, point, wheel, moveTo, say, spokenOut }) => {
+      await say("Open Security. Choose an authenticator app, or a code by email."); await wait(0.4); await point(button("Use authenticator app")); await wait(0.8); await point(button("Use email code")); await spokenOut();
+      await say("Even if someone learns your password, they cannot sign in without the code."); await spokenOut();
+      await say("Below, see your trusted devices and recent sign-ins. Remove anything you do not know."); await wheel(620, 1.8); await spokenOut();
+      await say("The audit log shows who changed what in your account."); await open("/audit-logs", true); await wait(0.4); await moveTo(700, 420);
+    },
+    outro: async ({ say }) => { await say("Ask every teammate to turn this on."); },
+  },
+  {
+    id: "safe-sending", title: "Check a message before sending", label: "Compliance", person: "owner", start: "/compliance",
+    intro: async ({ say }) => { await say("In this lesson, you check a message, so your number stays healthy."); },
+    run: async ({ page, button, wait, point, type, moveTo, say, spokenOut }) => {
+      await say("Paste your message here and press Run check. It looks for words and claims that can cause trouble."); await type(page.getByLabel("Content").first(), "Winter offer: 15% off hoodies till Sunday. Reply STOP to opt out.", 30); await wait(0.3); await point(button("Run check")); await spokenOut();
+      await say("Manual only records the result. Assisted asks you to approve a doubtful message. Autopilot sends only what passes."); await point(button("Manual")); await wait(0.8); await point(button("Assisted")); await wait(0.8); await point(button("Autopilot")); await spokenOut();
+      await say("Recent checks show the result and the reason."); await moveTo(900, 470); await spokenOut();
+      await say("People who reply Stop are left out of your campaigns.");
+    },
+    outro: async ({ say }) => { await say("Fewer complaints keep your number's quality high."); },
+  },
 ];

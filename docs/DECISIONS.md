@@ -3635,7 +3635,7 @@ Meta keeps an approved sample only for review, so `sendWhatsAppTemplate` now add
 - **Partner Basic:** Solo sold by a partner is inbox and broadcasts only, and the partner catalog says so. Partners see yearly plans only, because their accounts run for a year.
 - **Publish:** `publish-cycle-plans.ts --dry-run`, review, then `--apply --expected-proposal-sha256 <hash>`. A local database needs no production guard.
 
-## ADR-155 — Christmas lifetime offer (2026-12-25)
+## ADR-155 — Christmas lifetime offer (2026-12-25; withdrawn, see ADR-158)
 
 - **Offer:** Growth, paid once for ₹25,000 plus GST, until 31 December 2026 (India time). It has Growth's limits. Meta's message charges stay with the customer.
 - **How:** One plan row with the cycle `lifetime`, sold through the normal checkout. The paid term is 100 years, so expiry, renewal and downgrade never apply. The catalog and checkout stop offering it at the end time without a deploy; a payment link opened before then still counts.
@@ -3668,3 +3668,28 @@ Meta keeps an approved sample only for review, so `sendWhatsAppTemplate` now add
 - **Consequences**: This replaces ADR-089's "kinds of tools only" rule for these
   three vendors. Their prices change, so recheck the cells and the date together.
 
+## ADR-158 — No lifetime plan; one developer guide; lessons on the homepage (2026-12-25)
+
+- **Status**: Accepted. Replaces ADR-155.
+- **Lifetime plan**: The owner withdrew it. Nobody had bought it, so the live
+  plan row was deleted with an audit entry and all its code was removed. Every
+  paid plan again has a monthly, quarterly or yearly term. A term's length must
+  never be shown from only two choices: quarterly was read as "one month".
+- **Developer docs**: `/docs` is one page with a contents list, one card style
+  and one code style. It keeps its section addresses, because the app links to
+  them. On `/api-docs` a request and its response share one frame.
+- **Lessons**: Eleven more films cover the features that had only text or
+  nothing. The homepage row plays the Learn hub films, with captions, instead of
+  the six older Hindi reels, so a lesson is recorded and corrected in one place.
+
+## ADR-159 — Nightly database copy and stricter server sign-in (2026-12-25)
+
+- **Status**: Accepted
+- **Decision**: `deploy/vps/harden-host.sh` installs a nightly `pg_dump` at 2 am
+  India time that keeps seven copies in `/var/backups/nexaflow`, and only counts
+  a copy that can be read back. SSH allows four tries, and fail2ban doubles the
+  ban for a repeat offender up to a week.
+- **Kept**: Password sign-in stays on, because the hosting company's web terminal
+  is the owner's only way in. Turn it off once a key works for them.
+- **Limit**: The copies are on the same server. A full loss needs the hosting
+  company's server backup.

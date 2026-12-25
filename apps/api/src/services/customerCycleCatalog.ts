@@ -25,28 +25,17 @@ export const CYCLE_TERMS = {
 
 export const cyclePlanId = (name: string, cycle: string) => `nx261225_${name}_${cycle}`;
 
-/** Christmas offer: Growth, paid once. It leaves the catalog and checkout by itself when the sale ends (ADR-155). */
-export const LIFETIME_OFFER = {
-  id: "nx261225_GROWTH_lifetime",
-  name: "GROWTH",
-  displayName: "Growth Lifetime",
-  billingCycle: "lifetime",
-  priceInPaisa: 2_500_000,
-  endsAt: "2026-12-31T23:59:59+05:30",
-} as const;
-
 const TIERS = Object.keys(CYCLE_PRICES);
 const CYCLES: Cycle[] = ["monthly", "quarterly", "annual"];
 // Newest first. An older publication stays selected until the newer one is complete.
 const PUBLICATIONS = [cyclePlanId, (name: string, cycle: string) => `nx261220_${name}_${cycle}`];
 
-export function selectCycleCatalog<T extends { id: string; name: string; billingCycle: string }>(plans: T[], now = new Date()): T[] | null {
+export function selectCycleCatalog<T extends { id: string; name: string; billingCycle: string }>(plans: T[]): T[] | null {
   for (const planId of PUBLICATIONS) {
     const expected = TIERS.flatMap(name => CYCLES.map(cycle => ({ name, cycle, id: planId(name, cycle) })));
     if (!plans.some(p => expected.some(e => e.id === p.id))) continue;
     if (expected.some(e => !plans.some(p => p.id === e.id && p.name === e.name && p.billingCycle === e.cycle))) throw new Error("Incomplete customer billing periods. Contact support.");
     const ids = new Set(expected.map(e => e.id));
-    if (now < new Date(LIFETIME_OFFER.endsAt)) ids.add(LIFETIME_OFFER.id);
     return plans.filter(p => ids.has(p.id) || !TIERS.includes(p.name));
   }
   return null;

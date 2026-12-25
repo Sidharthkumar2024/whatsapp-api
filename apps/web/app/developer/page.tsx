@@ -219,8 +219,8 @@ export default function DeveloperPage() {
 
       <nav aria-label="Developer resources" className="mb-5 grid gap-3 md:grid-cols-3">
         {DEVELOPER_RESOURCES.map(({ href, title, description, icon: Icon }) => (
-          <Link key={href} href={href} className="flex min-w-0 items-start gap-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 hover:border-[#c6c2ef] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0b8560]">
-            <Icon aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-[#5147c3]" />
+          <Link key={href} href={href} className="flex min-w-0 items-start gap-3 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 hover:border-[var(--nx-border-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0b8560]">
+            <Icon aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-[var(--ag-green-strong)]" />
             <div>
               <p className="text-sm font-semibold text-[var(--nx-text)]">{title}</p>
               <p className="mt-1 text-xs leading-5 text-[var(--nx-muted)]">{description}</p>
@@ -244,7 +244,8 @@ export default function DeveloperPage() {
         >
           <h2 id="developer-create-key" className="text-lg font-semibold text-[var(--nx-text)]">Create key</h2>
           <p className="mt-1 text-sm text-[var(--nx-muted)]">Issue a separate key for each integration.</p>
-          <label className="mt-5 block text-sm font-medium text-[var(--nx-text)]">
+          <div className="grid gap-x-4 sm:grid-cols-2 min-[1440px]:grid-cols-1">
+          <label className="mt-4 block text-sm font-medium text-[var(--nx-text)]">
             Key name
             <input
               value={name}
@@ -287,6 +288,7 @@ export default function DeveloperPage() {
               {numbers.map((n) => <option key={n.id} value={n.id}>{numberName(n)}</option>)}
             </select>
           </label>
+          </div>
           <p id="developer-number-scope" className="mt-2 rounded-xl bg-[var(--nx-surface-raised)] p-3 text-xs leading-relaxed text-[var(--nx-muted)]">
             {readOnly ? "A read-only key can't send messages or change anything. " : ""}{selectedNumber ? `${readOnly ? "Can read chats" : "Can send messages and read chats"} for ${numberName(selectedNumber)} only. ` : readOnly ? "Can read all connected numbers. " : "Can access all connected numbers. Sends use the main number unless the request names another. "}
             This scope limits WhatsApp messaging and chats. CRM access is workspace-wide.
@@ -306,7 +308,7 @@ export default function DeveloperPage() {
           <button
             type="submit"
             disabled={busy || Boolean(createdSecret)}
-            className="nx-workspace-button nx-workspace-button-primary mt-5 min-h-10 w-full font-semibold"
+            className="nx-workspace-button nx-workspace-button-primary mt-5 min-h-10 w-full font-semibold sm:w-auto sm:px-6 min-[1440px]:w-full"
           >
             {busy ? "Creating..." : "Create API key"}
           </button>
@@ -475,8 +477,8 @@ export default function DeveloperPage() {
       <div className="mt-6">
         <ApiUsageMeter />
         {usage && (
-          <div className="mb-5 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 text-sm shadow-sm">
-            <div className="font-semibold text-[var(--nx-text)]">API usage (7 days)</div>
+          <div className="mb-5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 text-sm shadow-sm sm:p-6">
+            <h2 className="text-lg font-semibold text-[var(--nx-text)]">API usage (7 days)</h2>
             <p className="mt-1 text-xs text-[var(--nx-muted)]">
               {usage.totalLast7Days} requests across all keys · {usage.byDay.reduce((sum, day) => sum + day.errors, 0)} errors
             </p>
@@ -499,8 +501,8 @@ export default function DeveloperPage() {
 
         <ApiExplorer key={user.id} />
 
-        <div className="mb-5 rounded-md border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 text-sm shadow-sm">
-          <div className="font-semibold text-[var(--nx-text)]">Incoming automation webhook</div>
+        <div className="mb-5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4 text-sm shadow-sm sm:p-6">
+          <h2 className="text-lg font-semibold text-[var(--nx-text)]">Incoming automation webhook</h2>
           <div className="mt-2 min-w-0 overflow-x-auto rounded-md bg-slate-950 p-3 font-mono text-xs text-white">
             <code className="break-all">POST {API_BASE}/api/public/v1/flows/webhook</code>
           </div>

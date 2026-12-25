@@ -175,6 +175,86 @@ export const LESSON_GUIDES = [
     },
   },
   {
+    id: "quick-replies", title: "Save quick replies", summary: "Save the answers your team types every day and reuse them in a chat.",
+    keywords: "quick replies canned saved shortcut slash answer", level: "beginner", tutorial: true,
+    steps: [
+      "Open Quick replies and press New quick reply.",
+      "Give it a short name, then write the full answer.",
+      "In a chat, type a slash and the short name. The full answer appears, and you can change it before you send.",
+      "Have a list already? Import brings it in, and Export saves a copy.",
+    ],
+    links: [{ label: "Open Quick replies", href: "/canned-replies" }],
+    details: {
+      prerequisites: ["A signed-in business account."], roles: ["Business administrator"],
+      stepTitles: ["Open Quick replies", "Write the answer", "Use it in a chat", "Import or export"],
+      checks: ["Start with your price, address and delivery answers."], relatedGuideIds: ["first-conversation", "greetings-and-away"],
+    },
+  },
+  {
+    id: "payment-links", title: "Take payments in a chat", summary: "Connect your own payment gateway and send payment links from a chat.",
+    keywords: "payment gateway razorpay cashfree phonepe payu stripe upi link order paid", level: "beginner", tutorial: true,
+    steps: [
+      "Open Commerce, then Payments. Choose the gateway you already use, and press Connect.",
+      "Use your own account. The customer pays you directly, and the money goes to your bank.",
+      "After that, send a payment link from the inbox, or add a payment step to your chatbot.",
+      "With the payment webhook connected, the order changes to paid by itself.",
+    ],
+    links: [{ label: "Open Payments", href: "/commerce/payments" }],
+    details: {
+      prerequisites: ["An account with Razorpay, Cashfree, PhonePe, PayU or Stripe."], roles: ["Business administrator"],
+      stepTitles: ["Connect your gateway", "Use your own account", "Send a payment link", "Check the order"],
+      checks: ["Try it once with a small amount."], relatedGuideIds: ["commerce", "chatbot-builder"],
+    },
+  },
+  {
+    id: "ai-apps", title: "Connect Claude or ChatGPT", summary: "Ask Claude or ChatGPT about your campaigns, contacts and chatbots.",
+    keywords: "claude chatgpt mcp connector ai app", level: "beginner", tutorial: true,
+    steps: [
+      "Copy your connector address.",
+      "In Claude or ChatGPT, open Settings, add a custom connector and paste the address.",
+      "Sign in, and choose what the app may do. It never sees your chats or full phone numbers.",
+      "Now ask it things like, how did my last three campaigns do?",
+    ],
+    links: [{ label: "Open AI apps", href: "/ai-apps" }],
+    details: {
+      prerequisites: ["A Claude or ChatGPT account that allows custom connectors."], roles: ["Business administrator"],
+      stepTitles: ["Copy the address", "Add the connector", "Choose what it may do", "Ask a question"],
+      checks: ["You can disconnect the app here at any time."], relatedGuideIds: ["vani", "api"],
+    },
+  },
+  {
+    id: "security", title: "Keep your account safe", summary: "Add a second step to your sign-in and review recent activity.",
+    keywords: "security two factor 2fa otp password audit log trusted devices", level: "beginner", tutorial: true,
+    steps: [
+      "Open Security. Choose an authenticator app, or a code by email.",
+      "Even if someone learns your password, they cannot sign in without the code.",
+      "Below, see your trusted devices and recent sign-ins. Remove anything you do not know.",
+      "The audit log shows who changed what in your account.",
+    ],
+    links: [{ label: "Open Security", href: "/security" }, { label: "Open Audit logs", href: "/audit-logs" }],
+    details: {
+      prerequisites: ["An authenticator app, or access to your work email."], roles: ["Every signed-in user"],
+      stepTitles: ["Turn on a second step", "Know what it stops", "Review your devices", "Read the audit log"],
+      checks: ["Ask every teammate to turn this on."], relatedGuideIds: ["team", "account"],
+    },
+  },
+  {
+    id: "safe-sending", title: "Check a message before sending", summary: "Check a message for risky words and claims before it goes out.",
+    keywords: "compliance firewall opt out stop quality spam check", level: "beginner", tutorial: true,
+    steps: [
+      "Paste your message here and press Run check. It looks for words and claims that can cause trouble.",
+      "Manual only records the result. Assisted asks you to approve a doubtful message. Autopilot sends only what passes.",
+      "Recent checks show the result and the reason.",
+      "People who reply Stop are left out of your campaigns.",
+    ],
+    links: [{ label: "Open Compliance", href: "/compliance" }],
+    details: {
+      prerequisites: ["The message you plan to send."], roles: ["Business administrator"],
+      stepTitles: ["Run a check", "Choose a mode", "Read the result", "Respect opt-outs"],
+      checks: ["Fewer complaints keep your number's quality high."], relatedGuideIds: ["campaigns", "templates"],
+    },
+  },
+  {
     id: "partner-customers", title: "Partner: add a customer", summary: "Create a customer account from your partner portal.",
     keywords: "partner reseller add customer account onboarding client", level: "beginner", tutorial: true,
     steps: [

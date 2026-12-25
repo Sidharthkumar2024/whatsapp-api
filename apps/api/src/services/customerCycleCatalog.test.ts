@@ -1,6 +1,6 @@
 import { availableCustomerPlanCheckouts } from "./customerPlanCheckout.service";
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CYCLE_PRICES, CYCLE_TERMS, LIFETIME_OFFER, cyclePlanId, selectCycleCatalog } from './customerCycleCatalog';
+import { CYCLE_PRICES, CYCLE_TERMS, cyclePlanId, selectCycleCatalog } from './customerCycleCatalog';
 import { PARTNER_TIER_TERMS } from './partnerTierCatalog';
 import { quoteYear, type TierPricing } from './partnerPricing';
 import { customerPlanPeriodMonths, addPlanMonths } from './customerPlanUpgrade.service';
@@ -38,17 +38,6 @@ describe('versioned customer billing periods',()=>{
    const quote=quoteYear(prices,terms.partnerLevel,{paidCustomers:0,freeUsed:999,freeFullUsed:999,planPricePaise:terms.partnerYearlyPricePaise});
    expect(quote.chargedPaise).toBeLessThan(CYCLE_PRICES[name as keyof typeof CYCLE_PRICES].annual);
   }
- });
- it('sells the lifetime plan once, and only until the sale ends',()=>{
-  vi.stubEnv("NODE_ENV","test");vi.stubEnv("RAZORPAY_KEY_ID","rzp_test_fixture");vi.stubEnv("RAZORPAY_KEY_SECRET","fixture");vi.stubEnv("RAZORPAY_WEBHOOK_SECRET","fixture");
-  const sale=new Date("2026-12-26T00:00:00Z"), over=new Date("2026-12-31T18:30:00Z");
-  expect(selectCycleCatalog([...rows,LIFETIME_OFFER],sale)?.map(p=>p.id)).toContain(LIFETIME_OFFER.id);
-  expect(selectCycleCatalog([...rows,LIFETIME_OFFER],over)?.map(p=>p.id)).not.toContain(LIFETIME_OFFER.id);
-  expect(customerPlanPeriodMonths(LIFETIME_OFFER.billingCycle)).toBe(1200);
-  const direct={type:"DIRECT",parentTenantId:null,status:"ACTIVE"}, plan={...LIFETIME_OFFER};
-  expect(availableCustomerPlanCheckouts(direct,[plan],null,1800,sale)).toMatchObject([{subtotalInPaisa:2500000,taxInPaisa:450000,amountInPaisa:2950000,periodMonths:1200}]);
-  const owned={planId:plan.id,plan,currentPeriodEnd:addPlanMonths(sale,1200)};
-  expect(availableCustomerPlanCheckouts(direct,[plan],owned,1800,sale)).toEqual([]);
  });
  it('bills a quarter as three calendar months with month-end clamping',()=>{
   expect(customerPlanPeriodMonths('quarterly')).toBe(3);

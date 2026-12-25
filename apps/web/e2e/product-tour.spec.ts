@@ -5,30 +5,31 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/api/v1/public/cms?*", (route) => route.fulfill({ json: { success: true, data: [] } }));
 });
 
-test("the reels stay in one row and the buttons move them", async ({ page }) => {
+test("the lessons stay in one row and the buttons move them", async ({ page }) => {
   for (const width of [390, 1024, 1440]) {
     await page.setViewportSize({ width, height: 860 });
     await page.goto("/");
-    const reels = page.getByRole("region", { name: "Short lessons in Hindi" });
+    const reels = page.getByRole("region", { name: "Learn it in a minute" });
     await reels.scrollIntoViewIfNeeded();
     const tops = await reels.getByRole("listitem").evaluateAll((cards) => cards.map((card) => Math.round(card.getBoundingClientRect().top)));
-    expect(tops).toHaveLength(6);
+    expect(tops).toHaveLength(8);
     expect(new Set(tops).size).toBe(1);
     const row = reels.getByRole("list");
-    await reels.getByRole("button", { name: "Go to reel 1" }).click();
+    await reels.getByRole("button", { name: "Go to lesson 1" }).click();
     await expect.poll(() => row.evaluate((list) => list.scrollLeft)).toBeLessThan(5);
-    await reels.getByRole("button", { name: "Next reel" }).click();
+    await reels.getByRole("button", { name: "Next lesson" }).click();
     await expect.poll(() => row.evaluate((list) => list.scrollLeft)).toBeGreaterThan(100);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   }
 });
 
-test("a reel opens in a player and closes again", async ({ page }) => {
+test("a lesson opens in a player and closes again", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Play reel: Hand a chat to a teammate" }).click();
-  const player = page.getByRole("dialog", { name: "Hand a chat to a teammate" });
-  await expect(player.locator("video")).toHaveAttribute("src", "/demos/reels/support-route.mp4");
-  await player.getByRole("button", { name: "Close reel" }).click();
+  await page.getByRole("button", { name: "Play lesson: Reply from the team inbox" }).click();
+  const player = page.getByRole("dialog", { name: "Reply from the team inbox" });
+  await expect(player.locator("source")).toHaveAttribute("src", "/demos/learn/team-inbox.mp4");
+  await expect(player.locator("track")).toHaveAttribute("src", "/demos/learn/team-inbox.vtt");
+  await player.getByRole("button", { name: "Close lesson" }).click();
   await expect(player).toHaveCount(0);
 });
 
