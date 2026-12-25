@@ -15,7 +15,8 @@ import {
   TemplateStatus,
 } from "@nexaflow/shared";
 import { assertOpenReplyWindow } from "../services/replyWindow.service";
-import { bodyOnlyTemplateHeaderError, mapMetaTemplateStatus } from "../services/whatsappTemplate.service";
+import { applyTemplateStatusUpdate } from "../services/whatsappTemplateSync.service";
+import { bodyOnlyTemplateHeaderError } from "../services/whatsappTemplate.service";
 import {
   requireAuth,
   requireTenantScope,
@@ -472,33 +473,7 @@ webhookRouter.post("/", async (req: Request, res: Response) => {
         // Template approval/rejection updates are WABA-level (no phone number).
         // Resolve the tenant by the WABA id (entry.id) and sync the local row.
         if (change.field === "message_template_status_update") {
-          const v = change.value;
-          const metaId = v.message_template_id != null ? String(v.message_template_id) : null;
-          const tmplTenant = await prisma.tenant.findFirst({ where: { wabaId: entry.id } });
-          const platformReview = await getPlatformReviewRequestConfig();
-          const platformWabaEvent = platformReview.wabaId === entry.id;
-          if (tmplTenant || (platformWabaEvent && platformReview.templateIds.length > 0)) {
-            const tmpl = await prisma.whatsAppTemplate.findFirst({
-              where: {
-                ...(tmplTenant ? { tenantId: tmplTenant.id } : {}),
-                ...(platformWabaEvent && platformReview.templateIds.length
-                  ? { id: { in: platformReview.templateIds } }
-                  : {}),
-                ...(metaId
-                  ? { metaTemplateId: metaId }
-                  : { name: v.message_template_name ?? "__none__" }),
-              },
-            });
-            if (tmpl) {
-              await prisma.whatsAppTemplate.update({
-                where: { id: tmpl.id },
-                data: {
-                  status: mapMetaTemplateStatus(v.event) as TemplateStatus,
-                  approvalReason: v.reason ?? null,
-                },
-              });
-            }
-          }
+          await applyTemplateStatusUpdate(entry.id, change.value);
           continue;
         }
 

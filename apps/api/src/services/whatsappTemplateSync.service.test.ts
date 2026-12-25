@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { syncTemplatesFromMeta } from "./whatsappTemplateSync.service";
+import { applyTemplateStatusUpdate, syncTemplatesFromMeta } from "./whatsappTemplateSync.service";
 
 const mocks = vi.hoisted(() => ({
   findTenant: vi.fn(),
   findTemplate: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
+  updateMany: vi.fn(),
+  review: vi.fn(),
   fetch: vi.fn(),
   keepSample: vi.fn(),
 }));
@@ -13,13 +15,14 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@nexaflow/db", () => ({
   prisma: {
     tenant: { findUnique: mocks.findTenant },
-    whatsAppTemplate: { findFirst: mocks.findTemplate, create: mocks.create, update: mocks.update },
+    whatsAppTemplate: { findFirst: mocks.findTemplate, create: mocks.create, update: mocks.update, updateMany: mocks.updateMany },
   },
 }));
 vi.mock("./templateMedia.service", () => ({
   isMetaSampleLink: (v?: string | null) => (v ?? "").includes(".whatsapp.net/"),
   keepMetaSample: mocks.keepSample,
 }));
+vi.mock("./platformSettings.service", () => ({ getPlatformReviewRequestConfig: mocks.review }));
 vi.mock("../lib/metaGraph", () => ({ META_GRAPH_BASE: "https://graph.facebook.com/v25.0" }));
 vi.mock("../lib/tokenCrypto", () => ({ decryptTokenIfNeeded: () => "local-token" }));
 
@@ -32,6 +35,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.findTenant.mockResolvedValue({ wabaId: "waba-fixture", wabaAccessToken: "local-token" });
   mocks.findTemplate.mockResolvedValue(null);
+  mocks.review.mockResolvedValue({ wabaId: null, templateIds: [] });
+  mocks.updateMany.mockResolvedValue({ count: 1 });
   vi.stubGlobal("fetch", mocks.fetch);
 });
 
@@ -119,5 +124,40 @@ describe("Meta template pagination", () => {
     await expect(syncTemplatesFromMeta("tenant-fixture")).rejects.toMatchObject({ statusCode: 502 });
     expect(mocks.fetch).toHaveBeenCalledTimes(2);
     expect(mocks.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("Meta's answer about a template", () => {
+  const notice = (event: string, over = {}) => ({ event, message_template_id: 42, message_template_name: "sale", message_template_language: "en-US", reason: "NONE", ...over });
+
+  it("asks Meta for the rejection reason and shows it in words", async () => {
+    mocks.fetch.mockResolvedValueOnce(Response.json({ data: [{ ...template("1", "sale"), status: "REJECTED", rejected_reason: "INCORRECT_CATEGORY" }] }));
+    await syncTemplatesFromMeta("tenant-fixture");
+    expect(new URL(mocks.fetch.mock.calls[0][0]).searchParams.get("fields")).toContain("rejected_reason");
+    expect(mocks.create).toHaveBeenCalledWith({ data: expect.objectContaining({ status: "REJECTED", approvalReason: "The content does not match the chosen category." }) });
+  });
+
+  it("applies approval, rejection with advice, and reinstatement to that account only", async () => {
+    await applyTemplateStatusUpdate("waba-1", notice("APPROVED", { message_template_category: "MARKETING" }));
+    expect(mocks.updateMany).toHaveBeenLastCalledWith({ where: { tenant: { wabaId: "waba-1" }, metaTemplateId: "42" }, data: { status: "APPROVED", approvalReason: null, category: "MARKETING" } });
+    await applyTemplateStatusUpdate("waba-1", notice("REJECTED", { reason: "INVALID_FORMAT", rejection_info: { reason: "Variables touch.", recommendation: "Add text between them." } }));
+    expect(mocks.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({ data: { status: "REJECTED", approvalReason: "Variables touch. Add text between them." } }));
+    await applyTemplateStatusUpdate("waba-1", notice("REINSTATED"));
+    expect(mocks.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({ data: { status: "APPROVED", approvalReason: null } }));
+  });
+
+  it("never turns a sent template back into a draft on an unknown notice", async () => {
+    await applyTemplateStatusUpdate("waba-1", notice("LOCKED"));
+    await applyTemplateStatusUpdate("waba-1", notice("UNARCHIVED"));
+    expect(mocks.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("links a template whose submission answer was lost", async () => {
+    mocks.updateMany.mockResolvedValueOnce({ count: 0 });
+    await applyTemplateStatusUpdate("waba-1", notice("APPROVED"));
+    expect(mocks.updateMany).toHaveBeenLastCalledWith({
+      where: expect.objectContaining({ metaTemplateId: null, name: "sale", language: "en_US", approvalReason: expect.stringContaining("awaiting") }),
+      data: { status: "APPROVED", approvalReason: null, metaTemplateId: "42" },
+    });
   });
 });

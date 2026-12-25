@@ -3583,3 +3583,9 @@ Meta keeps an approved sample only for review, so `sendWhatsAppTemplate` now add
 - **Records:** Every upload now records its address and name; deletes are written to the audit log, which also keeps deleted files out of the chatbot library.
 - **Storage providers:** Works for disk, S3, R2 and Cloudinary. If the provider refuses, the file stays listed.
 - **Super admin:** Media storage shows the disk space used by each workspace.
+
+## ADR-148 — Template answers from Meta arrive sooner and say why (2026-12-25)
+
+- **Reason:** Sync now asks Meta for `rejected_reason`; it never did before, so a rejected template showed no reason. Meta's live notice also carries advice, which is kept.
+- **Notices:** A reinstated template is approved again. A notice we don't know, such as locked, no longer turns a sent template into a draft. A notice reaches every workspace on that WhatsApp account, and can link a template whose submission answer was lost.
+- **Waiting templates:** Accounts with a template in review are checked every 30 minutes instead of every 12 hours, in case Meta's notice never arrives. `TEMPLATE_STATUS_SYNC_INTERVAL_MS` still changes this.

@@ -282,10 +282,10 @@ export interface MappedMetaTemplate {
 /** Map Meta's template status/event string to our TemplateStatus value. */
 export function mapMetaTemplateStatus(value: unknown): MappedMetaTemplate["status"] {
   const v = String(value ?? "").trim().toUpperCase();
-  if (v === "APPROVED") return "APPROVED";
+  if (v === "APPROVED" || v === "REINSTATED") return "APPROVED";
   if (v === "REJECTED") return "REJECTED";
-  if (v === "PENDING" || v === "SUBMITTED" || v === "IN_APPEAL" || v === "PENDING_DELETION") return "SUBMITTED";
-  if (["PAUSED", "DISABLED", "FLAGGED", "ARCHIVED", "DELETED", "LIMIT_EXCEEDED"].includes(v)) return "FLAGGED";
+  if (v === "PENDING" || v === "SUBMITTED" || v === "IN_APPEAL") return "SUBMITTED";
+  if (["PAUSED", "DISABLED", "FLAGGED", "ARCHIVED", "DELETED", "PENDING_DELETION", "LIMIT_EXCEEDED"].includes(v)) return "FLAGGED";
   return "DRAFT";
 }
 

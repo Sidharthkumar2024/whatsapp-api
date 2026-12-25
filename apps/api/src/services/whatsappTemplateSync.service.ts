@@ -1,3 +1,4 @@
+import { getPlatformReviewRequestConfig } from "./platformSettings.service";
 import { isMetaSampleLink, keepMetaSample } from "./templateMedia.service";
 import { Worker } from "bullmq";
 import { prisma } from "@nexaflow/db";
@@ -11,7 +12,7 @@ import {
 } from "../lib/queue";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { META_GRAPH_BASE } from "../lib/metaGraph";
-import { AWAITING_META_TEMPLATE_CONFIRMATION, mapMetaTemplate } from "./whatsappTemplate.service";
+import { AWAITING_META_TEMPLATE_CONFIRMATION, mapMetaTemplate, mapMetaTemplateStatus } from "./whatsappTemplate.service";
 
 // ===========================================================================
 // Template status sync.
@@ -25,8 +26,8 @@ import { AWAITING_META_TEMPLATE_CONFIRMATION, mapMetaTemplate } from "./whatsapp
 // ===========================================================================
 
 const SWEEP_INTERVAL_MS = Number(
-  process.env.TEMPLATE_STATUS_SYNC_INTERVAL_MS ?? `${12 * 60 * 60 * 1000}`,
-); // every 12h by default
+  process.env.TEMPLATE_STATUS_SYNC_INTERVAL_MS ?? `${30 * 60 * 1000}`,
+); // every 30 minutes, and only for accounts with a template in review
 const SWEEP_JOB_NAME = "sweep";
 const MAX_TEMPLATE_PAGES = 50;
 
@@ -38,7 +39,7 @@ interface MetaTemplatePage {
 
 async function fetchMetaTemplates(wabaId: string, accessToken: string): Promise<unknown[]> {
   const endpoint = `${META_GRAPH_BASE}/${encodeURIComponent(wabaId)}/message_templates`;
-  const query = new URLSearchParams({ limit: "200", fields: "id,name,language,category,status,components" });
+  const query = new URLSearchParams({ limit: "200", fields: "id,name,language,category,status,rejected_reason,components" });
   const headers = { Authorization: `Bearer ${accessToken}` };
   const signal = AbortSignal.timeout(30_000);
   const templates: unknown[] = [];
@@ -61,6 +62,62 @@ async function fetchMetaTemplates(wabaId: string, accessToken: string): Promise<
     query.set("after", cursor);
   }
   throw new ApiError(ErrorCodes.BAD_REQUEST, 502, "Meta returned an incomplete template list. Try syncing again.");
+}
+
+const REJECTIONS: Record<string, string> = {
+  ABUSIVE_CONTENT: "Meta found content that breaks its policies.",
+  PROMOTIONAL: "Meta found content that breaks its policies.",
+  SCAM: "Meta found content that breaks its policies.",
+  INCORRECT_CATEGORY: "The content does not match the chosen category.",
+  TAG_CONTENT_MISMATCH: "The content does not match the chosen category.",
+  INVALID_FORMAT: "The template format is not valid. Check the variables and their examples.",
+};
+
+/** Meta's reason code in words, or null when it gave none. */
+function rejectionText(code: unknown): string | null {
+  if (typeof code !== "string" || !code.trim() || code === "NONE") return null;
+  return REJECTIONS[code] ?? `Meta gave this reason: ${code.toLowerCase().replace(/_/g, " ")}.`;
+}
+
+export interface TemplateStatusUpdate {
+  event?: string;
+  message_template_id?: number | string | null;
+  message_template_name?: string;
+  message_template_language?: string;
+  message_template_category?: string;
+  reason?: string | null;
+  rejection_info?: { reason?: string; recommendation?: string };
+}
+
+/** Apply Meta's live status notice to every workspace on that WhatsApp account. */
+export async function applyTemplateStatusUpdate(wabaId: string, value: TemplateStatusUpdate): Promise<void> {
+  const status = mapMetaTemplateStatus(value.event);
+  // DRAFT means the notice is not a status we know (locked, unarchived…), so
+  // the template keeps the one it has until the next sync.
+  if (status === "DRAFT" || value.message_template_id == null) return;
+  const review = await getPlatformReviewRequestConfig();
+  const owner = review.wabaId === wabaId && review.templateIds.length
+    ? { OR: [{ tenant: { wabaId } }, { id: { in: review.templateIds } }] }
+    : { tenant: { wabaId } };
+  const details = [value.rejection_info?.reason, value.rejection_info?.recommendation].filter(Boolean).join(" ").slice(0, 1000);
+  const deleted = ["DELETED", "PENDING_DELETION"].includes(String(value.event).toUpperCase());
+  const metaTemplateId = String(value.message_template_id);
+  const category = ["MARKETING", "UTILITY", "AUTHENTICATION"].find((name) => name === value.message_template_category);
+  const data = {
+    status: status as TemplateStatus,
+    approvalReason: deleted ? "Deleted in WhatsApp Manager." : status === "REJECTED" ? details || rejectionText(value.reason) : null,
+    ...(category && { category }),
+  };
+  const known = await prisma.whatsAppTemplate.updateMany({ where: { ...owner, metaTemplateId }, data });
+  if (known.count || !value.message_template_name || !value.message_template_language) return;
+  // Meta took the template but its answer never reached us: link the two now.
+  await prisma.whatsAppTemplate.updateMany({
+    where: {
+      ...owner, metaTemplateId: null, approvalReason: AWAITING_META_TEMPLATE_CONFIRMATION,
+      name: value.message_template_name, language: value.message_template_language.replace("-", "_"),
+    },
+    data: { ...data, metaTemplateId },
+  });
 }
 
 export interface TemplateSyncResult {
@@ -111,8 +168,9 @@ export async function syncTemplatesFromMeta(tenantId: string): Promise<TemplateS
       offer: m.offer ? (m.offer as unknown as object) : undefined,
       status: m.status === "DRAFT" ? TemplateStatus.FLAGGED : m.status as TemplateStatus,
       metaTemplateId: meta.id,
-      approvalReason: typeof meta.rejected_reason === "string" && meta.rejected_reason !== "NONE"
-        ? meta.rejected_reason
+      // Meta may keep an old reason on a template it has approved since.
+      approvalReason: m.status === "REJECTED" && rejectionText(meta.rejected_reason)
+        ? rejectionText(meta.rejected_reason)
         : m.status === "REJECTED" || m.status === "FLAGGED" ? undefined : null,
     };
     const existing = await prisma.whatsAppTemplate.findFirst({
@@ -132,7 +190,10 @@ export async function syncTemplatesFromMeta(tenantId: string): Promise<TemplateS
         data: {
           ...fieldsToWrite,
           ...(keepPreview && { headerMediaUrl: savedSample }),
-          approvalReason: fieldsToWrite.approvalReason === undefined && existing.approvalReason === AWAITING_META_TEMPLATE_CONFIRMATION
+          // The live notice explains a rejection better than the code in the list.
+          approvalReason: m.status === "REJECTED" && existing.status === "REJECTED" && existing.approvalReason
+            ? existing.approvalReason
+            : fieldsToWrite.approvalReason === undefined && existing.approvalReason === AWAITING_META_TEMPLATE_CONFIRMATION
             ? null : fieldsToWrite.approvalReason,
         },
       });

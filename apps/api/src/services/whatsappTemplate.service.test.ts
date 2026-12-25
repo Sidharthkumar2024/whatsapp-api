@@ -433,6 +433,8 @@ describe("mapMetaTemplateStatus", () => {
     expect(mapMetaTemplateStatus("REJECTED")).toBe("REJECTED");
     expect(mapMetaTemplateStatus("PENDING")).toBe("SUBMITTED");
     expect(mapMetaTemplateStatus("PAUSED")).toBe("FLAGGED");
+    expect(mapMetaTemplateStatus("REINSTATED")).toBe("APPROVED");
+    expect(mapMetaTemplateStatus("PENDING_DELETION")).toBe("FLAGGED");
     expect(mapMetaTemplateStatus("FLAGGED")).toBe("FLAGGED");
     expect(mapMetaTemplateStatus("anything-else")).toBe("DRAFT");
   });
