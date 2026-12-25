@@ -11,6 +11,7 @@ import adminRouter from "./admin-storage-config.routes";
 import mediaRouter from "./media.routes";
 
 const mocks = vi.hoisted(() => ({ findUnique: vi.fn(), upsert: vi.fn(), putObject: vi.fn(), storeMedia: vi.fn(), readMedia: vi.fn(), audit: vi.fn(), findAudit: vi.fn(), gifReady: vi.fn() }));
+vi.mock("../middleware/redisRateLimit", () => ({ redisRateLimit: () => (_req: unknown, _res: unknown, next: () => void) => next() }));
 vi.mock("@nexaflow/db", () => ({ prisma: { objectStorageConfig: { findUnique: mocks.findUnique, upsert: mocks.upsert }, auditLog: { findMany: mocks.findAudit } } }));
 vi.mock("../lib/publicObjectStorage", () => ({ putPublicObject: mocks.putObject }));
 vi.mock("../lib/mediaStorage", async (original) => ({ ...await original<typeof import("../lib/mediaStorage")>(), storeMedia: mocks.storeMedia, readMedia: mocks.readMedia }));
@@ -51,7 +52,13 @@ const configPath = "/admin/storage-config/chat-media";
 const localFetch = globalThis.fetch;
 const fixtureSecret = "example-cloudinary-test-secret";
 const rows = new Map<string, StorageRow>();
-const mediaBytes = Buffer.from([1, 2, 3]);
+const mediaBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const mp4 = Buffer.from("\0\0\0\x18ftypisom", "latin1");
+const samples: Record<string, Buffer> = {
+  "image/jpeg": Buffer.from([0xff, 0xd8, 0xff]), "image/webp": Buffer.from("RIFF\0\0\0\0WEBP", "latin1"),
+  "video/mp4": mp4, "audio/mp4": mp4, "audio/mpeg": Buffer.from("ID3"), "audio/ogg": Buffer.from("OggS"), "audio/aac": Buffer.from([0xff, 0xf1]),
+  "application/pdf": Buffer.from("%PDF-1.7"), "text/plain": Buffer.from("notes"),
+};
 let server: Server;
 let base: string;
 
@@ -104,7 +111,7 @@ function configRequest(role: UserRole | null, body?: unknown, operator = "OWNER"
   return localFetch(`${base}${configPath}`, { method: body ? "PUT" : "GET", headers, body: JSON.stringify(body) });
 }
 
-function upload(kind: string, mimeType: string, ext: string, role: UserRole = UserRole.AGENT, path = "upload", body = mediaBytes) {
+function upload(kind: string, mimeType: string, ext: string, role: UserRole = UserRole.AGENT, path = "upload", body = samples[mimeType] ?? mediaBytes) {
   return localFetch(`${base}/media/${path}?kind=${kind}&fileName=example.${ext}`, {
     method: "POST", headers: { "content-type": mimeType, "x-test-role": role }, body,
   });
@@ -180,7 +187,7 @@ describe("WhatsApp upload provider API", () => {
     const sample = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
     mocks.storeMedia.mockResolvedValue({ id: "sample-id", fileName: "sample-id.png", url: "/api/v1/media/file/tenant-a/sample-id.png", sizeBytes: sample.length });
     expect((await upload("image", "image/png", "png", UserRole.AGENT, "template-upload", sample)).status).toBe(403);
-    expect((await upload("image", "image/png", "png", UserRole.BUSINESS_ADMIN, "template-upload")).status).toBe(400);
+    expect((await upload("image", "image/png", "png", UserRole.BUSINESS_ADMIN, "template-upload", Buffer.from([1, 2, 3]))).status).toBe(400);
     expect((await upload("gif", "image/gif", "gif", UserRole.BUSINESS_ADMIN, "template-upload")).status).toBe(400);
     expect(mocks.storeMedia).not.toHaveBeenCalled();
     const response = await upload("image", "image/png", "png", UserRole.BUSINESS_ADMIN, "template-upload", sample);
@@ -188,6 +195,15 @@ describe("WhatsApp upload provider API", () => {
     expect(await response.json()).toMatchObject({ data: { kind: "image", sizeBytes: sample.length, url: "/api/v1/media/file/tenant-a/sample-id.png" } });
     expect(mocks.storeMedia).toHaveBeenCalledWith({ tenantId: "tenant-a", mimeType: "image/png", ext: "png", buffer: sample });
     expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "tenant-a", resource: "TemplateMedia", resourceId: "sample-id" }));
+  });
+
+  it("refuses a program renamed to a document or picture on every upload route", async () => {
+    const program = Buffer.from("MZ\x90\0", "latin1");
+    for (const path of ["upload", "flow-upload"]) {
+      expect((await upload("document", "application/pdf", "pdf", UserRole.BUSINESS_ADMIN, path, program)).status).toBe(400);
+      expect((await upload("image", "image/png", "png", UserRole.BUSINESS_ADMIN, path, program)).status).toBe(400);
+    }
+    expect(mocks.storeMedia).not.toHaveBeenCalled();
   });
 
   it("uses disk by default, forwards the authenticated tenant, and retains flow-upload authorization", async () => {

@@ -31,6 +31,8 @@ import {
   readMedia,
   storeMedia,
 } from "../lib/mediaStorage";
+import { matchesMediaType } from "../lib/mediaSignature";
+import { redisRateLimit } from "../middleware/redisRateLimit";
 import { storeChatUpload } from "../services/chatMediaStorage.service";
 import { assertTemplateMediaUpload } from "../services/templateMedia.service";
 import { canUseNativeGifTemplates } from "../services/whatsapp/metaMarketingMessages";
@@ -101,7 +103,10 @@ router.get("/file/:tenantId/:fileName", async (req, res: Response) => {
   }
 });
 
-const parseMedia = express.raw({ type: () => true, limit: "20mb" });
+const readBody = express.raw({ type: () => true, limit: "20mb" });
+// Checked before the file is read, so one workspace cannot fill the disk or memory.
+const uploadLimiter = redisRateLimit({ name: "media-upload", windowMs: 60 * 60 * 1000, max: 300, key: (req) => (req as RequestWithAuth).tenantId! });
+const parseMedia = [uploadLimiter, readBody];
 
 async function uploadPublishingImage(req: RequestWithAuth, res: Response, next: NextFunction) {
   try {
@@ -169,6 +174,7 @@ async function uploadMedia(req: RequestWithAuth, res: Response, next: NextFuncti
       if (!flowMediaKind.safeParse(kind).success) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Invalid media kind "${kind}".`);
       const violations = validateMediaUpload(kind as WaMediaKind, mimeType, buffer.length);
       if (violations.length > 0) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, violations.join(" "));
+      if (!matchesMediaType(mimeType, buffer)) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "The file contents do not match the selected format.");
     }
     if (campaignUpload && !await canUseNativeGifTemplates(req.tenantId!)) {
       throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "A GIF header needs an eligible WhatsApp number connected to Meta Marketing Messages.");
@@ -206,7 +212,7 @@ router.get("/social-private/:tenantId/:fileName", requireAuth, requireTenantScop
     } catch (error) { next(error); }
   });
 router.post("/ad-creative-upload", requireAuth, requireTenantScope, requireFeature("adsIntegration"), requirePermission(Permissions.META_ADS_MANAGE),
-  (req: RequestWithAuth, _res, next) => {
+  (req: RequestWithAuth, _res: Response, next: NextFunction) => {
     if (req.impersonating || req.actorUserId) {
       return next(new ApiError(ErrorCodes.IMPERSONATION_BLOCKED, 403, "Use your own workspace account to edit advertising plans."));
     }

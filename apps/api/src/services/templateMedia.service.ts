@@ -1,5 +1,6 @@
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { contentTypeForExt, extForContentType, extFromName, readMedia, storeMedia } from "../lib/mediaStorage";
+import { matchesMediaType } from "../lib/mediaSignature";
 import { META_GRAPH_BASE } from "../lib/metaGraph";
 import { requestPublicBytes } from "./flow/flowHttp";
 import { getApiUrl, getMetaAppCredentials, isConfiguredMetaId } from "./platformSettings.service";
@@ -31,11 +32,7 @@ export function assertTemplateMediaUpload(kind: string, mimeType: string, bytes:
   if (!policy.mime.includes(mimeType) || bytes.length === 0 || bytes.length > policy.max) {
     return bad(`Upload ${policy.label}.`);
   }
-  const valid = mimeType === "image/jpeg" ? bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))
-    : mimeType === "image/png" ? bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
-    : mimeType === "video/mp4" ? bytes.length >= 12 && bytes.toString("ascii", 4, 8) === "ftyp"
-    : bytes.toString("ascii", 0, 5) === "%PDF-";
-  if (!valid) return bad("The file contents do not match the selected format.");
+  if (!matchesMediaType(mimeType, bytes)) return bad("The file contents do not match the selected format.");
 }
 
 const tenantFile = /^\/api\/v1\/media\/file\/([A-Za-z0-9_-]+)\/([0-9a-f-]{36}\.[a-z0-9]+)$/;

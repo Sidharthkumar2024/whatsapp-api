@@ -3568,3 +3568,9 @@ Meta keeps an approved sample only for review, so `sendWhatsAppTemplate` now add
 - **Name:** The app is called Nexadly, like the site. The package and signing key are unchanged, so it installs over 0.2.10 and keeps the sign-in.
 - **Offline state:** The app asks our own `/health` whether it is online. Android's built-in check calls a Google address, so a VPN or office Wi-Fi that blocks it made a working connection look offline and held replies back.
 - **Download:** The site links to `Nexadly-Preview-0.2.11.apk`. Older files stay available.
+
+## ADR-146 — Every upload is checked for what it really is (2026-12-25)
+
+- **Contents:** Chat, chatbot, catalog and email uploads now check the file itself, as template uploads already did. Before, they trusted the type the browser sent, so a program renamed to .pdf could be stored and shared from our address. Office files with macros are refused.
+- **Amount:** A workspace can upload 300 files an hour. The limit is checked before the file is read.
+- **Not covered:** There is no virus scan, so a harmful file that is a real PDF or Office document is not detected. Storage per workspace has no total limit yet.
