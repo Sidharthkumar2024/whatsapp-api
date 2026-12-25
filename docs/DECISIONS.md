@@ -3693,3 +3693,24 @@ Meta keeps an approved sample only for review, so `sendWhatsAppTemplate` now add
   is the owner's only way in. Turn it off once a key works for them.
 - **Limit**: The copies are on the same server. A full loss needs the hosting
   company's server backup.
+
+## ADR-160: WhatsApp alerts leave from the business's own number; one card confirms every save
+
+**Date**: 2026-12-26
+
+**Problem.** A business admin switched on the sign-in alert, saved, signed in again and got nothing. Alerts could only leave
+from the platform sender and only when wallet billing was on. On live, wallet billing is off because each business pays Meta
+directly, so every alert stopped before it was attempted, with no trace. The save message also appeared at the top of the
+page while the button sits at the bottom, so nobody saw it.
+
+**Decision.**
+- When the platform sender or wallet billing is unavailable, send the alert from the business's own connected number with one
+  of four fixed Utility templates (`account_alert_*`). It uses the same affordability, throttle, billing and opt-out checks
+  as every other template send. Direct Meta billing is unchanged. There is still no free send from the platform number.
+- "Set up alert messages" creates only the templates the switched-on alerts need and submits them to Meta through the
+  existing template routes. An edited copy of a template is not used, because its variables may no longer match.
+- An alert that cannot be sent is written to the delivery history as SKIPPED with the reason, once per alert, reason and day.
+- A failed delivery receipt from the business's own number marks the alert FAILED and returns any wallet charge.
+- `api.post/put/patch/delete` report each write to one shared card (`SaveToast`). It confirms only buttons whose words promise
+  a saved result (save, create, add, delete, turn on and similar), waits for all writes of that press to finish, and shows the
+  error if any failed. Send and test buttons keep their own page messages, because accepted does not mean delivered.

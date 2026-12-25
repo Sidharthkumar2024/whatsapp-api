@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { PortalLoading } from "../../../src/components/PortalLoading";
 import {
@@ -52,7 +53,26 @@ const businessAlerts: Alert[] = [
 const alertLabels = new Map([...personalAlerts, ...businessAlerts].map(({ event, label }) => [event, label]));
 const settingsPath = "/api/v1/whatsapp-notifications";
 
+interface AlertTemplate {
+  kind: "LOGIN" | "REPLY" | "REPORT" | "UPDATE";
+  name: string;
+  bodyText: string;
+  samples: string[];
+  language: string;
+  id: string | null;
+  status: "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED" | "FLAGGED" | null;
+  reason: string | null;
+}
+
+function templateKind(event: string): AlertTemplate["kind"] {
+  if (event === "LOGIN_ALERT") return "LOGIN";
+  if (event === "INBOUND_REPLY") return "REPLY";
+  if (event === "REPORT_READY") return "REPORT";
+  return "UPDATE";
+}
+
 interface SettingsResponse {
+  ownNumber: { connected: boolean; templates: AlertTemplate[] };
   preference: Partial<Preference>;
   costCredits: number;
   platformAvailable: boolean;
@@ -109,7 +129,52 @@ export default function WhatsAppNotificationsPage() {
   }, [load, userId, tenantId]);
 
   const canManageBusinessAlerts = user?.role === "BUSINESS_ADMIN";
+  const canSetUp = canManageBusinessAlerts || user?.role === "TEAM_LEAD";
   const alerts = canManageBusinessAlerts ? [...personalAlerts, ...businessAlerts] : personalAlerts;
+
+  /** null means this alert can be sent now. */
+  function blockedBy(event: string): string | null {
+    if (!data) return null;
+    if (data.platformAvailable && data.templateAvailability[event]) return null;
+    if (!data.ownNumber.connected) return "Connect your WhatsApp number";
+    const status = data.ownNumber.templates.find(({ kind }) => kind === templateKind(event))?.status;
+    if (status === "APPROVED") return null;
+    if (status === "SUBMITTED") return "Waiting for Meta approval";
+    if (status === "REJECTED" || status === "FLAGGED") return "Meta did not approve this message";
+    return "Alert message not set up yet";
+  }
+
+  const blocked = alerts.filter(({ field, event }) => form[field] && blockedBy(event));
+  const toSetUp = data?.ownNumber.connected
+    ? data.ownNumber.templates.filter(({ kind, status }) => (!status || status === "DRAFT") &&
+      blocked.some(({ event }) => templateKind(event) === kind))
+    : [];
+
+  async function setUpMessages() {
+    if (busy || !toSetUp.length) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      for (const template of toSetUp) {
+        const id = template.id ?? (await api.post<{ id: string }>("/api/v1/templates", {
+          name: template.name,
+          category: "UTILITY",
+          language: template.language,
+          bodyText: template.bodyText,
+          samples: { body: template.samples },
+        })).id;
+        await api.post(`/api/v1/templates/${id}/submit`);
+      }
+      setNotice("Sent to Meta for approval. Alerts start as soon as Meta approves the message.");
+    } catch (cause) {
+      setError(cause instanceof ApiClientError ? cause.message : "Could not set up the alert messages.");
+    } finally {
+      const latest = await api.get<SettingsResponse>(settingsPath).catch(() => null);
+      if (latest) setData(latest);
+      setBusy(false);
+    }
+  }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -142,7 +207,7 @@ export default function WhatsAppNotificationsPage() {
           <div className="min-w-0">
             <h1 className="text-2xl font-semibold text-[var(--nx-text)]">WhatsApp notifications</h1>
             <p className="mt-1 text-sm leading-6 text-[var(--nx-muted)]">
-              Nexadly sends alerts from its platform WhatsApp number to the delivery number you choose here.
+              Get account and business alerts on the WhatsApp number you choose here.
             </p>
           </div>
         </header>
@@ -156,10 +221,20 @@ export default function WhatsAppNotificationsPage() {
           <button type="button" className="nx-workspace-button" onClick={() => void load()}>Retry loading settings</button>
         ) : (
           <>
-            {!data.platformAvailable && (
-              <p role="status" className={`rounded-xl border px-4 py-3 text-sm ${feedback.warning}`}>
-                Alert delivery is unavailable until the platform sender and wallet billing are enabled. You can save your preferences now.
-              </p>
+            {blocked.length > 0 && (
+              <div className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${feedback.warning}`}>
+                <p className="min-w-0 flex-1 basis-64">
+                  <strong className="font-semibold">These alerts are on but cannot be sent yet: </strong>
+                  {blocked.map(({ label, event }) => `${label} (${blockedBy(event)})`).join(", ")}.
+                </p>
+                {!data.ownNumber.connected ? (
+                  <Link href="/whatsapp-settings" className="nx-workspace-button min-h-10">Connect WhatsApp</Link>
+                ) : toSetUp.length > 0 && canSetUp ? (
+                  <button type="button" disabled={busy} onClick={() => void setUpMessages()} className="nx-workspace-button nx-workspace-button-primary min-h-10">
+                    {busy ? "Working…" : "Set up alert messages"}
+                  </button>
+                ) : null}
+              </div>
             )}
             <form onSubmit={save} className="nx-surface border-[var(--nx-border)] p-5 sm:p-6">
               <fieldset disabled={busy} className="min-w-0 space-y-6">
@@ -183,7 +258,9 @@ export default function WhatsAppNotificationsPage() {
                     </span>
                   </label>
                   <p className="rounded-full bg-[var(--nx-control-selected)] px-3 py-2 text-xs font-semibold text-[var(--ag-green-strong)]">
-                    {data.costCredits} {data.costCredits === 1 ? "credit" : "credits"} per accepted alert
+                    {data.platformAvailable
+                      ? `${data.costCredits} ${data.costCredits === 1 ? "credit" : "credits"} per accepted alert`
+                      : "Sent from your own WhatsApp number"}
                   </p>
                 </div>
                 {[
@@ -198,7 +275,7 @@ export default function WhatsAppNotificationsPage() {
                           key={alert.field}
                           alert={alert}
                           enabled={form[alert.field]}
-                          available={data.templateAvailability[alert.event] === true}
+                          blocked={blockedBy(alert.event)}
                           onChange={(value) => setForm((current) => ({ ...current, [alert.field]: value }))}
                         />
                       ))}
@@ -207,7 +284,9 @@ export default function WhatsAppNotificationsPage() {
                 ))}
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="max-w-2xl text-sm text-[var(--nx-muted)]">
-                    Accepted alerts use wallet credits. Rejected alerts and confirmed delivery failures are refunded.
+                    {data.platformAvailable
+                      ? "Accepted alerts use wallet credits. Rejected alerts and confirmed delivery failures are refunded."
+                      : "Meta charges your WhatsApp account its Utility message rate for each alert."}
                   </p>
                   <button type="submit" className="nx-workspace-button nx-workspace-button-primary min-h-10">
                     {busy ? "Saving…" : "Save preferences"}
@@ -254,10 +333,10 @@ export default function WhatsAppNotificationsPage() {
   );
 }
 
-function PreferenceCard({ alert, enabled, available, onChange }: {
+function PreferenceCard({ alert, enabled, blocked, onChange }: {
   alert: Alert;
   enabled: boolean;
-  available: boolean;
+  blocked: string | null;
   onChange: (value: boolean) => void;
 }) {
   const Icon = alert.icon;
@@ -267,7 +346,7 @@ function PreferenceCard({ alert, enabled, available, onChange }: {
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-semibold text-[var(--nx-text)]">{alert.label}</span>
         <span id={`${alert.field}-description`} className="mt-1 block text-sm leading-5 text-[var(--nx-muted)]">{alert.description}</span>
-        {!available && <span className="mt-2 block text-xs text-amber-800 dark:text-amber-300">Template setup pending</span>}
+        {blocked && <span className="mt-2 block text-xs text-amber-800 dark:text-amber-300">{blocked}</span>}
       </span>
       <span className="mt-0.5 shrink-0">
         <input

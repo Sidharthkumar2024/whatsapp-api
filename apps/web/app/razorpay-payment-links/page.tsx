@@ -4,6 +4,7 @@
 // webhook so orders paid by payment link update by themselves and start the
 // "payment confirmed" / "payment failed" flows.
 
+import { CopyButton } from "../../src/components/CopyButton";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { PortalLoading } from "../../src/components/PortalLoading";
 import Link from "next/link";
@@ -122,7 +123,7 @@ export default function RazorpayPaymentLinksPage() {
               <p className="mt-1 text-xs text-slate-700">Paste it in Razorpay as the webhook&apos;s secret. It is shown only now.</p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <code className="break-all rounded bg-white px-2 py-1.5 text-sm">{secret}</code>
-                <button type="button" onClick={() => void navigator.clipboard?.writeText(secret)} className="nx-workspace-button min-h-10 rounded-xl px-4">Copy</button>
+                <CopyButton text={secret} className="nx-workspace-button min-h-10 rounded-xl px-4" />
                 <button type="button" onClick={() => setSecret(null)} className="nx-workspace-button min-h-10 rounded-xl px-4">I&apos;ve saved it</button>
               </div>
             </section>
@@ -139,7 +140,7 @@ export default function RazorpayPaymentLinksPage() {
                 <p className="text-xs font-semibold text-slate-600">Webhook URL</p>
                 <div className="mt-1 flex flex-wrap items-center gap-2">
                   <code className="break-all rounded bg-slate-100 px-2 py-1.5">{state.url}</code>
-                  <button type="button" onClick={() => void navigator.clipboard?.writeText(state.url ?? "")} className="nx-workspace-button min-h-10 rounded-xl px-4">Copy</button>
+                  <CopyButton text={state.url ?? ""} className="nx-workspace-button min-h-10 rounded-xl px-4" />
                 </div>
               </div>
               <div>

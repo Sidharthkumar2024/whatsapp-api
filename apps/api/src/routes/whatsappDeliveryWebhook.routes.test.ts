@@ -13,6 +13,7 @@ import { webhookRouter } from "./whatsapp.routes";
 const secret = "fixture-whatsapp-app-secret";
 const mocks = vi.hoisted(() => ({
   findMessage: vi.fn(),
+  findTenant: vi.fn(),
   findNotification: vi.fn(),
   updateNotification: vi.fn(),
   transaction: vi.fn(),
@@ -26,6 +27,7 @@ vi.mock("@nexaflow/db", async (importOriginal) => ({
   ...await importOriginal<typeof import("@nexaflow/db")>(),
   prisma: {
     message: { findUnique: mocks.findMessage },
+    tenant: { findUnique: mocks.findTenant },
     whatsAppNotificationDelivery: { findUnique: mocks.findNotification, update: mocks.updateNotification },
     $transaction: mocks.transaction,
   },
@@ -185,5 +187,17 @@ describe("WhatsApp delivery receipt webhook", () => {
     expect((await postReceipt("failed", { wabaId: "platform-waba", phoneNumberId: "platform-phone" })).status).toBe(200);
     expect(mocks.releaseNotification).toHaveBeenCalledTimes(1);
     expect(mocks.releaseNotification).toHaveBeenCalledWith("tenant-a", "notice-a", expect.any(String));
+  });
+
+  it("marks an alert failed when it left from the business's own number (ADR-160)", async () => {
+    mocks.findNotification.mockResolvedValue({ id: "notice-a", tenantId: "tenant-a" });
+    mocks.findTenant.mockResolvedValue({ wabaId: "someone-else", wabaPhoneNumber: "phone-a" });
+    expect((await postReceipt("failed")).status).toBe(200);
+    expect(mocks.updateNotification).not.toHaveBeenCalled();
+
+    mocks.findTenant.mockResolvedValue({ wabaId: "waba-a", wabaPhoneNumber: "phone-a" });
+    expect((await postReceipt("failed")).status).toBe(200);
+    expect(mocks.updateNotification).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "FAILED" }) }));
+    expect(mocks.compensate).toHaveBeenCalledWith("tenant-a", expect.any(String));
   });
 });

@@ -3,6 +3,7 @@ import { acceptNewPlatformSignIn, capturePlatformSignOutState, confirmPlatformSi
 import { resolveApiBase } from "./apiBase";
 import { decodeJwtPayload, isImpersonating } from "./jwtDecode";
 import { platformWebHost } from "@nexaflow/shared";
+import { reportSave } from "./saveSignal";
 import { currentWebOrigin, isPlatformSessionOrigin } from "./platformOrigins";
 
 export const API_BASE = resolveApiBase();
@@ -243,17 +244,30 @@ async function request<T>(path: string, opts: FetchOpts = {}, retried = false, s
   return parsed!.data as T;
 }
 
+/** Reads stay silent. A write reports how it ended to the shared confirmation card. */
+async function write<T>(path: string, opts: FetchOpts): Promise<T> {
+  reportSave({ phase: "start" });
+  try {
+    const data = await request<T>(path, opts);
+    reportSave({ phase: "ok" });
+    return data;
+  } catch (error) {
+    reportSave({ phase: "failed", message: error instanceof ApiClientError ? error.message : "That did not go through. Check your connection and try again." });
+    throw error;
+  }
+}
+
 export const api = {
   get: <T>(path: string, opts: FetchOpts = {}) =>
     request<T>(path, { ...opts, method: "GET" }),
   post: <T>(path: string, body?: unknown, opts: FetchOpts = {}) =>
-    request<T>(path, { ...opts, method: "POST", json: body }),
+    write<T>(path, { ...opts, method: "POST", json: body }),
   put: <T>(path: string, body?: unknown, opts: FetchOpts = {}) =>
-    request<T>(path, { ...opts, method: "PUT", json: body }),
+    write<T>(path, { ...opts, method: "PUT", json: body }),
   patch: <T>(path: string, body?: unknown, opts: FetchOpts = {}) =>
-    request<T>(path, { ...opts, method: "PATCH", json: body }),
+    write<T>(path, { ...opts, method: "PATCH", json: body }),
   delete: <T>(path: string, opts: FetchOpts = {}) =>
-    request<T>(path, { ...opts, method: "DELETE" }),
+    write<T>(path, { ...opts, method: "DELETE" }),
 };
 
 type PendingAccess = {

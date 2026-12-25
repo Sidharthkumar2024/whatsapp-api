@@ -4,6 +4,7 @@
 // Make, Pabbly or n8n POSTs JSON to the webhook URL with the secret token in
 // the X-Webhook-Token header; we send the chosen approved template.
 
+import { CopyButton } from "../../src/components/CopyButton";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { PortalLoading } from "../../src/components/PortalLoading";
 import Link from "next/link";
@@ -136,7 +137,7 @@ export default function IncomingWebhooksPage() {
           <p className="mt-1 text-xs text-slate-700">Send it in the <code>X-Webhook-Token</code> header. It is shown only now.</p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <code className="break-all rounded bg-white px-2 py-1.5 text-sm">{shownToken.token}</code>
-            <button type="button" onClick={() => void navigator.clipboard?.writeText(shownToken.token)} className="nx-workspace-button min-h-10 rounded-xl px-4">Copy</button>
+            <CopyButton text={shownToken.token} className="nx-workspace-button min-h-10 rounded-xl px-4" />
             <button type="button" onClick={() => setShownToken(null)} className="nx-workspace-button min-h-10 rounded-xl px-4">I&apos;ve saved it</button>
           </div>
         </section>
@@ -200,7 +201,7 @@ export default function IncomingWebhooksPage() {
                   {h.lastError && <p className="mt-1 text-xs text-red-700">Last problem: {h.lastError}</p>}
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" onClick={() => void navigator.clipboard?.writeText(h.url)} className="nx-workspace-button min-h-8 rounded-xl px-3 text-xs">Copy URL</button>
+                  <CopyButton text={h.url} label="Copy URL" />
                   <button type="button" onClick={() => void showEvents(h)} className="nx-workspace-button min-h-8 rounded-xl px-3 text-xs">Deliveries</button>
                   <button type="button" onClick={() => setDraft({ id: h.id, label: h.label, templateId: h.templateId, phonePath: h.phonePath, namePath: h.namePath ?? "", paramPaths: h.paramPaths, idPath: h.idPath ?? "", enabled: h.status === "CONNECTED" })} className="nx-workspace-button min-h-8 rounded-xl px-3 text-xs">Edit</button>
                   <button type="button" onClick={() => void rotate(h)} className="nx-workspace-button min-h-8 rounded-xl px-3 text-xs">New token</button>

@@ -5,6 +5,7 @@
 // set-password link; the link is also shown here once, to share by hand when
 // email is not set up.
 
+import { CopyButton } from "../../src/components/CopyButton";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -122,7 +123,7 @@ function PartnerApplicationsWorkspace({ user, signOut }: { user: NonNullable<Ret
           <p className="mt-1">{approved.emailed ? "We emailed them the set-password link." : "The email could not be sent. Share this link with them:"}</p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <code className="max-w-full break-all rounded bg-white px-2 py-1 text-xs">{approved.inviteUrl}</code>
-            <button type="button" className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs" onClick={() => { if (isCurrent()) void navigator.clipboard?.writeText(approved.inviteUrl); }}>Copy</button>
+            {isCurrent() && <CopyButton text={approved.inviteUrl} />}
           </div>
           <p className="mt-1 text-xs">The link works once and expires in 72 hours.</p>
         </div>

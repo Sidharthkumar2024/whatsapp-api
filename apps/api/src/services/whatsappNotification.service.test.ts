@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   assertCanSend: vi.fn(),
   recordSend: vi.fn(),
   sendTemplate: vi.fn(),
+  resolveOwn: vi.fn(),
+  sendOwn: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", async (importOriginal) => {
@@ -53,6 +55,12 @@ vi.mock("./sendThrottle.service", () => ({
 
 vi.mock("./whatsapp.service", () => ({
   sendWhatsAppTemplate: mocks.sendTemplate,
+}));
+
+vi.mock("./ownNumberAlerts.service", () => ({
+  resolveOwnNumberAlert: mocks.resolveOwn,
+  sendOwnNumberAlert: mocks.sendOwn,
+  getOwnNumberAlertSetup: vi.fn(),
 }));
 
 vi.mock("./conversationAccess", () => ({ conversationViewers: mocks.conversationViewers }));
@@ -103,6 +111,8 @@ beforeEach(() => {
     buttons: [],
   });
   mocks.sendTemplate.mockResolvedValue("wamid.notification.1");
+  mocks.resolveOwn.mockResolvedValue({ ready: false, reason: "Not sent: connect your WhatsApp number first." });
+  mocks.sendOwn.mockResolvedValue("wamid.own.1");
 });
 
 it("looks up inbound-reply preferences only for people who can read the conversation", async () => {
@@ -198,13 +208,40 @@ describe("paid WhatsApp notifications", () => {
     expect(mocks.reservePaidNotification).not.toHaveBeenCalled();
   });
 
-  it("does not provide a free notification when wallet billing is off", async () => {
+  it("records why an alert was not sent instead of stopping silently", async () => {
     mocks.billingEnabled.mockReturnValue(false);
 
-    await expect(notifyLogin(loginEvent)).resolves.toEqual({ outcome: "billing_unavailable" });
-    expect(mocks.deliveryCreate).not.toHaveBeenCalled();
+    await expect(notifyLogin(loginEvent)).resolves.toEqual({ outcome: "setup_needed" });
+    expect(mocks.deliveryCreate).toHaveBeenCalledWith({ data: expect.objectContaining({
+      tenantId: "tenant_1", userId: "user_1", status: "SKIPPED", failureReason: "Not sent: connect your WhatsApp number first.",
+      referenceId: expect.stringMatching(/^not-sent:\d{4}-\d{2}-\d{2}:/),
+    }) });
     expect(mocks.sendTemplate).not.toHaveBeenCalled();
+    expect(mocks.sendOwn).not.toHaveBeenCalled();
     expect(mocks.reservePaidNotification).not.toHaveBeenCalled();
+  });
+
+  it("sends from the business's own number when the platform sender is off, without a platform charge", async () => {
+    mocks.getPlatformConfig.mockResolvedValue({ enabled: false, phoneNumberId: null, accessToken: null, templateIds: {} });
+    mocks.resolveOwn.mockResolvedValue({ ready: true, template: { id: "t1", name: "account_alert_sign_in" } });
+
+    await expect(notifyLogin(loginEvent)).resolves.toEqual({ outcome: "sent", metaMessageId: "wamid.own.1" });
+    expect(mocks.sendOwn).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "tenant_1", templateName: "account_alert_sign_in" }));
+    expect(mocks.deliveryUpdate).toHaveBeenLastCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: "SENT", metaMessageId: "wamid.own.1" }),
+    }));
+    expect(mocks.reservePaidNotification).not.toHaveBeenCalled();
+  });
+
+  it("keeps the reason when the own-number send fails", async () => {
+    mocks.billingEnabled.mockReturnValue(false);
+    mocks.resolveOwn.mockResolvedValue({ ready: true, template: { id: "t1", name: "account_alert_sign_in" } });
+    mocks.sendOwn.mockRejectedValue(new Error("Payment method missing"));
+
+    await expect(notifyLogin(loginEvent)).rejects.toThrow("Payment method missing");
+    expect(mocks.deliveryUpdate).toHaveBeenLastCalledWith(expect.objectContaining({
+      data: { status: "FAILED", failureReason: "Payment method missing" },
+    }));
   });
 
   it("collapses a replay of the same user/event/reference before Meta send", async () => {

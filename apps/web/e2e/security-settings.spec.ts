@@ -60,7 +60,7 @@ async function mockSecurity(page: Page, baseURL: string, withQr = true) {
       case "/api/v1/whatsapp-notifications":
         return success({
           preference: { phoneNumber: "", loginAlerts: false, inboundReplies: false, reportReady: false },
-          costCredits: 1, platformAvailable: false, templateAvailability: {}, deliveries: [],
+          costCredits: 1, ownNumber: { connected: false, templates: [] }, platformAvailable: false, templateAvailability: {}, deliveries: [],
         });
       default:
         return failure(404, "Outside this fixture.");
@@ -147,5 +147,5 @@ test("Manual setup works without a QR and Security links to the WhatsApp sign-in
   await expect(page).toHaveURL(/\/settings\/whatsapp-notifications#sign-in-alerts$/);
   const alertPreference = page.locator("#sign-in-alerts");
   await expect(alertPreference.getByRole("switch", { name: "Successful login" })).not.toBeChecked();
-  await expect(alertPreference.getByText("Template setup pending")).toBeVisible();
+  await expect(alertPreference.getByText("Connect your WhatsApp number")).toBeVisible();
 });

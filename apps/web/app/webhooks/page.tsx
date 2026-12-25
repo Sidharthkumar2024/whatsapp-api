@@ -1,5 +1,6 @@
 "use client";
 
+import { CopyButton } from "../../src/components/CopyButton";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { PortalLoading } from "../../src/components/PortalLoading";
 import { ChevronDown, RefreshCw } from "lucide-react";
@@ -273,20 +274,7 @@ export default function WebhooksPage() {
           <code className="mt-2 block break-all rounded bg-[var(--nx-surface)] p-2 font-mono text-xs">
             {secretRevealed.secret}
           </code>
-          <button
-            type="button"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(secretRevealed.secret);
-                setErr(null);
-              } catch {
-                setErr("Could not copy the signing secret. Select it and copy it manually.");
-              }
-            }}
-            className="nx-workspace-button mt-2 min-h-10"
-          >
-            Copy secret
-          </button>
+          <CopyButton text={secretRevealed.secret} label="Copy secret" className="nx-workspace-button mt-2 min-h-10" />
           <button
             onClick={() => setSecretRevealed(null)}
             className="nx-workspace-button ml-2 mt-2 min-h-10"

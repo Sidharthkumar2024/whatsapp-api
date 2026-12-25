@@ -795,3 +795,8 @@ body:has([data-portal-appearance="dark"]) [data-portal-appearance-overlay],
 :where(.dark, [data-portal-appearance="dark"]) .nx-workspace-field:is([type="date"], [type="time"], [type="datetime-local"]) {
   color-scheme: dark;
 }
+
+/* The shared confirmation card after a save. */
+.nx-save-card { animation: nx-save-card-in 180ms ease-out; }
+@keyframes nx-save-card-in { from { opacity: 0; transform: translateY(-8px); } }
+@media (prefers-reduced-motion: reduce) { .nx-save-card { animation: none; } }

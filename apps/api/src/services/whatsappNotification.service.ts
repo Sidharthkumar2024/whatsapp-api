@@ -18,6 +18,7 @@ import { assertCanSend, recordSend } from "./sendThrottle.service";
 import { sendWhatsAppTemplate } from "./whatsapp.service";
 import { bodyOnlyTemplateHeaderError } from "./whatsappTemplate.service";
 import { conversationViewers } from "./conversationAccess";
+import { getOwnNumberAlertSetup, resolveOwnNumberAlert, sendOwnNumberAlert } from "./ownNumberAlerts.service";
 import { maskPhoneLabel } from "../middleware/privacy";
 
 type EventKey = keyof Awaited<ReturnType<typeof getPlatformWhatsAppNotificationConfig>>["templateIds"];
@@ -111,12 +112,14 @@ function truncate(value: string, max: number): string {
 }
 
 export async function getWhatsAppNotificationSettings(userId: string, tenantId: string) {
-  const [preference, costCredits, platform] = await Promise.all([
+  const [preference, costCredits, platform, ownNumber] = await Promise.all([
     prisma.whatsAppNotificationPreference.findFirst({ where: { userId, tenantId } }),
     resolvePaidNotificationCostCredits(),
     getPlatformWhatsAppNotificationConfig(),
+    getOwnNumberAlertSetup(tenantId),
   ]);
   return {
+    ownNumber,
     preference: preference ? { ...preference, phoneNumber: preference.phoneNumber.replace(/^\++/, "+") } : {
       phoneNumber: "",
       loginAlerts: false,
@@ -160,13 +163,67 @@ export async function saveWhatsAppNotificationSettings({ userId, tenantId, phone
   });
 }
 
-async function dispatch(input: {
+interface DispatchInput {
   userId: string;
   tenantId: string;
   eventType: EventKey;
   referenceId: string;
   params: string[];
-}) {
+}
+
+function isDuplicate(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
+}
+
+/** Without a platform sender, use the business's own number, and never stop silently. */
+async function dispatchFromOwnNumber(input: DispatchInput, phoneNumber: string) {
+  const identity = { userId: input.userId, tenantId: input.tenantId, eventType: input.eventType as WhatsAppNotificationEventType };
+  const alert = await resolveOwnNumberAlert(input.tenantId, input.eventType);
+  if (!alert.ready) {
+    // One line per alert and day is enough to explain it. A busy inbox must not fill the history.
+    await prisma.whatsAppNotificationDelivery.create({
+      data: {
+        ...identity,
+        referenceId: `not-sent:${new Date().toISOString().slice(0, 10)}:${alert.reason}`,
+        status: WhatsAppNotificationDeliveryStatus.SKIPPED,
+        failureReason: alert.reason,
+      },
+    }).catch((error) => { if (!isDuplicate(error)) throw error; });
+    return { outcome: "setup_needed" as const };
+  }
+
+  let delivery;
+  try {
+    delivery = await prisma.whatsAppNotificationDelivery.create({
+      data: { ...identity, referenceId: input.referenceId, status: WhatsAppNotificationDeliveryStatus.SENDING },
+    });
+  } catch (error) {
+    if (isDuplicate(error)) return { outcome: "duplicate" as const };
+    throw error;
+  }
+  let metaMessageId: string;
+  try {
+    metaMessageId = await sendOwnNumberAlert({
+      tenantId: input.tenantId, userId: input.userId, phoneNumber, templateName: alert.template.name, params: input.params,
+    });
+  } catch (error) {
+    await prisma.whatsAppNotificationDelivery.update({
+      where: { id: delivery.id },
+      data: {
+        status: WhatsAppNotificationDeliveryStatus.FAILED,
+        failureReason: truncate(error instanceof Error ? error.message : "Notification failed", 500),
+      },
+    }).catch(() => undefined);
+    throw error;
+  }
+  await prisma.whatsAppNotificationDelivery.update({
+    where: { id: delivery.id },
+    data: { status: WhatsAppNotificationDeliveryStatus.SENT, metaMessageId, sentAt: new Date() },
+  });
+  return { outcome: "sent" as const, metaMessageId };
+}
+
+async function dispatch(input: DispatchInput) {
   const businessEvent = input.eventType in BUSINESS_PREFERENCE_FIELD;
   const [preference, platform] = await Promise.all([
     prisma.whatsAppNotificationPreference.findFirst({
@@ -181,12 +238,9 @@ async function dispatch(input: {
   if (!preference?.[PREFERENCE_FIELD[input.eventType]] || !preference.phoneNumber) {
     return { outcome: "disabled" as const };
   }
-  if (!isWalletBillingEnabled()) {
-    return { outcome: "billing_unavailable" as const };
-  }
   const templateId = platform.templateIds[input.eventType];
-  if (!platform.enabled || !platform.phoneNumberId || !platform.accessToken || !templateId) {
-    return { outcome: "platform_unavailable" as const };
+  if (!isWalletBillingEnabled() || !platform.enabled || !platform.phoneNumberId || !platform.accessToken || !templateId) {
+    return dispatchFromOwnNumber(input, preference.phoneNumber);
   }
 
   let delivery;
@@ -200,9 +254,7 @@ async function dispatch(input: {
       },
     });
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      return { outcome: "duplicate" as const };
-    }
+    if (isDuplicate(error)) return { outcome: "duplicate" as const };
     throw error;
   }
 

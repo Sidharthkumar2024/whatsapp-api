@@ -185,7 +185,15 @@ async function processDeliveryStatus(
     });
     if (!notification) return;
     const platformSender = await getPlatformReviewRequestConfig();
-    if (!matchesDeliverySender(platformSender, wabaId, phoneNumberId)) return;
+    if (!matchesDeliverySender(platformSender, wabaId, phoneNumberId)) {
+      // Alerts can also leave from the business's own number (ADR-160).
+      const own = await prisma.tenant.findUnique({
+        where: { id: notification.tenantId },
+        select: { wabaId: true, wabaPhoneNumber: true },
+      });
+      if (!matchesDeliverySender({ wabaId: own?.wabaId ?? null, phoneNumberId: own?.wabaPhoneNumber ?? null }, wabaId, phoneNumberId)) return;
+      await compensateFailedMessage(notification.tenantId, status.id);
+    }
     await prisma.whatsAppNotificationDelivery.update({
       where: { id: notification.id },
       data: {
