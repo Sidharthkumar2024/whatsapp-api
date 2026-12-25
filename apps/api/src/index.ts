@@ -85,6 +85,8 @@ import { partnerMerchantRouter, partnerRetailCheckoutRouter, merchantPaymentWebh
 import productsRoutes from "./routes/products.routes";
 import featureSettingsRoutes from "./routes/feature-settings.routes";
 import adminProductsRoutes from "./routes/admin-products.routes";
+import adminAppKeysRoutes from "./routes/admin-app-keys.routes";
+import { startPlatformAppKeySync, stopPlatformAppKeySync } from "./services/platformAppKeys.service";
 import adminPlatformSettingsRoutes from "./routes/admin-platform-settings.routes";
 import adminTemplateStartersRoutes from "./routes/admin-template-starters.routes";
 import adminChatbotStartersRoutes from "./routes/admin-chatbot-starters.routes";
@@ -550,6 +552,7 @@ app.use("/api/v1/admin/impersonate", impersonationRoutes);
 app.use("/api/v1/support-access", supportAccessRoutes);
 app.use("/api/v1/admin/products", adminProductsRoutes);
 app.use("/api/v1/admin/platform-settings", adminPlatformSettingsRoutes);
+app.use("/api/v1/admin/app-keys", adminAppKeysRoutes);
 app.use("/api/v1/admin/template-starters", adminTemplateStartersRoutes);
 app.use("/api/v1/admin/chatbot-starters", adminChatbotStartersRoutes);
 app.use("/api/v1/admin/review-requests", adminReviewRequestsRoutes);
@@ -826,6 +829,7 @@ async function stopWorkers(): Promise<void> {
 }
 
 if (START_HTTP) {
+  void startPlatformAppKeySync();
   // An explicit bind host keeps an isolated local review on loopback. Omitting
   // it preserves the existing deployment listener behavior.
   const onListening = () => {
@@ -872,7 +876,8 @@ if (START_HTTP) {
 }
 
 if (START_WORKERS) {
-  void startWorkers();
+  // Saved app keys must be in place before a worker reads them.
+  void startPlatformAppKeySync().then(startWorkers);
   if (!START_HTTP) {
     logger.info({ mode: APP_MODE }, "⚙️ Nexadly worker process started");
   }
@@ -882,6 +887,7 @@ async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
   logger.info({ signal }, "[shutdown] received signal");
+  stopPlatformAppKeySync();
   await stopWorkers();
 
   await new Promise<void>((resolve) => {

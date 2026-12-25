@@ -227,6 +227,7 @@ const SUPER_ADMIN_NAV_GROUPS = [
       { href: "/platform-staff", label: "Platform staff" },
       { href: "/smtp-config", label: "Email delivery" },
       { href: "/google-login-config", label: "Google sign-in" },
+      { href: "/app-keys", label: "App keys" },
       { href: "/secret-vault", label: "Secret vault" },
       { href: "/languages", label: "Languages" },
     ],
@@ -957,6 +958,12 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         href: "/credit-rules",
         label: "Credit Engine",
         icon: Coins,
+        roles: ["SUPER_ADMIN"],
+      },
+      {
+        href: "/app-keys",
+        label: "App keys",
+        icon: Settings,
         roles: ["SUPER_ADMIN"],
       },
       {

@@ -80,6 +80,9 @@ router.patch("/settings/checkout-tax", excludeSupportSession, requirePlatformCap
 const invoiceTemplatePatchSchema = z.object({
   issuerName: z.string().trim().min(1).max(120).refine((text) => !/[\x00-\x1f\x7f]/.test(text), "Enter a single-line issuer name.").optional(), // eslint-disable-line no-control-regex -- control characters are matched on purpose
   footerText: z.string().trim().max(400).refine((text) => !/[\x00-\x09\x0b\x0c\x0e-\x1f\x7f]/.test(text), "Remove control characters from the footer.").optional(), // eslint-disable-line no-control-regex -- control characters are matched on purpose
+  issuerAddress: z.string().trim().max(300).refine((text) => !/[\x00-\x09\x0b\x0c\x0e-\x1f\x7f]/.test(text), "Remove control characters from the address.").optional(), // eslint-disable-line no-control-regex
+  issuerCin: z.string().trim().toUpperCase().regex(/^([LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6})?$/, "Enter the 21-character company number (CIN), or leave it blank.").optional(),
+  issuerGstin: z.string().trim().toUpperCase().regex(/^(\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d])?$/, "Enter the 15-character GSTIN, or leave it blank.").optional(),
 }).strict();
 
 router.get("/invoice-template", requireInvoiceReadAccess, async (_req, res, next) => {

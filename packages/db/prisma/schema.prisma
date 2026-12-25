@@ -7522,6 +7522,9 @@ model PlatformSetting {
   apiUrl String?
   invoiceIssuerName String?
   invoiceFooterText String?
+  invoiceIssuerAddress String?
+  invoiceIssuerCin String?
+  invoiceIssuerGstin String?
   // Applied to new direct software plan checkouts, in basis points.
   customerPlanCheckoutTaxBps Int?
   // Charge AI use to the AI credit wallet (ADR-133).

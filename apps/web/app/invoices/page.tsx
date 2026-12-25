@@ -46,7 +46,8 @@ type InvoiceRecord = {
   createdAt: string;
 };
 
-type TemplateSettings = { issuerName: string; footerText: string };
+type TemplateSettings = { issuerName: string; footerText: string; issuerAddress?: string; issuerCin?: string; issuerGstin?: string };
+const COMPANY_FIELDS = ["issuerAddress", "issuerCin", "issuerGstin"] as const;
 
 function formatAmount(minor: number, currency: string) {
   return `${currency} ${new Intl.NumberFormat("en-IN", {
@@ -285,6 +286,10 @@ function InvoiceTemplate({ canEdit }: { canEdit: boolean }) {
     const footerText = draft.footerText.trim();
     if (issuerName !== saved.issuerName) changes.issuerName = issuerName;
     if (footerText !== saved.footerText) changes.footerText = footerText;
+    for (const key of COMPANY_FIELDS) {
+      const value = (draft[key] ?? "").trim();
+      if (value !== (saved[key] ?? "")) changes[key] = value;
+    }
   }
   const changed = Object.keys(changes).length > 0;
 
@@ -321,7 +326,7 @@ function InvoiceTemplate({ canEdit }: { canEdit: boolean }) {
   return (
     <section aria-labelledby="invoice-template-heading" className="nx-surface p-4 text-[var(--nx-text)] sm:p-5">
       <h2 id="invoice-template-heading" className="text-base font-semibold">Invoice template</h2>
-      <p className="mt-1 text-sm text-[var(--nx-muted)]">Set the issuer name and footer on newly issued invoice PDFs.</p>
+      <p className="mt-1 text-sm text-[var(--nx-muted)]">Your company details appear on newly issued invoice PDFs.</p>
       {loading && <p className="mt-4 text-sm text-[var(--nx-muted)]" role="status">Loading template…</p>}
       {error && <p className="mt-4 text-sm text-red-700 dark:text-red-200" role="alert">{error}</p>}
       {notice && <p className="mt-4 text-sm text-[var(--ag-green-strong)]" role="status">{notice}</p>}
@@ -330,6 +335,16 @@ function InvoiceTemplate({ canEdit }: { canEdit: boolean }) {
         <form onSubmit={save} className="min-w-0 space-y-4">
           <label className="block text-sm font-medium">Issuer name
             <input required maxLength={120} readOnly={!canEdit || saving} value={draft.issuerName} onChange={event => setDraft({ ...draft, issuerName: event.target.value })} className={field} />
+          </label>
+          <label className="block text-sm font-medium">Registered address
+            <textarea maxLength={300} rows={3} readOnly={!canEdit || saving} value={draft.issuerAddress ?? ""} onChange={event => setDraft({ ...draft, issuerAddress: event.target.value })} className={`${field} py-2.5`} />
+          </label>
+          <label className="block text-sm font-medium">Company number (CIN)
+            <input maxLength={21} readOnly={!canEdit || saving} value={draft.issuerCin ?? ""} onChange={event => setDraft({ ...draft, issuerCin: event.target.value.toUpperCase() })} className={field} />
+          </label>
+          <label className="block text-sm font-medium">GSTIN
+            <input maxLength={15} aria-describedby="issuer-gstin-help" readOnly={!canEdit || saving} value={draft.issuerGstin ?? ""} onChange={event => setDraft({ ...draft, issuerGstin: event.target.value.toUpperCase() })} className={field} />
+            <span id="issuer-gstin-help" className="mt-1 block text-xs font-normal text-[var(--nx-muted)]">Leave blank until your company is registered for GST. Without it, set the checkout tax rate to 0%.</span>
           </label>
           <label className="block text-sm font-medium">Footer text
             <textarea maxLength={400} rows={4} readOnly={!canEdit || saving} value={draft.footerText} onChange={event => setDraft({ ...draft, footerText: event.target.value })} className={`${field} py-2.5`} />
@@ -341,7 +356,13 @@ function InvoiceTemplate({ canEdit }: { canEdit: boolean }) {
         </form>
         <article aria-label="Invoice preview" className="min-w-0 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-4 sm:p-5">
           <div className="flex items-start justify-between gap-3 border-b border-[var(--nx-border)] pb-4">
-            <div className="min-w-0"><p className="text-xs font-semibold text-[var(--nx-muted)]">Sample invoice</p><h3 className="mt-1 [overflow-wrap:anywhere] text-lg font-semibold">{draft.issuerName || "Issuer name"}</h3></div>
+            <div className="min-w-0"><p className="text-xs font-semibold text-[var(--nx-muted)]">Sample invoice</p><h3 className="mt-1 [overflow-wrap:anywhere] text-lg font-semibold">{draft.issuerName || "Issuer name"}</h3>
+              <div className="mt-1 space-y-0.5 text-xs text-[var(--nx-muted)] [overflow-wrap:anywhere]">
+                {draft.issuerAddress && <p className="whitespace-pre-wrap">{draft.issuerAddress}</p>}
+                {draft.issuerCin && <p>CIN: {draft.issuerCin}</p>}
+                {draft.issuerGstin && <p>GSTIN: {draft.issuerGstin}</p>}
+              </div>
+            </div>
             <FileText aria-hidden="true" className="size-6 shrink-0 text-[var(--ag-green-strong)]" />
           </div>
           <dl className="space-y-2 py-4 text-sm">

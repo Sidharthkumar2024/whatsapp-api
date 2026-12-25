@@ -25,6 +25,7 @@ export interface SettingsNavItem {
 
 export const ADMIN_SETTINGS_NAV: SettingsNavItem[] = [
   { key: "whatsapp", label: "WhatsApp setup", href: "/platform-settings" },
+  { key: "app-keys", label: "App keys", href: "/app-keys" },
   { key: "mail", label: "Email delivery", href: "/smtp-config" },
   { key: "google", label: "Google sign-in", href: "/google-login-config" },
   { key: "credits", label: "Credit rules", href: "/credit-rules" },

@@ -26,7 +26,9 @@ export function showPlatformLink(
   role: AuthUserPublic["platformRole"],
   href: string,
 ): boolean {
-  if (!role || role === "OWNER" || role === "AUDITOR") return true;
+  if (!role || role === "OWNER") return true;
+  if (href === "/app-keys") return false;
+  if (role === "AUDITOR") return true;
   return operatorLinks[role].has(href);
 }
 

@@ -25,6 +25,9 @@ interface InvoiceRenderInput {
   /** Issuer name shown on the invoice. Defaults to "NexaFlow AI". */
   issuerName?: string;
   footerText?: string;
+  issuerAddress?: string;
+  issuerCin?: string;
+  issuerGstin?: string;
   preview?: boolean;
   planDisplayName?: string;
   planUpgrade?: { planPriceInPaisa: number; creditInPaisa: number };
@@ -37,6 +40,14 @@ function invoiceItem(inv: InvoiceRenderInput["invoice"]) {
   if (inv.subscriptionId || inv.planCheckoutId) return "Subscription";
   if (inv.paymentOrderId || inv.rechargeRequestId || inv.autoRechargeTransactionId) return "Wallet recharge";
   return "Purchase";
+}
+
+function issuerLines(input: InvoiceRenderInput): string[] {
+  return [
+    ...(input.issuerAddress ?? "").split(/\r?\n/),
+    input.issuerCin ? `CIN: ${input.issuerCin}` : "",
+    input.issuerGstin ? `GSTIN: ${input.issuerGstin}` : "",
+  ].map(line => line.trim()).filter(Boolean);
 }
 
 const DEVANAGARI_FONT = fileURLToPath(new URL("../../src/assets/fonts/NotoSansDevanagari.ttf", import.meta.url));
@@ -100,7 +111,8 @@ async function renderWithPdfkit(input: InvoiceRenderInput): Promise<Buffer> {
     const subtotal = inv.subtotalInPaisa / 100;
     const tax = inv.taxInPaisa / 100;
 
-    doc.font(invoiceTextFont(issuer)).fontSize(20).text(issuer, { align: "right" });
+    doc.font(invoiceTextFont(issuer)).fontSize(issuer.length > 24 ? 15 : 20).text(issuer, { align: "right" });
+    for (const line of issuerLines(input)) doc.font(invoiceTextFont(line)).fontSize(9).text(line, { align: "right" });
     doc.font("Helvetica").fontSize(10).text(input.preview ? "PREVIEW - SAMPLE ONLY" : `${invoiceItem(inv)} invoice`, { align: "right" });
     doc.moveDown();
 
@@ -233,6 +245,7 @@ export function buildStubBodyLines(input: InvoiceRenderInput): string[] {
   const major = inv.amountInPaisa / 100;
   return [
     `${issuer} — ${input.preview ? "PREVIEW - SAMPLE ONLY" : `${invoiceItem(inv)} invoice`}`,
+    ...issuerLines(input),
     `Invoice: ${inv.invoiceNumber}`,
     `Date: ${new Date(inv.createdAt).toISOString().slice(0, 10)}`,
     `Billed to: ${tenant} (tenant ${inv.tenantId})`,

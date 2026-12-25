@@ -3728,3 +3728,25 @@ page while the button sits at the bottom, so nobody saw it.
 - A refused template is listed with its reason and stays selected; the rest continue. An account problem (no WhatsApp
   connection, no permission, rate limit, no network) stops the run, because every remaining template would fail the same way.
 - One run sends at most 100, Meta's hourly limit for new templates on one WhatsApp account.
+
+## ADR-162: Developer app keys and company details from the Super Admin panel
+
+**Date**: 2026-12-26
+
+**Problem.** Keys for Google, Shopify, HubSpot, Zoho, Slack, Calendly, Pipedrive, Salesforce, Google Ads, YouTube, LinkedIn,
+Razorpay, Stripe, the call audio server and Sarvam could only be set in a file on the server. Invoices showed the company
+name only.
+
+**Decision.**
+- `/app-keys` (platform owner only, never in a support session) saves them encrypted in `SecretVaultEntry`, `PLATFORM` scope.
+  Secrets are write-only, and the audit log records field names, never values.
+- `platformAppKeys.service.ts` holds a fixed list of allowed names and places saved values in `process.env`, where the existing
+  services already read them. The API applies a save at once; the worker follows within 30 seconds. A saved app wins over the
+  deployment value, and removing it restores that value. No other environment name can be written this way.
+- These rows are hidden from the general Secret vault, which cannot rename or reveal them.
+- `PlatformSetting` gains nullable `invoiceIssuerAddress`, `invoiceIssuerCin`, `invoiceIssuerGstin`. Defaults are the registered
+  office and CIN. They are captured in the invoice snapshot, so issued invoices do not change. Partner-issued invoices never
+  carry our details.
+
+**Limits.** Saving checks the format, not the provider account: the first real connection proves the keys. Feature switches
+(calling, repeat broadcasts) stay in the server settings. PAN and TAN are not stored.

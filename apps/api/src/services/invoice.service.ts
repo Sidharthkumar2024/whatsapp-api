@@ -88,21 +88,39 @@ const PLATFORM_SETTING_ID = "platform";
 const INVOICE_TEMPLATE_DEFAULTS = {
   issuerName: "Nexadly Technologies Private Limited",
   footerText: "Questions about this invoice? Contact Nexadly support.",
+  // Registered office and company number, as on the Certificate of Incorporation.
+  issuerAddress: "D-13, Kh. No. 62/10/1, Nangli Vihar, Nangloi, New Delhi, West Delhi, Delhi 110041",
+  issuerCin: "U62099DC2026PTC476986",
+  issuerGstin: "",
 };
 
 export interface InvoiceTemplate {
   issuerName: string;
   footerText: string;
+  /** Absent on invoices a partner issues in their own name. */
+  issuerAddress?: string;
+  issuerCin?: string;
+  issuerGstin?: string;
 }
 
-async function readInvoiceTemplate(client: Pick<Prisma.TransactionClient, "platformSetting"> = prisma): Promise<InvoiceTemplate> {
-  const settings = await client.platformSetting.findUnique({
-    where: { id: PLATFORM_SETTING_ID }, select: { invoiceIssuerName: true, invoiceFooterText: true },
-  });
+const INVOICE_TEMPLATE_SELECT = {
+  invoiceIssuerName: true, invoiceFooterText: true, invoiceIssuerAddress: true, invoiceIssuerCin: true, invoiceIssuerGstin: true,
+} as const;
+
+function invoiceTemplateView(settings: Prisma.PlatformSettingGetPayload<{ select: typeof INVOICE_TEMPLATE_SELECT }> | null) {
   return {
     issuerName: settings?.invoiceIssuerName ?? INVOICE_TEMPLATE_DEFAULTS.issuerName,
     footerText: settings?.invoiceFooterText ?? INVOICE_TEMPLATE_DEFAULTS.footerText,
+    issuerAddress: settings?.invoiceIssuerAddress ?? INVOICE_TEMPLATE_DEFAULTS.issuerAddress,
+    issuerCin: settings?.invoiceIssuerCin ?? INVOICE_TEMPLATE_DEFAULTS.issuerCin,
+    issuerGstin: settings?.invoiceIssuerGstin ?? INVOICE_TEMPLATE_DEFAULTS.issuerGstin,
   };
+}
+
+async function readInvoiceTemplate(client: Pick<Prisma.TransactionClient, "platformSetting"> = prisma): Promise<InvoiceTemplate> {
+  return invoiceTemplateView(await client.platformSetting.findUnique({
+    where: { id: PLATFORM_SETTING_ID }, select: INVOICE_TEMPLATE_SELECT,
+  }));
 }
 
 export async function getInvoiceTemplate(): Promise<InvoiceTemplate> {
@@ -113,19 +131,19 @@ export async function updateInvoiceTemplate(input: Partial<InvoiceTemplate>, act
   const settings = {
     ...(input.issuerName !== undefined ? { invoiceIssuerName: input.issuerName } : {}),
     ...(input.footerText !== undefined ? { invoiceFooterText: input.footerText } : {}),
+    ...(input.issuerAddress !== undefined ? { invoiceIssuerAddress: input.issuerAddress } : {}),
+    ...(input.issuerCin !== undefined ? { invoiceIssuerCin: input.issuerCin } : {}),
+    ...(input.issuerGstin !== undefined ? { invoiceIssuerGstin: input.issuerGstin } : {}),
   };
   return prisma.$transaction(async (tx) => {
     const saved = await tx.platformSetting.upsert({
       where: { id: PLATFORM_SETTING_ID },
       create: { id: PLATFORM_SETTING_ID, ...settings },
       update: settings,
-      select: { invoiceIssuerName: true, invoiceFooterText: true },
+      select: INVOICE_TEMPLATE_SELECT,
     });
     await logAudit({ ...actor, action: "UPDATE", resource: "InvoiceTemplate", resourceId: PLATFORM_SETTING_ID, newValues: input }, tx);
-    return {
-      issuerName: saved.invoiceIssuerName ?? INVOICE_TEMPLATE_DEFAULTS.issuerName,
-      footerText: saved.invoiceFooterText ?? INVOICE_TEMPLATE_DEFAULTS.footerText,
-    };
+    return invoiceTemplateView(saved);
   });
 }
 
@@ -379,6 +397,9 @@ function invoiceRenderOptions(invoice: Invoice) {
   return {
     issuerName: typeof snapshot.issuerName === "string" ? snapshot.issuerName : undefined,
     footerText: typeof snapshot.footerText === "string" ? snapshot.footerText : undefined,
+    issuerAddress: typeof snapshot.issuerAddress === "string" ? snapshot.issuerAddress : undefined,
+    issuerCin: typeof snapshot.issuerCin === "string" ? snapshot.issuerCin : undefined,
+    issuerGstin: typeof snapshot.issuerGstin === "string" ? snapshot.issuerGstin : undefined,
     tenantName: typeof snapshot.tenantName === "string" ? snapshot.tenantName : undefined,
     gstin: typeof snapshot.gstin === "string" ? snapshot.gstin : undefined,
     planDisplayName: typeof snapshot.planDisplayName === "string" ? snapshot.planDisplayName : undefined,

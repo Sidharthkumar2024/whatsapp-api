@@ -8,7 +8,7 @@ const FILES: Record<string, string> = {
   GOOGLE_SHEETS: "google-sheets.svg", GOOGLE_CALENDAR: "google-calendar.svg", CALENDLY: "calendly.svg", SLACK: "slack.png",
   ZAPIER: "zapier-mark.svg", MAKE: "make.svg", N8N: "n8n.svg", PABBLY: "pabbly.svg", INTEGRATELY: "integrately.png", VIASOCKET: "viasocket.png", ZOHO_FLOW: "zoho-flow.svg",
   HUBSPOT: "hubspot-mark.svg", ZOHO_CRM: "zoho-crm.svg", PIPEDRIVE: "pipedrive.png", SALESFORCE: "salesforce.png",
-  RAZORPAY: "razorpay.svg", CASHFREE: "cashfree.png", PHONEPE: "phonepe.png", PAYU: "payu.png", STRIPE: "stripe.svg",
+  GOOGLE_ADS: "google-ads.png", RAZORPAY: "razorpay.svg", CASHFREE: "cashfree.png", PHONEPE: "phonepe.png", PAYU: "payu.png", STRIPE: "stripe.svg",
   MAGICBRICKS: "magicbricks.png", HOUSING: "housing.png", JUSTDIAL: "justdial.png", INDIAMART: "indiamart.png", SULEKHA: "sulekha.png", COMMONFLOOR: "commonfloor.png", FACEBOOK_LEADS: "facebook.svg",
 };
 const ICONS: Record<string, LucideIcon> = { CUSTOM_WEBHOOK: Webhook, "99ACRES": Building2, WEBSITE_FORM: FileInput };
