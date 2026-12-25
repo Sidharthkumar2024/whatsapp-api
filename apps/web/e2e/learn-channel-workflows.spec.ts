@@ -54,7 +54,7 @@ test("public developer setup describes the API-key boundary and keeps the real i
   await expect(scope).toContainText("Internal /api/v1 routes are not workspace-key public APIs");
   await expect(scope).toContainText("off by default");
   await expect(scope).toContainText("A key scoped to one WhatsApp number cannot call workspace automation endpoints");
-  await expect(page.locator("#meta-connections")).toContainText("A connection save does not register the phone, add a card or prove live delivery");
+  await expect(page.locator("#meta-connections")).toContainText("Nexadly registers the number with Meta after you connect");
   await expect(page.locator("#meta-connections")).toContainText("Connecting for posts does not connect messages");
   await expect(page.locator("#youtube-authorization")).toContainText("External Testing");
   const webhook = page.locator("#incoming-webhook");
