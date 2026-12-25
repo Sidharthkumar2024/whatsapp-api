@@ -26,7 +26,7 @@ function commercialTerms(plan: Plan) {
     connectedNumberLimit: plan.connectedNumberLimit, entitlements: plan.entitlements,
     chatbotEnabled: plan.chatbotEnabled, adsIntegrationEnabled: plan.adsIntegrationEnabled,
     creativeStudioEnabled: plan.creativeStudioEnabled, apiAccessEnabled: plan.apiAccessEnabled,
-    partnerLevel: plan.partnerLevel,
+    partnerLevel: plan.partnerLevel, partnerYearlyPricePaise: plan.partnerYearlyPricePaise,
   };
 }
 

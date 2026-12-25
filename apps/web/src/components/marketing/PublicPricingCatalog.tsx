@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { api } from "../../lib/api";
+import { periodSaving } from "../../lib/planSavings";
 import { fallbackPublicPlans, type PublicPlan } from "./pricingCatalog";
 
 type Catalog = {
@@ -9,6 +10,7 @@ type Catalog = {
   status: "loading" | "live" | "unavailable";
   cycle?: string;
   setCycle?: (value: string) => void;
+  savings?: { quarterly: number; annual: number };
 };
 
 // Plans saved as "yearly" or "annual" belong to the same yearly period.
@@ -46,7 +48,7 @@ export function PublicPricingCatalog({ children }: { children: ReactNode }) {
     return () => controller.abort();
   }, []);
 
-  return <CatalogContext.Provider value={{ ...catalog, cycle, setCycle, plans: catalog.plans.filter(p => p.priceInPaisa === 0 || billingPeriod(p) === cycle) }}>{children}</CatalogContext.Provider>;
+  return <CatalogContext.Provider value={{ ...catalog, cycle, setCycle, savings: { quarterly: periodSaving(catalog.plans, "quarterly"), annual: periodSaving(catalog.plans, "annual") }, plans: catalog.plans.filter(p => p.priceInPaisa === 0 || billingPeriod(p) === cycle) }}>{children}</CatalogContext.Provider>;
 }
 
 export function usePublicPricingCatalog() {

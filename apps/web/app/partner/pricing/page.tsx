@@ -13,7 +13,7 @@ type RetailPrice = { id: string; displayName?: string | null; priceInPaisa: numb
 type Plan = {
   id: string; name: string; displayName: string; billingCycle: string; description: string; priceInPaisa: number;
   platformCatalogStatus?: "CURRENT" | "RETAINED";
-  features: string[]; wholesaleLevel: "BASIC" | "FULL"; retailPrice: RetailPrice | null;
+  features: string[]; wholesaleLevel: "BASIC" | "FULL"; planWholesale?: Pick<WholesaleRate, "listPricePaise" | "chargedPaise" | "discountPercent"> | null; retailPrice: RetailPrice | null;
 };
 type WholesaleRate = { listPricePaise: number; chargedPaise: number; nextChargePaise: number; discountPercent: number; includedRemaining: number; prepaidRemaining: number };
 type Catalog = {
@@ -117,16 +117,16 @@ export default function PartnerRetailPricingPage() {
         {error && <div role="alert" className="mb-5 rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-700 dark:text-red-300">{error}</div>}
         {notice && <div role="status" className="mb-5 rounded-xl border border-[var(--nx-border)] bg-[var(--nx-live-soft)] p-4 text-sm text-[var(--ag-green-strong)]">{notice}</div>}
         {fetching && !catalog && <p role="status" className="text-sm text-[var(--nx-muted)]">Loading customer prices…</p>}
-        {catalog?.wholesale && <section aria-labelledby="wholesale-heading" className="mb-6 space-y-3"><h2 id="wholesale-heading" className="text-lg font-semibold text-[var(--nx-text)]">Your wholesale rates</h2><p className="text-sm text-[var(--nx-muted)]">Included accounts are used first, then prepaid capacity, then your partner wallet.</p><div className="grid gap-4 sm:grid-cols-2">{(["BASIC", "FULL"] as const).map(level => { const rate = catalog.wholesale![level]; return <article className="nx-surface p-5" key={level}><h3 className="font-semibold text-[var(--nx-text)]">{level === "BASIC" ? "Basic account" : "Full account"}</h3><p className="mt-2 text-xl font-semibold text-[var(--nx-text)]">{money(rate.chargedPaise)} / year</p><p className="mt-2 text-sm text-[var(--nx-muted)]">Next account debit: {money(rate.nextChargePaise)}</p><p className="mt-1 text-sm text-[var(--nx-muted)]">{rate.includedRemaining} included · {rate.prepaidRemaining} prepaid available</p>{rate.discountPercent > 0 && <p className="mt-2 text-sm text-[var(--nx-muted)]">{rate.discountPercent}% configured discount from {money(rate.listPricePaise)}</p>}</article>; })}</div></section>}
+        {catalog?.wholesale && <section aria-labelledby="wholesale-heading" className="mb-6 space-y-3"><h2 id="wholesale-heading" className="text-lg font-semibold text-[var(--nx-text)]">Your wholesale rates</h2><p className="text-sm text-[var(--nx-muted)]">Included accounts are used first, then prepaid capacity, then your partner wallet. Larger plans show their own yearly cost below and always use the wallet.</p><div className="grid gap-4 sm:grid-cols-2">{(["BASIC", "FULL"] as const).map(level => { const rate = catalog.wholesale![level]; return <article className="nx-surface p-5" key={level}><h3 className="font-semibold text-[var(--nx-text)]">{level === "BASIC" ? "Basic account" : "Full account"}</h3><p className="mt-2 text-xl font-semibold text-[var(--nx-text)]">{money(rate.chargedPaise)} / year</p><p className="mt-2 text-sm text-[var(--nx-muted)]">Next account debit: {money(rate.nextChargePaise)}</p><p className="mt-1 text-sm text-[var(--nx-muted)]">{rate.includedRemaining} included · {rate.prepaidRemaining} prepaid available</p>{rate.discountPercent > 0 && <p className="mt-2 text-sm text-[var(--nx-muted)]">{rate.discountPercent}% configured discount from {money(rate.listPricePaise)}</p>}</article>; })}</div></section>}
         {catalog && <MessagingRateEstimates />}
         <div className="grid gap-5 xl:grid-cols-2">
           {catalog?.plans.map((plan) => {
             const draft = drafts[plan.id];
             if (!draft) return null;
             const name = `${plan.displayName} (${cycleLabel(plan.billingCycle)})`;
+            const wholesale = plan.planWholesale ?? catalog.wholesale?.[plan.wholesaleLevel];
             if (reseller) {
-              const wholesale = catalog.wholesale?.[plan.wholesaleLevel];
-              const annualPrice = cycleLabel(plan.billingCycle) === "month" ? plan.priceInPaisa * 12 : cycleLabel(plan.billingCycle) === "quarter" ? plan.priceInPaisa * 4 : cycleLabel(plan.billingCycle) === "year" ? plan.priceInPaisa : null;
+                            const annualPrice = cycleLabel(plan.billingCycle) === "month" ? plan.priceInPaisa * 12 : cycleLabel(plan.billingCycle) === "quarter" ? plan.priceInPaisa * 4 : cycleLabel(plan.billingCycle) === "year" ? plan.priceInPaisa : null;
               return <article key={plan.id} className="nx-surface space-y-4 p-5 sm:p-6"><h2 className="text-lg font-semibold text-[var(--nx-text)]">{plan.displayName}</h2><p className="text-xl font-semibold text-[var(--nx-text)]">{["ENTERPRISE", "CUSTOM"].includes(plan.name) ? "Request a quote" : plan.priceInPaisa === 0 ? "Free" : `${money(plan.priceInPaisa)} / ${cycleLabel(plan.billingCycle)}`}</p><p className="text-sm text-[var(--nx-muted)]">{plan.description}</p><ul className="space-y-2 text-sm text-[var(--nx-muted)]">{plan.features.map(feature => <li key={feature}>{feature}</li>)}</ul>{annualPrice !== null && annualPrice > 0 && wholesale && <p className="text-sm text-[var(--nx-muted)]">Yearly listed price minus wholesale: {money(annualPrice - wholesale.chargedPaise)}. Taxes, provider fees and your operating costs are separate.</p>}<Link href="/partner/customers" className="nx-workspace-button min-h-10 px-4">Manage customer accounts</Link></article>;
             }
             if (!whiteLabel) return null;
@@ -136,6 +136,7 @@ export default function PartnerRetailPricingPage() {
                 <span className={`rounded-full px-3 py-1 text-xs font-medium ${plan.retailPrice?.isActive ? "bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]" : "bg-[var(--nx-surface-raised)] text-[var(--nx-muted)]"}`}>{plan.retailPrice?.isActive ? "Published" : "Unpublished"}</span>
               </div>
               <p className="text-sm leading-6 text-[var(--nx-muted)]">{plan.description}</p>
+              {wholesale && plan.priceInPaisa > 0 && <p className="text-sm font-medium text-[var(--nx-text)]">Your cost: {money(wholesale.chargedPaise)} / year</p>}
               {plan.platformCatalogStatus === "RETAINED" && <p className="rounded-lg border border-[var(--nx-border)] p-3 text-sm leading-6 text-[var(--nx-muted)]">Existing custom offer. Your saved customer price and its original plan terms are retained separately from the current platform catalog.</p>}
               <label className="block text-sm font-medium text-[var(--nx-text)]">Customer-facing name for {name}<input maxLength={80} autoComplete="off" placeholder={plan.displayName} value={draft.displayName} disabled={saving !== null || fetching} onChange={event => setDrafts(current => ({ ...current, [plan.id]: { ...draft, displayName: event.target.value } }))} className="nx-workspace-field mt-2 min-h-12 w-full" /></label>
               <label className="block text-sm font-medium text-[var(--nx-text)]">

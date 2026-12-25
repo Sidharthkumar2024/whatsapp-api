@@ -7,6 +7,8 @@
  * Sign-ups are open only when the partner is ACTIVE, its domain is awake, it
  * has a tier (tiers carry the trial cap) and it has a free trial slot.
  */
+import { selectCurrentCustomerCatalogPlans } from "./customerCatalogRevision";
+import { levelOf } from "./partnerPricing";
 import { prisma, PartnerModel } from "@nexaflow/db";
 import { ApiError, ErrorCodes, SubscriptionStatus, TenantStatus, TenantType, UserRole, UserStatus } from "@nexaflow/shared";
 import { defaultCustomerConfigFor } from "./partnerModel.service";
@@ -28,8 +30,9 @@ export async function partnerSignupsOpen(partner: { id: string; status: string; 
 }
 
 /**
- * The partner's chosen sign-up plan, else the cheapest paid plan at FULL level
- * (no level counts as FULL, like levelOf), else the cheapest plan.
+ * The partner's chosen sign-up plan, else the cheapest FULL plan on sale today
+ * (no level counts as FULL, like levelOf), else the cheapest plan. Partner
+ * accounts run for a year, so a yearly plan comes before other periods.
  */
 export async function signupPlanFor(partnerTenantId: string) {
   const partner = await prisma.tenant.findUnique({ where: { id: partnerTenantId }, select: { partnerSignupPlanId: true } });
@@ -37,11 +40,9 @@ export async function signupPlanFor(partnerTenantId: string) {
     const chosen = await prisma.plan.findUnique({ where: { id: partner.partnerSignupPlanId } });
     if (chosen) return chosen;
   }
-  return (await prisma.plan.findFirst({
-    where: { priceInPaisa: { gt: 0 }, OR: [{ partnerLevel: "FULL" }, { partnerLevel: null }] },
-    orderBy: [{ priceInPaisa: "asc" }, { id: "asc" }],
-  }))
-    ?? prisma.plan.findFirst({ orderBy: [{ priceInPaisa: "asc" }, { id: "asc" }] });
+  const plans = selectCurrentCustomerCatalogPlans(await prisma.plan.findMany({ orderBy: [{ priceInPaisa: "asc" }, { id: "asc" }] }));
+  const full = plans.filter(plan => plan.priceInPaisa > 0 && levelOf(plan) === "FULL");
+  return full.find(plan => ["annual", "yearly"].includes(plan.billingCycle.toLowerCase())) ?? full[0] ?? plans[0] ?? null;
 }
 
 const existingAccount = () => new ApiError(ErrorCodes.CONFLICT, 409, "An account with this email already exists.");

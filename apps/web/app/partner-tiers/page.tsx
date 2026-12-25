@@ -21,7 +21,7 @@ interface Tier {
   conditions: string | null; isActive: boolean; _count: { partners: number };
 }
 interface Partner { id: string; name: string; status: string; partnerTierId: string | null; partnerTierSince: string | null; partnerTierPaidUntil: string | null }
-interface PlanRow { id: string; name: string; displayName: string; partnerLevel: string | null }
+interface PlanRow { id: string; name: string; displayName: string; billingCycle?: string; partnerLevel: string | null; partnerYearlyPricePaise?: number | null }
 interface Data { tiers: Tier[]; partners: Partner[]; plans: PlanRow[] }
 
 const input = "w-full rounded-md border border-slate-300 px-2 py-1 text-sm";
@@ -115,13 +115,13 @@ function PartnerTiersWorkspace({ auth }: { auth: PageAuth }) {
     }
   }
 
-  async function setLevel(planId: string, partnerLevel: string) {
+  async function savePlan(planId: string, change: { partnerLevel: string } | { partnerYearlyPricePaise: number | null }) {
     if (!canManage || !isCurrent()) return;
     setErr(null);
     try {
-      await api.put(`/api/v1/admin/partner-tiers/plans/${planId}/partner-level`, { partnerLevel });
+      await api.put(`/api/v1/admin/partner-tiers/plans/${planId}/partner-level`, change);
       if (!isCurrent()) return;
-      setNotice("Plan level updated.");
+      setNotice("Plan updated.");
       await load();
     } catch (e) {
       if (!isCurrent()) return;
@@ -151,7 +151,7 @@ function PartnerTiersWorkspace({ auth }: { auth: PageAuth }) {
               return (
                 <div key={tier.id} className="rounded-xl border border-slate-200 bg-white p-4"><fieldset disabled={!canManage} className="min-w-0">
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <input aria-label={`${tier.code} name`} value={t.name} onChange={(e) => patch(tier.id, { name: e.target.value })} className="rounded-md border border-slate-300 px-2 py-1 text-base font-semibold" />
                       <span className="text-xs text-slate-500">{tier.code} · {tier._count.partners} partner(s)</span>
                     </div>
@@ -228,16 +228,21 @@ function PartnerTiersWorkspace({ auth }: { auth: PageAuth }) {
 
           <section>
             <h2 className="mb-1 text-lg font-semibold">Plan levels</h2>
-            <p className="mb-2 text-sm text-slate-500">Which account price applies when a partner sells each plan. Plans without a level are charged as Full.</p>
+            <p className="mb-2 text-sm text-slate-500">Which account price applies when a partner sells each plan. Plans without a level are charged as Full. Give a larger plan its own yearly price to charge more than the tier&apos;s account price; included and prepaid accounts then don&apos;t cover it.</p>
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {data.plans.map((plan) => (
-                <label key={plan.id} className="flex items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm">
-                  <span>{plan.displayName || plan.name}</span>
-                  <select disabled={!canManage} aria-label={`Partner level for ${plan.name}`} value={plan.partnerLevel ?? "FULL"} onChange={(e) => void setLevel(plan.id, e.target.value)} className="rounded-md border border-slate-300 px-2 py-1 text-sm">
+              {[...data.plans].sort((a, b) => a.displayName.localeCompare(b.displayName)).map((plan) => (
+                <div key={plan.id} className="space-y-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm">
+                  <div className="flex items-center justify-between gap-2"><span>{plan.displayName || plan.name}{plan.billingCycle ? <span className="text-slate-500"> · {plan.billingCycle}</span> : null}</span>
+                  <select disabled={!canManage} aria-label={`Partner level for ${plan.name}`} value={plan.partnerLevel ?? "FULL"} onChange={(e) => void savePlan(plan.id, { partnerLevel: e.target.value })} className="rounded-md border border-slate-300 px-2 py-1 text-sm">
                     <option value="BASIC">Basic (inbox + bulk)</option>
                     <option value="FULL">Full (everything + API)</option>
-                  </select>
-                </label>
+                  </select></div>
+                  <label className="flex items-center justify-between gap-2 text-xs text-slate-600">Own yearly price (₹)
+                    <input type="number" min={1} disabled={!canManage} placeholder="Tier price" aria-label={`Partner yearly price for ${plan.displayName || plan.name} ${plan.billingCycle ?? ""}`.trim()}
+                      key={plan.partnerYearlyPricePaise ?? "none"} defaultValue={plan.partnerYearlyPricePaise ? toRupees(plan.partnerYearlyPricePaise) : ""}
+                      onBlur={(e) => { const next = Number(e.target.value) > 0 ? toPaise(e.target.value) : null; if (next !== (plan.partnerYearlyPricePaise ?? null)) void savePlan(plan.id, { partnerYearlyPricePaise: next }); }}
+                      className="w-28 rounded-md border border-slate-300 px-2 py-1 text-sm" /></label>
+                </div>
               ))}
             </div>
           </section>

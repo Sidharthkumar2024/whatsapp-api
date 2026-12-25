@@ -2628,6 +2628,8 @@ model Plan {
   updatedAt    DateTime @updatedAt
   /// Partner wholesale level for customers on this plan: BASIC (inbox + bulk) or FULL (everything + API). Null counts as FULL.
   partnerLevel String?
+  /// Yearly partner price in paise for a plan larger than the tier's account price covers. Null uses the tier price.
+  partnerYearlyPricePaise Int?
 }
 
 enum SubscriptionStatus {

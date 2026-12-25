@@ -27,7 +27,7 @@ test("the brand preview and margin planner answer what is typed", async ({ page 
   await expect(page.getByText("Reply as Asha Connect")).toBeVisible();
   await page.goto("/partners/reseller");
   await page.getByLabel("Client accounts").fill("20");
-  await expect(page.getByText("₹30,000").first()).toBeVisible();
+  await expect(page.getByText("₹15,313").first()).toBeVisible();
 });
 
 test("headings stay visible when motion is reduced", async ({ page }) => {

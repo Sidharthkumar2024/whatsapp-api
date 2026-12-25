@@ -28,6 +28,14 @@ const questions = [
     a: "Each plan lists how many numbers it supports. An account administrator can add another number in WhatsApp Setup while capacity is available.",
   },
   {
+    q: "Do you add anything to Meta's message charges?",
+    a: "No. On a direct connection you pay Meta yourself, at Meta's own rates. Our subscription is a separate line.",
+  },
+  {
+    q: "Do cheaper plans leave features out?",
+    a: "No. Chatbots, broadcasts, AI tools, integrations and the API come with every paid plan. Plans differ in numbers, people, contacts and campaigns.",
+  },
+  {
     q: "Where do I buy a reseller or White-label plan?",
     a: "Open the partner program to compare the available terms and create your Partner account. Your Partner plan shows the activation fee, included accounts and wallet balance before you pay.",
   },
@@ -62,7 +70,7 @@ export default function PricingPage() {
             Start free. Upgrade when your team needs more.
           </h1>
           <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-slate-600">
-            Start your Shopify, WooCommerce or e-commerce team on Free without adding a card. Choose the connected numbers and team capacity you need, then review the current price, tax and payment total in Billing.
+            Start your Shopify, WooCommerce or e-commerce team on Free without adding a card. Every paid plan comes with every feature. You pay more only when you add people, numbers or contacts.
           </p>
         </div>
       </section>

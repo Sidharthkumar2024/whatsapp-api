@@ -1,7 +1,7 @@
 import { prisma } from "@nexaflow/db";
 import { getPartnerProgramStatus } from "./partnerProgram.service";
 import { levelOf, quoteYear, type PartnerLevel } from "./partnerPricing";
-import { publicPlan } from "./planCatalog.service";
+import { publicPartnerPlan } from "./planCatalog.service";
 import { listPartnerRetailPrices } from "./partnerRetailPricing.service";
 import { listMerchantGateways } from "./partnerMerchantGateway.service";
 import { partnerRetailCheckoutEnabled } from "./partnerRetailCheckout.service";
@@ -26,7 +26,10 @@ export async function getPartnerPricingCatalog(partner: { id: string; name: stri
     listMerchantGateways(partner.id),
   ]) : [null, []] as const;
   const retailPrices = new Map(retailCatalog?.plans.map(row => [row.id, row.retailPrice]));
-  const currentPlans = selectCurrentCustomerCatalogPlans(platformPlans);
+  const onSale = selectCurrentCustomerCatalogPlans(platformPlans);
+  const yearly = (plan: { billingCycle: string }) => ["annual", "yearly"].includes(plan.billingCycle.toLowerCase());
+  // Partner accounts run for a year, so only the yearly version of a plan is offered when there is one.
+  const currentPlans = onSale.filter(plan => yearly(plan) || !onSale.some(other => other.name === plan.name && yearly(other)));
   const currentIds = new Set(currentPlans.map(plan => plan.id));
   // Keep an existing partner-owned offer on its immutable entitlement row.
   const visiblePlans = model === "WHITE_LABEL"
@@ -60,9 +63,14 @@ export async function getPartnerPricingCatalog(partner: { id: string; name: stri
     plans: visiblePlans.map(plan => {
       const price = retailPrices.get(plan.id);
       return {
-        ...publicPlan(plan)!,
+        ...publicPartnerPlan(plan),
         platformCatalogStatus: currentIds.has(plan.id) ? "CURRENT" as const : "RETAINED" as const,
         wholesaleLevel: levelOf(plan),
+        // A plan larger than the tier's account price covers has its own rate.
+        planWholesale: program.tier && wholesale && plan.partnerYearlyPricePaise != null
+          ? (({ listPricePaise, chargedPaise, discountPercent }) => ({ listPricePaise, chargedPaise, discountPercent }))(
+              quoteYear(program.tier, levelOf(plan), { paidCustomers: program.paidCustomers, freeUsed: 0, planPricePaise: plan.partnerYearlyPricePaise }))
+          : null,
         retailPrice: price ? {
           id: price.id, displayName: price.displayName, priceInPaisa: price.priceInPaisa,
           currency: price.currency, isActive: price.isActive, updatedAt: price.updatedAt,

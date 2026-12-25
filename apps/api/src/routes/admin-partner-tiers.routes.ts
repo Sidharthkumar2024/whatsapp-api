@@ -49,7 +49,7 @@ router.get("/", async (_req, res: Response, next: NextFunction) => {
         where: { type: "WHITE_LABEL" }, orderBy: { name: "asc" }, take: 500,
         select: { id: true, name: true, status: true, partnerTierId: true, partnerTierSince: true, partnerTierPaidUntil: true },
       }),
-      prisma.plan.findMany({ orderBy: { priceInPaisa: "asc" }, select: { id: true, name: true, displayName: true, partnerLevel: true } }),
+      prisma.plan.findMany({ orderBy: { priceInPaisa: "asc" }, select: { id: true, name: true, displayName: true, billingCycle: true, partnerLevel: true, partnerYearlyPricePaise: true } }),
     ]);
     res.json({ success: true, data: { tiers, partners, plans } });
   } catch (err) {
@@ -133,10 +133,14 @@ router.put("/partners/:partnerId/tier-fee", finance, async (req: RequestWithAuth
 
 router.put("/plans/:planId/partner-level", finance, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
-    const { partnerLevel } = z.object({ partnerLevel: z.enum(["BASIC", "FULL"]) }).parse(req.body);
-    const plan = await prisma.plan.findUnique({ where: { id: req.params.planId }, select: { id: true, partnerLevel: true } });
+    const data = z.object({
+      partnerLevel: z.enum(["BASIC", "FULL"]).optional(),
+      partnerYearlyPricePaise: paise.min(100).nullable().optional(),
+    }).strict().refine(value => Object.keys(value).length > 0, "Choose what to change.").parse(req.body);
+    const select = { id: true, partnerLevel: true, partnerYearlyPricePaise: true } as const;
+    const plan = await prisma.plan.findUnique({ where: { id: req.params.planId }, select });
     if (!plan) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Plan not found.");
-    const updated = await prisma.plan.update({ where: { id: plan.id }, data: { partnerLevel }, select: { id: true, partnerLevel: true } });
+    const updated = await prisma.plan.update({ where: { id: plan.id }, data, select });
     await logAudit({ tenantId: null, userId: req.userId!, action: "UPDATE", resource: "PlanPartnerLevel", resourceId: plan.id, oldValues: plan, newValues: updated, ...extractRequestMeta(req) });
     res.json({ success: true, data: updated });
   } catch (err) {

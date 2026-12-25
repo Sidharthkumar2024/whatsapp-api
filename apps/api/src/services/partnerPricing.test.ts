@@ -41,4 +41,19 @@ describe("partner pricing", () => {
     expect(quoteUpgrade(paidWhiteLabel, "FULL", "BASIC", { paidCustomers: 0, daysLeft: 365 }).chargedPaise).toBe(0);
     expect(quoteUpgrade(paidWhiteLabel, "BASIC", "FULL", { paidCustomers: 0, daysLeft: -5 }).chargedPaise).toBe(0);
   });
+
+  it("charges a larger plan its own price and never covers it with an included account", () => {
+    const tier = { ...paidWhiteLabel, includedFullAccounts: 2 };
+    expect(quoteYear(tier, "FULL", { paidCustomers: 0, freeUsed: 0, freeFullUsed: 0, planPricePaise: 600_000 })).toMatchObject({ free: false, chargedPaise: 600_000 });
+    expect(quoteYear(tier, "FULL", { paidCustomers: 100, freeUsed: 0, planPricePaise: 600_000 }).chargedPaise).toBe(480_000);
+    expect(quoteYear(tier, "FULL", { paidCustomers: 0, freeUsed: 0, planPricePaise: 100 }).chargedPaise).toBe(250_000);
+  });
+
+  it("charges the difference when moving to a larger plan at the same level", () => {
+    const year = { paidCustomers: 0, daysLeft: 365 };
+    expect(quoteUpgrade(paidWhiteLabel, "FULL", "FULL", { ...year, toPlanPricePaise: 600_000 }).chargedPaise).toBe(350_000);
+    expect(quoteUpgrade(paidWhiteLabel, "BASIC", "FULL", { ...year, toPlanPricePaise: 600_000 }).chargedPaise).toBe(450_000);
+    expect(quoteUpgrade(paidWhiteLabel, "FULL", "FULL", { ...year, fromPlanPricePaise: 600_000, toPlanPricePaise: 1_600_000 }).chargedPaise).toBe(1_000_000);
+    expect(quoteUpgrade(paidWhiteLabel, "FULL", "FULL", { ...year, fromPlanPricePaise: 600_000 }).chargedPaise).toBe(0);
+  });
 });

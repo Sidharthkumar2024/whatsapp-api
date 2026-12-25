@@ -41,7 +41,7 @@ export async function listPublicPartnerTierTerms() {
   return prisma.partnerTier.findMany({
     where: { isActive: true, code: { in: ["REFERRAL", "RESELLER", "FREE_WHITE_LABEL", "PAID_WHITE_LABEL", "WHITE_LABEL_2_YEAR"] } },
     orderBy: [{ sortOrder: "asc" }, { code: "asc" }],
-    select: { code: true, feePaise: true, termMonths: true, freeAccounts: true, includedFullAccounts: true },
+    select: { code: true, feePaise: true, termMonths: true, freeAccounts: true, includedFullAccounts: true, basicPricePaise: true, fullPricePaise: true, referralPercent: true, referralMonths: true },
   });
 }
 
@@ -398,7 +398,7 @@ async function loadCustomer(tx: Tx, partnerTenantId: string, customerTenantId: s
     where: { id: customerTenantId, parentTenantId: partnerTenantId, type: "BUSINESS" },
     select: {
       id: true,
-      subscriptions: { orderBy: { createdAt: "desc" }, take: 1, include: { plan: { select: { id: true, partnerLevel: true, name: true, displayName: true } } } },
+      subscriptions: { orderBy: { createdAt: "desc" }, take: 1, include: { plan: { select: { id: true, partnerLevel: true, partnerYearlyPricePaise: true, name: true, displayName: true } } } },
     },
   });
   if (!customer) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Customer not found.");
@@ -426,8 +426,10 @@ async function yearlyCustomerAccount(tx: Tx, partnerTenantId: string, customerTe
 
   const level = levelOf(subscription.plan);
   const usage = await counts(tx, partner, tier.termMonths, now);
-  const listed = quoteYear(tier, level, usage);
-  const prepaid = listed.free ? null : await findPrepaidAccount(tx, partner.id, level);
+  const planPricePaise = subscription.plan.partnerYearlyPricePaise;
+  const listed = quoteYear(tier, level, { ...usage, planPricePaise });
+  // Prepaid accounts were bought at the tier's account price, so they don't cover larger plans.
+  const prepaid = listed.free || planPricePaise != null ? null : await findPrepaidAccount(tx, partner.id, level);
   const quote = prepaid ? { ...listed, chargedPaise: 0 } : listed;
   let funding: YearlyAccountTerms["funding"] = quote.chargedPaise > 0 ? "WALLET" : "NO_CHARGE";
   if (listed.free) funding = "INCLUDED";
@@ -529,8 +531,8 @@ export async function renewCustomerAccountInTransaction(tx: Tx, partnerTenantId:
  */
 export async function planChangeForTierPartner(tx: Tx, args: {
   partnerTenantId: string; customerTenantId: string;
-  current: { id: string; isTrial: boolean; trialEndsAt: Date | null; currentPeriodStart: Date; currentPeriodEnd: Date; plan: { partnerLevel: string | null } } | null;
-  newPlan: { partnerLevel: string | null };
+  current: { id: string; isTrial: boolean; trialEndsAt: Date | null; currentPeriodStart: Date; currentPeriodEnd: Date; plan: { partnerLevel: string | null; partnerYearlyPricePaise: number | null } } | null;
+  newPlan: { partnerLevel: string | null; partnerYearlyPricePaise: number | null };
   actorUserId?: string;
   canCharge?: boolean;
   now?: Date;
@@ -552,7 +554,10 @@ export async function planChangeForTierPartner(tx: Tx, args: {
   const to: PartnerLevel = levelOf(args.newPlan);
   const c = await counts(tx, partner, tier.termMonths, now);
   const daysLeft = Math.ceil((args.current.currentPeriodEnd.getTime() - now.getTime()) / 86_400_000);
-  const quote = quoteUpgrade(tier, from, to, { paidCustomers: c.paidCustomers, daysLeft });
+  const quote = quoteUpgrade(tier, from, to, {
+    paidCustomers: c.paidCustomers, daysLeft,
+    fromPlanPricePaise: args.current.plan.partnerYearlyPricePaise, toPlanPricePaise: args.newPlan.partnerYearlyPricePaise,
+  });
   if (quote.chargedPaise > 0) {
     if (!args.canCharge) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Finance access is required to charge the partner wallet.");
     await charge(tx, {

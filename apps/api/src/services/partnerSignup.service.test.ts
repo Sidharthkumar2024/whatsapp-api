@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
   slots: vi.fn(), trial: vi.fn(), notify: vi.fn(),
-  tenantFindUnique: vi.fn(), planFindUnique: vi.fn(), planFindFirst: vi.fn(),
+  tenantFindUnique: vi.fn(), planFindUnique: vi.fn(), planFindMany: vi.fn(),
   userFindFirst: vi.fn(), tenantCreate: vi.fn(), userCreate: vi.fn(), subCreate: vi.fn(), auditCreate: vi.fn(),
 }));
 vi.mock("@nexaflow/db", () => {
@@ -14,7 +14,7 @@ vi.mock("@nexaflow/db", () => {
     PartnerModel: { RESELLER: "RESELLER" },
     prisma: {
       tenant: { findUnique: m.tenantFindUnique },
-      plan: { findUnique: m.planFindUnique, findFirst: m.planFindFirst },
+      plan: { findUnique: m.planFindUnique, findMany: m.planFindMany },
       $transaction: (fn: (t: typeof tx) => unknown) => fn(tx),
     },
   };
@@ -25,7 +25,7 @@ vi.mock("./partnerDomainSleep.service", () => ({ notifyPartnerOwners: m.notify }
 import { partnerSignupsOpen, provisionPartnerTrialWorkspace, signupPlanFor, SIGNUPS_CLOSED, SIGNUPS_FULL } from "./partnerSignup.service";
 
 const partner = { id: "p1", name: "Acme", status: "ACTIVE", domainAsleepSince: null, branding: null };
-const plan = { id: "plan-full", name: "PRO", displayName: "Pro", messageQuota: 1000, contactLimit: 500, agentLimit: 3, aiCreditsPerMonth: 100, campaignLimit: 10 };
+const plan = { id: "plan-full", name: "PRO", displayName: "Pro", priceInPaisa: 100, billingCycle: "annual", messageQuota: 1000, contactLimit: 500, agentLimit: 3, aiCreditsPerMonth: 100, campaignLimit: 10 };
 const trialEndsAt = new Date("2026-11-15T00:00:00Z");
 const input = { partner, email: "Owner@Biz.test", name: "Owner", companyName: "Biz", passwordHash: "hash", meta: { ipAddress: "1.1.1.1", userAgent: "t" } };
 
@@ -35,7 +35,7 @@ beforeEach(() => {
   m.trial.mockResolvedValue({ isTrial: true, trialEndsAt, currentPeriodStart: new Date(), currentPeriodEnd: trialEndsAt });
   m.notify.mockResolvedValue(undefined);
   m.tenantFindUnique.mockResolvedValue({ partnerSignupPlanId: null, partnerModel: "BRING_YOUR_OWN_META" });
-  m.planFindFirst.mockResolvedValue(plan);
+  m.planFindMany.mockResolvedValue([plan]);
   m.userFindFirst.mockResolvedValue(null);
   m.tenantCreate.mockResolvedValue({ id: "c1", name: "Biz" });
   m.userCreate.mockResolvedValue({ id: "u1", role: "BUSINESS_ADMIN", tenantId: "c1" });
@@ -58,10 +58,13 @@ describe("signupPlanFor", () => {
     m.planFindUnique.mockResolvedValueOnce({ id: "chosen" });
     expect(await signupPlanFor("p1")).toEqual({ id: "chosen" });
     m.tenantFindUnique.mockResolvedValueOnce({ partnerSignupPlanId: null });
-    await signupPlanFor("p1");
-    expect(m.planFindFirst).toHaveBeenCalledWith(expect.objectContaining({
-      where: { priceInPaisa: { gt: 0 }, OR: [{ partnerLevel: "FULL" }, { partnerLevel: null }] },
-    }));
+    m.planFindMany.mockResolvedValueOnce([
+      { id: "free", name: "STARTER", priceInPaisa: 0, billingCycle: "monthly" },
+      { id: "solo", name: "SOLO", priceInPaisa: 100, billingCycle: "annual", partnerLevel: "BASIC" },
+      { id: "growth-month", name: "GROWTH", priceInPaisa: 150, billingCycle: "monthly", partnerLevel: "FULL" },
+      { id: "growth-year", name: "GROWTH", priceInPaisa: 900, billingCycle: "annual", partnerLevel: null },
+    ]);
+    expect(await signupPlanFor("p1")).toMatchObject({ id: "growth-year" });
   });
 });
 

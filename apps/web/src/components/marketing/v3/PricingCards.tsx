@@ -79,14 +79,14 @@ function PlanCard({ plan }: { plan: PublicPlan }) {
 }
 
 export function PricingCards({ enterprise = true }: { enterprise?: boolean }) {
-  const { plans, status, cycle, setCycle } = usePublicPricingCatalog();
+  const { plans, status, cycle, setCycle, savings } = usePublicPricingCatalog();
   const visible = plans.filter((plan) => PRIMARY.includes(plan.name));
   return (
     <div>
       <div role="group" aria-label="Billing period" className="mb-4 flex flex-wrap justify-center gap-2">
-        {(["monthly", "quarterly", "annual"] as const).map(period => <button key={period} type="button" aria-pressed={cycle === period} onClick={() => setCycle?.(period)} className={`rounded-full border px-5 py-3 text-sm font-semibold ${cycle === period ? "bg-[#113b2c] text-white" : "bg-white text-[#113b2c]"}`}>{period === "monthly" ? "Monthly" : period === "quarterly" ? "Quarterly · save 5%" : "Yearly · save 10%"}</button>)}
+        {(["monthly", "quarterly", "annual"] as const).map(period => <button key={period} type="button" aria-pressed={cycle === period} onClick={() => setCycle?.(period)} className={`rounded-full border px-5 py-3 text-sm font-semibold ${cycle === period ? "bg-[#113b2c] text-white" : "bg-white text-[#113b2c]"}`}>{period === "monthly" ? "Monthly" : `${period === "quarterly" ? "Quarterly" : "Yearly"}${savings?.[period] ? ` · save ${savings[period]}%` : ""}`}</button>)}
       </div>
-      <p className="mb-4 text-center text-sm text-slate-600">Prepaid subscription for the selected period. GST and Meta messaging charges are separate.</p>
+      <p className="mb-4 text-center text-sm text-slate-600">Every paid plan has every feature. Pay for the size you need. GST and Meta&apos;s message charges are separate.</p>
       {status === "unavailable" && (
         <p role="status" className="mb-5 rounded-xl border border-[#e5d8b9] bg-[#fffbef] px-4 py-3 text-sm text-[#634916]">
           Paid plans are temporarily unavailable. You can still create a free account.

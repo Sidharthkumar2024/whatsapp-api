@@ -176,6 +176,7 @@ export default function PartnerPlanPage() {
                   <div className="col-span-2"><dt className="text-[var(--nx-muted)]">Volume discounts</dt><dd className="font-medium">{tier.volumeDiscounts.map((d) => `${d.percent}% from ${d.minPaidCustomers} paid customers`).join(" · ")}</dd></div>
                 )}
               </dl>
+              <p className="mt-3 text-xs text-[var(--nx-muted)]">Larger plans such as Pro and Pro Plus have their own yearly cost. See them in <Link href="/partner/pricing" className="font-semibold text-[var(--ag-green-strong)] underline">Customer pricing</Link>.</p>
               {tier.conditions && <p className="mt-3 text-xs text-[var(--nx-muted)]">Conditions: {tier.conditions}</p>}
             </div>
             <div className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface)] p-4">

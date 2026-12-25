@@ -18,7 +18,8 @@ const rupees = new Intl.NumberFormat("en-IN", {
   style: "currency",
   currency: "INR",
   maximumFractionDigits: 2,
-});
+  trailingZeroDisplay: "stripIfInteger",
+} as Intl.NumberFormatOptions);
 
 const plans = [
   {
@@ -26,7 +27,7 @@ const plans = [
     name: "Referral",
     audience: "For consultants and communities",
     description: "Introduce businesses that want to use WhatsApp with their team and let Nexadly handle onboarding.",
-    note: "Referral eligibility, attribution and commission terms are agreed separately.",
+    note: "We confirm eligibility and payout terms before you start.",
     cta: "Ask about referrals",
   },
   {
@@ -67,6 +68,10 @@ const tierTermsSchema = z.object({
   termMonths: z.number().int().positive(),
   freeAccounts: z.number().int().nonnegative(),
   includedFullAccounts: z.number().int().nonnegative(),
+  basicPricePaise: z.number().int().nonnegative().optional(),
+  fullPricePaise: z.number().int().nonnegative().optional(),
+  referralPercent: z.number().int().nonnegative().optional(),
+  referralMonths: z.number().int().positive().optional(),
 });
 type TierTerms = z.infer<typeof tierTermsSchema>;
 
@@ -179,6 +184,18 @@ function PartnerPlanCard({ plan, terms, termsLoaded }: { plan: PartnerPlan; term
           {included.join(" and ")} accounts included per term
         </p>
       )}
+      {terms?.referralPercent ? (
+        <p className="mt-3 flex items-center gap-2 text-sm font-semibold text-[#285b48]">
+          <Check aria-hidden="true" className="h-4 w-4 shrink-0" />
+          Earn {terms.referralPercent}% of what they pay us for {terms.referralMonths ?? 12} months
+        </p>
+      ) : null}
+      {terms?.basicPricePaise && terms.fullPricePaise ? (
+        <dl className="mt-4 space-y-1 text-sm text-[#5f5f6b]">
+          <div className="flex justify-between gap-3"><dt>Inbox account</dt><dd className="font-semibold text-[#17171f]">{rupees.format(terms.basicPricePaise / 100)} / year</dd></div>
+          <div className="flex justify-between gap-3"><dt>Full account</dt><dd className="font-semibold text-[#17171f]">{rupees.format(terms.fullPricePaise / 100)} / year</dd></div>
+        </dl>
+      ) : null}
       {"note" in plan && <p className="mt-3 text-sm leading-6 text-[#5f5f6b]">{plan.note}</p>}
       <div className="mt-auto space-y-2 pt-6">
         {plan.tierCode === "RESELLER" && (!termsLoaded || terms?.feePaise === 0) && (
@@ -261,7 +278,7 @@ export default async function PartnersPage({ searchParams }: { searchParams: Pro
           <p className="text-xs font-semibold uppercase tracking-[0.15em] text-[#166534]">Partner plans</p>
           <h2 id="partner-plans-heading" className="nx-display mt-3 text-3xl text-[#17171f] sm:text-4xl">Choose how you want to partner</h2>
           <p className="mt-3 max-w-3xl text-base leading-7 text-[#5f5f6b]">
-            Compare partner term fees and included accounts. Sign in to Partner Portal to see your wholesale account rates and available offers.
+            You pay a yearly rate for each client account and set your own selling price. Pro and Pro Plus accounts have their own rate, shown in Partner Portal. Prices are before GST.
           </p>
           <div className="mt-8 grid gap-4 md:grid-cols-3">
             {plans.slice(0, 3).map((plan) => <PartnerPlanCard key={plan.tierCode} plan={plan} terms={tierTerms?.get(plan.tierCode)} termsLoaded={tierTerms !== null} />)}

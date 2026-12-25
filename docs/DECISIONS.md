@@ -3623,3 +3623,14 @@ Meta keeps an approved sample only for review, so `sendWhatsAppTemplate` now add
 - **What:** `record-app.mjs` now shows creating an account, signing in, connecting WhatsApp with Meta and what each feature is for. Each line waits for the one before it to be spoken.
 - **Meta window:** It is explained with our own card. Facebook's screens are not copied. The Connect button is shown enabled by answering the config request inside the recording only.
 - **Voice:** Lines come from the folder in `NARRATION`. `DRAFT_VOICE` uses a Mac voice for a local draft. Apple's licence does not allow that in business videos, so the committed film has captions and music only until a licensed or recorded voice is added.
+
+## ADR-154 — Plans differ by size, not features; larger plans have their own partner price (2026-12-25)
+
+- **Status:** Accepted for local use. The live catalog changes only when the publisher is applied there.
+- **Why:** AiSensy sells features by tier and adds to message rates. meapi sells every feature cheaply by the year and lets Meta bill the customer. Ours is also direct Meta billing, but our yearly prices were far above meapi's.
+- **Plans:** Every paid plan has every feature. Solo ₹499, Growth ₹999, Pro ₹1,999 and Pro Plus ₹4,999 a month; about 10% less by the quarter and 33% less by the year. Numbers, agent seats, contacts and campaigns grow with the plan (`CYCLE_TERMS`).
+- **Existing customers:** New rows (`nx261225_*`) are added. Old rows are never edited, so subscriptions keep their terms. The older publication stays on sale until all twelve new rows exist.
+- **Partners:** Tier fees stay. Paid white-label includes 2 Full accounts and the 2-year tier 5, on top of the Basic ones; the 2-year account rates drop to ₹1,300 and ₹2,300; trials are 7 days. Tiers edited by Super Admin stop the publisher instead of being overwritten.
+- **`Plan.partnerYearlyPricePaise`:** Without it a partner could sell Pro Plus for the ₹2,500 Full account rate. When set, the partner pays that amount (or the tier rate if higher) less the volume discount, and included or prepaid accounts never cover it. Moving between plans charges the difference for the days left.
+- **Partner Basic:** Solo sold by a partner is inbox and broadcasts only, and the partner catalog says so. Partners see yearly plans only, because their accounts run for a year.
+- **Publish:** `publish-cycle-plans.ts --dry-run`, review, then `--apply --expected-proposal-sha256 <hash>`. A local database needs no production guard.

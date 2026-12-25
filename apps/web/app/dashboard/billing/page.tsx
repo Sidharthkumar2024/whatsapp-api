@@ -19,6 +19,9 @@ import { PRODUCT_NAME } from "../../../src/lib/brand";
 import { isImpersonating } from "../../../src/lib/jwtDecode";
 import { resellerPlanSupportHref } from "../../../src/lib/resellerPlanSupport";
 import { useI18n } from "../../../src/i18n/I18nProvider";
+import { periodSaving } from "../../../src/lib/planSavings";
+
+const savingLabel = (period: string, percent: number) => percent > 0 ? `${period} · save ${percent}%` : period;
 
 interface CurrentSubscription {
   id: string;
@@ -716,11 +719,11 @@ export default function DashboardBillingPage() {
                   </select>
                 </div>
               )}
-              {billing.plans.some(plan => plan.priceInPaisa > 0) && <div role="group" aria-label="Billing period" className="flex gap-2">
+              {billing.plans.some(plan => plan.priceInPaisa > 0) && <div role="group" aria-label="Billing period" className="flex flex-wrap gap-2">
                 {(["month", "quarter", "year"] as const).map(period => (
                   <button type="button" key={period} disabled={requesting} aria-pressed={cycle === period} onClick={() => setCycle(period)}
                     className={`nx-workspace-button min-h-11 px-4 ${cycle === period ? "nx-workspace-button-primary" : ""}`}>
-                    {period === "month" ? "Monthly" : period === "quarter" ? "Quarterly" : "Yearly"}
+                    {period === "month" ? "Monthly" : period === "quarter" ? savingLabel("Quarterly", periodSaving(billing.plans, "quarterly")) : savingLabel("Yearly", periodSaving(billing.plans, "annual"))}
                   </button>
                 ))}
               </div>}
@@ -771,7 +774,7 @@ export default function DashboardBillingPage() {
                           {offer.taxInPaisa > 0 && ` Includes ${feeCurrency.format(offer.taxInPaisa / 100)} tax.`}
                         </p>}
                         {isUpgradeOffer(offer) && <p>Payment via {checkoutGatewayLabels[selectedGateway]}.</p>}
-                        {isRenewal && <p>Renews your current plan for {offer.periodMonths === 12 ? "one year" : "one month"} after this term ends.</p>}
+                        {isRenewal && <p>Renews your current plan for {offer.periodMonths === 12 ? "one year" : offer.periodMonths === 3 ? "three months" : "one month"} after this term ends.</p>}
                       </div>
                       <button
                         type="button"

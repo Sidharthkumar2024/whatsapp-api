@@ -13,12 +13,12 @@ export const COMPARISON_ROWS=[
 ] as const;
 
 export const AISENSY_PRICE_REFERENCE = {
-  source: "https://aisensy.com/pricing", checked: "20 December 2026",
+  source: "https://aisensy.com/pricing", checked: "25 December 2026",
   scope: "Software subscription prices before GST. Seats, limits and inclusions differ. Messaging and add-ons are separate.",
   rows: [
-    { ours: "Solo", theirs: "Basic", monthly: [750,1500], quarterly: [2137.5,4275], annual: [8100,16200] },
-    { ours: "Growth", theirs: "Pro", monthly: [1600,3200], quarterly: [4560,9120], annual: [17280,34560] },
-    { ours: "Pro", theirs: "Premium", monthly: [4550,9100], quarterly: [12967.5,25935], annual: [49140,98280] },
-    { ours: "Pro Plus", theirs: "Unlimited", monthly: [22500,45000], quarterly: [64125,128250], annual: [243000,486000] },
+    { ours: "Solo", theirs: "Basic", monthly: [499,1500], quarterly: [1349,4275], annual: [3999,16200] },
+    { ours: "Growth", theirs: "Pro", monthly: [999,3200], quarterly: [2699,9120], annual: [7999,34560] },
+    { ours: "Pro", theirs: "Premium", monthly: [1999,9100], quarterly: [5399,25935], annual: [15999,98280] },
+    { ours: "Pro Plus", theirs: "Unlimited", monthly: [4999,45000], quarterly: [13499,128250], annual: [39999,486000] },
   ],
 };

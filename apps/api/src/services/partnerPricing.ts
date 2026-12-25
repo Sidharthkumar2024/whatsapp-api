@@ -21,6 +21,11 @@ export interface Quote {
   free: boolean;
 }
 
+/** The tier's account price, or the plan's own partner price when that is higher. */
+function yearlyPrice(tier: TierPricing, level: PartnerLevel, planPricePaise?: number | null): number {
+  return Math.max(listPrice(tier, level), planPricePaise ?? 0);
+}
+
 /** Plans without a level count as FULL so a missing setting never undercharges. */
 export function levelOf(plan: { partnerLevel?: string | null }): PartnerLevel {
   return plan.partnerLevel === "BASIC" ? "BASIC" : "FULL";
@@ -47,13 +52,14 @@ function listPrice(tier: TierPricing, level: PartnerLevel): number {
 
 /**
  * Yearly charge to activate or renew one customer. Free accounts cover basic
- * accounts first; the volume discount applies to everything else.
+ * accounts first; the volume discount applies to everything else. A plan with
+ * its own partner price is always paid: included accounts never cover it.
  */
-export function quoteYear(tier: TierPricing, level: PartnerLevel, ctx: { paidCustomers: number; freeUsed: number; freeFullUsed?: number }): Quote {
-  const list = listPrice(tier, level);
+export function quoteYear(tier: TierPricing, level: PartnerLevel, ctx: { paidCustomers: number; freeUsed: number; freeFullUsed?: number; planPricePaise?: number | null }): Quote {
+  const list = yearlyPrice(tier, level, ctx.planPricePaise);
   const included = level === "BASIC" ? tier.freeAccounts : tier.includedFullAccounts ?? 0;
   const used = level === "BASIC" ? ctx.freeUsed : ctx.freeFullUsed ?? 0;
-  if (used < included) {
+  if (used < included && ctx.planPricePaise == null) {
     return { level, listPricePaise: list, discountPercent: 100, chargedPaise: 0, free: true };
   }
   const discountPercent = volumeDiscount(tier.volumeDiscounts, ctx.paidCustomers);
@@ -61,11 +67,11 @@ export function quoteYear(tier: TierPricing, level: PartnerLevel, ctx: { paidCus
 }
 
 /** Upgrading a paid account mid-term: the price difference for the days left. Downgrades are not refunded. */
-export function quoteUpgrade(tier: TierPricing, from: PartnerLevel, to: PartnerLevel, ctx: { paidCustomers: number; daysLeft: number }): Quote {
-  if (from === to || to === "BASIC") {
+export function quoteUpgrade(tier: TierPricing, from: PartnerLevel, to: PartnerLevel, ctx: { paidCustomers: number; daysLeft: number; fromPlanPricePaise?: number | null; toPlanPricePaise?: number | null }): Quote {
+  const difference = Math.max(0, yearlyPrice(tier, to, ctx.toPlanPricePaise) - yearlyPrice(tier, from, ctx.fromPlanPricePaise));
+  if (difference === 0 || to === "BASIC") {
     return { level: to, listPricePaise: 0, discountPercent: 0, chargedPaise: 0, free: false };
   }
-  const difference = Math.max(0, tier.fullPricePaise - tier.basicPricePaise);
   const discountPercent = volumeDiscount(tier.volumeDiscounts, ctx.paidCustomers);
   const share = Math.min(365, Math.max(0, ctx.daysLeft)) / 365;
   return {

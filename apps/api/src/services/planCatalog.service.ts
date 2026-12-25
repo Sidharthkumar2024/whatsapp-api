@@ -37,12 +37,13 @@ export function defaultPlanDescription(name: string): string {
     case "STARTER":
       return "Start with a free account for your contacts and team inbox. No card is required at signup.";
     case "SOLO":
-      return "Run campaigns, chatbots, and API integrations on one WhatsApp number.";
+      return "For an owner and one teammate on a single WhatsApp number.";
     case "GROWTH":
-      return "Run WhatsApp conversations, customer follow-ups, and scheduled broadcasts from one account.";
-    case "PRO_PLUS":
+      return "For a growing team that answers and sells from a few numbers.";
     case "PRO":
-      return "Organize your team's WhatsApp conversations, campaigns, and workflows in one place.";
+      return "For busy teams with large contact lists and several numbers.";
+    case "PRO_PLUS":
+      return "For big teams that run many numbers and campaigns every day.";
     case "ENTERPRISE":
       return "Managed support for campaign planning, templates, broadcasts, content, and reporting.";
     case "CUSTOM":
@@ -147,5 +148,17 @@ export function publicPlan(plan: PlanCatalogRecord | null): PublicPlan | null {
     creativeStudioEnabled: plan.creativeStudioEnabled,
     apiAccessEnabled: plan.apiAccessEnabled,
     features: planFeatures(plan),
+  };
+}
+
+/** A partner's customer on a BASIC plan gets the inbox and broadcasts only (see BASIC_PLAN_DISABLED). */
+export function publicPartnerPlan(plan: PlanCatalogRecord & { partnerLevel?: string | null }): PublicPlan {
+  const full = publicPlan(plan)!;
+  if (plan.partnerLevel !== "BASIC") return full;
+  const basic = { ...plan, chatbotEnabled: false, adsIntegrationEnabled: false, creativeStudioEnabled: false, apiAccessEnabled: false };
+  return {
+    ...publicPlan(basic)!,
+    description: "Team inbox and broadcasts. Chatbots, AI and API need a larger plan.",
+    features: [...planFeatures(basic).filter(line => !/\bAI\b|CRM/.test(line)), "Contacts and chat assignment"],
   };
 }
