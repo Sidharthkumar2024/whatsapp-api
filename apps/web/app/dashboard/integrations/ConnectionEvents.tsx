@@ -6,7 +6,7 @@ import { api, ApiClientError } from "../../../src/lib/api";
 const EVENTS: ReadonlyArray<[string, string]> = [
   ["LEAD_CREATED", "New lead"], ["FORM_SUBMITTED", "WhatsApp form answered"], ["APPOINTMENT_BOOKED", "Appointment booked"],
   ["CONTACT_TAGGED", "Tag added to a contact"], ["CONTACT_OPTED_IN", "Contact agreed to messages"], ["CONTACT_OPTED_OUT", "Contact stopped messages"],
-  ["CONVERSATION_ASSIGNED", "Chat assigned"], ["CAMPAIGN_COMPLETED", "Broadcast finished"], ["MESSAGE_RECEIVED", "Every message received"], ["MESSAGE_SENT", "Every message sent"],
+  ["CONVERSATION_ASSIGNED", "Chat assigned"], ["CAMPAIGN_COMPLETED", "Broadcast finished"], ["MESSAGE_RECEIVED", "Every message received"], ["MESSAGE_SENT", "Inbox reply sent"],
 ];
 
 /** Chooses which events one automation connection sends (ADR-132). */

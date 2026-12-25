@@ -30,7 +30,7 @@ export function verifyWebhook(rawBody, header, secret, toleranceSeconds = 300) {
 const WEBHOOK_EVENTS = [
   "MESSAGE_RECEIVED", "MESSAGE_SENT", "MESSAGE_STATUS", "MESSAGE_ECHO", "CONTACT_OPTED_IN", "CONTACT_OPTED_OUT", "CONTACT_TAGGED",
   "LEAD_CREATED", "CONVERSATION_ASSIGNED", "APPOINTMENT_BOOKED", "FORM_SUBMITTED", "CAMPAIGN_COMPLETED",
-  "REMINDER_SENT", "REMINDER_FAILED", "REMINDER_SKIPPED",
+  "REMINDER_SENT", "REMINDER_FAILED", "REMINDER_SKIPPED", "TOKEN_EXPIRING",
 ];
 const REFERENCE_RESOURCES = [
   { href: "/developer", label: "Manage API keys and download OpenAPI", icon: KeyRound, ownerOnly: true },
@@ -576,6 +576,7 @@ export default function ApiDocsPage() {
           <li><code>X-NexaFlow-Delivery</code> is the same on every retry of one delivery: use it to ignore repeats. Delivery is at least once and not in order.</li>
           <li>Answer with any 2xx within 8 seconds. Redirects count as failures. Failed deliveries are retried after 1 min, 5 min, 30 min, 2 h, 6 h and 12 h (about 21 hours).</li>
           <li>Events: {WEBHOOK_EVENTS.map((e, i) => <span key={e}>{i ? ", " : ""}<code>{e}</code></span>)}. Send test delivers a <code>TEST</code> event.</li>
+          <li><code>MESSAGE_SENT</code> covers replies sent from the inbox and lead follow-ups. For chatbots, broadcasts and API sends, use <code>MESSAGE_STATUS</code>.</li>
           <li><code>APPOINTMENT_BOOKED</code> data: <code>appointmentId</code>, <code>contactId</code>, <code>serviceId</code>, <code>serviceName</code>, <code>scheduledAt</code>, <code>source</code>, and who the booking is with: <code>staffUserId</code> and <code>staffName</code> (both <code>null</code> when no one is assigned).</li>
         </ul>
         {user.role === "BUSINESS_ADMIN" && <Link href="/webhooks" className={`${SECTION_LINK} mt-3 max-w-full`}>Manage outgoing webhooks and delivery logs</Link>}

@@ -82,7 +82,7 @@ function happyPath() {
     agentId: null,
     channel: "WHATSAPP",
     firstResponseSeconds: null,
-    lastInboundAt: null,
+    lastInboundAt: new Date(),
     contact: { id: "ct1", phoneNumber: "+15551234567", optedOut: false },
   });
   mocks.tenantFindUnique.mockResolvedValue({
@@ -129,6 +129,14 @@ describe("sendConversationReply", () => {
     expect(mocks.sendWhatsAppLocation).not.toHaveBeenCalled();
     expect(mocks.sendWhatsAppLocationRequest).not.toHaveBeenCalled();
     expect(mocks.assertCanAffordMessage).not.toHaveBeenCalled();
+    expect(mocks.debitMessage).not.toHaveBeenCalled();
+  });
+
+  it("asks for a template when the customer has never written in this chat", async () => {
+    const current = await mocks.convFindFirst();
+    mocks.convFindFirst.mockResolvedValue({ ...current, lastInboundAt: null });
+    await expect(sendConversationReply({ tenantId: "t1", conversationId: "conv1", body: "hello" })).rejects.toThrow(/approved template/i);
+    expect(mocks.sendWhatsAppText).not.toHaveBeenCalled();
     expect(mocks.debitMessage).not.toHaveBeenCalled();
   });
 
@@ -432,7 +440,7 @@ describe("sendConversationReply", () => {
   it("rejects when WhatsApp is not configured", async () => {
     mocks.convFindFirst.mockResolvedValue({
       id: "c1",
-      channel: "WHATSAPP",
+      channel: "WHATSAPP", lastInboundAt: new Date(),
       contact: { id: "ct1", phoneNumber: "+1", optedOut: false },
     });
     mocks.tenantFindUnique.mockResolvedValue({ id: "t1", wabaPhoneNumber: null, wabaAccessToken: null });

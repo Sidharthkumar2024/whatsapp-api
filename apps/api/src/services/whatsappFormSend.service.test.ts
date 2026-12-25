@@ -117,7 +117,7 @@ describe("sendFormMessage", () => {
   it("opens a multi-screen form on its saved first screen", async () => {
     mocks.formFindFirst.mockResolvedValue({ ...PUBLISHED_FORM, questions: { screens: [{ id: "BOOKING", title: "Booking", questions: [] }] } });
     mocks.contactFindFirst.mockResolvedValue({ id: "c1", phoneNumber: "+15550001111", optedOut: false });
-    mocks.conversationFindFirst.mockResolvedValue({ id: "conv1", wabaNumberId: null });
+    mocks.conversationFindFirst.mockResolvedValue({ id: "conv1", wabaNumberId: null, lastInboundAt: new Date() });
     await sendFormMessage({ tenantId: "t1", formId: "form1", contactId: "c1" });
     expect(mocks.sendWhatsAppFlow).toHaveBeenCalledWith(expect.objectContaining({ screenId: "BOOKING", flowId: "MFLOW1" }));
   });
@@ -129,7 +129,7 @@ describe("sendFormMessage", () => {
       phoneNumber: "+15550001111",
       optedOut: false,
     });
-    mocks.conversationFindFirst.mockResolvedValue({ id: "conv1", wabaNumberId: null });
+    mocks.conversationFindFirst.mockResolvedValue({ id: "conv1", wabaNumberId: null, lastInboundAt: new Date() });
 
     const order: string[] = [];
     mocks.responseCreate.mockImplementation(async () => {
@@ -161,7 +161,7 @@ describe("sendFormMessage", () => {
       phoneNumber: "+15550001111",
       optedOut: false,
     });
-    mocks.conversationFindFirst.mockResolvedValue({ id: "conv1", wabaNumberId: null });
+    mocks.conversationFindFirst.mockResolvedValue({ id: "conv1", wabaNumberId: null, lastInboundAt: new Date() });
     mocks.responseDelete.mockResolvedValue({});
     mocks.sendWhatsAppFlow.mockRejectedValue(new Error("Meta 400"));
 

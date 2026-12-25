@@ -39,6 +39,7 @@ const EVENT_GROUPS = [
   { label: "Contacts and leads", events: ["LEAD_CREATED", "CONTACT_TAGGED", "CONTACT_OPTED_IN", "CONTACT_OPTED_OUT"] },
   { label: "Campaigns, appointments and forms", events: ["CAMPAIGN_COMPLETED", "APPOINTMENT_BOOKED", "FORM_SUBMITTED"] },
   { label: "Reminders", events: ["REMINDER_SENT", "REMINDER_FAILED", "REMINDER_SKIPPED"] },
+  { label: "WhatsApp connection", events: ["TOKEN_EXPIRING"] },
 ];
 
 type DeliveryFilter = "all" | "retry" | "failed" | "delivered";

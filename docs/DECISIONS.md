@@ -3538,3 +3538,5 @@ inbound handling is unchanged, and replay never submits a WhatsApp message.
 - **Decision:** Those free-text senders use `replyWindow.service.ts`; an unknown or closed window sends nothing and charges nothing. Template senders accept only `APPROVED` templates. Every AI agent can always use `TRANSFER_TO_HUMAN`, and a chatbot stops when it is used.
 - **Effect:** Appointment confirmations and reminders outside the window need the reminder chatbot with an approved template.
 - **Open:** Broadcasts to groups, filters, uploaded lists and typed numbers do not require a recorded opt-in; the screen asks the business to choose people who agreed.
+- **Inbox and forms:** A chat with no recorded customer message is now treated as closed, not left for Meta to refuse.
+- **Webhooks:** `TOKEN_EXPIRING` was emitted but could not be subscribed to; it is now selectable and documented.

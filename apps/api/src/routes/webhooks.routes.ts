@@ -46,6 +46,7 @@ const EVENT_VALUES = [
   "REMINDER_SENT",
   "REMINDER_FAILED",
   "REMINDER_SKIPPED",
+  "TOKEN_EXPIRING",
 ] as const;
 
 const createSchema = z.object({
