@@ -72,7 +72,7 @@ router.get(
             email: user.email,
             role: user.role,
           },
-          features: ALL_FEATURES.map((key) => {
+          features: ALL_FEATURES.filter((key) => key !== "metaPreview").map((key) => {
             const override = overrides.find((o) => o.featureKey === key);
             return {
               key,

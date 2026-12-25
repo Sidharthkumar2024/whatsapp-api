@@ -12,7 +12,7 @@ const button = "nx-workspace-button min-h-10 px-3";
 type Readiness = "loading" | "ready" | "missing" | "unavailable" | "approval_pending";
 
 /** One Meta sign-in for posts ("publish") and for customer messages ("inbox"). */
-export function MetaPublishingConnect({ platforms, returnTo, purpose = "publish", compact = false, onConnected, beforeStart, disabled = false }: {
+export function MetaPublishingConnect({ platforms, returnTo, purpose = "publish", compact = false, onConnected, beforeStart, disabled = false, preview = false }: {
   platforms: readonly MetaPublishPlatform[];
   returnTo: "social" | "channels" | "instagram";
   purpose?: "publish" | "inbox";
@@ -21,6 +21,8 @@ export function MetaPublishingConnect({ platforms, returnTo, purpose = "publish"
   onConnected: () => Promise<void>;
   beforeStart?: () => boolean;
   disabled?: boolean;
+  /** Super Admin opened this account before Meta's public approval. */
+  preview?: boolean;
 }) {
   const headingId = useId();
   const inbox = purpose === "inbox";
@@ -30,7 +32,7 @@ export function MetaPublishingConnect({ platforms, returnTo, purpose = "publish"
     : `${metaPlatformLabel(platform)} publishing connection saved. Connect messages separately in Connected channels.`;
   const savedNoticeRef = useRef(savedNotice);
   useEffect(() => { savedNoticeRef.current = savedNotice; });
-  const approvalPending = isMetaPublicConnectPaused("social");
+  const approvalPending = !preview && isMetaPublicConnectPaused("social");
   const { isCurrent, invalidated } = useScopedUiSession();
   const [readiness, setReadiness] = useState<Readiness>("loading");
   const [readinessRetry, setReadinessRetry] = useState(0);

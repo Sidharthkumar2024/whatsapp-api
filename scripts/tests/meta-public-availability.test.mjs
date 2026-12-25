@@ -268,6 +268,17 @@ test("Connected channels hides new deferred Meta gateways while keeping WhatsApp
   } finally { await f.close(); }
 });
 
+test("an account with early access can connect Messenger while the public stays paused", async () => {
+  const f = fixture({ social: "false", ads: "false" });
+  try {
+    await f.mount(f.load(components + "MetaPublishingConnect.tsx").MetaPublishingConnect, { platforms: ["FACEBOOK"], purpose: "inbox", returnTo: "channels", preview: true, onConnected: async () => {} });
+    const connect = [...document.querySelectorAll("button")].find(button => /Messenger/.test(button.textContent));
+    assert.ok(connect);
+    assert.equal(connect.disabled, false);
+    assert.doesNotMatch(document.body.textContent, /Coming soon/);
+  } finally { await f.close(); }
+});
+
 test("Connected channels still shows a saved Meta account for history/connection review", async () => {
   const f = fixture({ social: "false", ads: "false" }, undefined, { "/api/v1/instagram/account": { connected: true, hasAccessToken: true, igUserId: "test-account", username: "test-account" } });
   try {

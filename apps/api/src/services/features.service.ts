@@ -24,6 +24,7 @@ export type FeatureKey =
   | "channelMessenger"
   | "channelWebchat"
   | "channelTelegram"
+  | "metaPreview"     // Messenger and Instagram connect before Meta approves public use
   | "aiStudio"        // AI copy generator (/api/v1/ai/copy)
   | "aiAssistant"     // Ask-by-voice workspace assistant (/api/v1/ai/assistant)
   | "smartSegment"    // AI smart segmentation (/api/v1/ai/segment)
@@ -47,7 +48,7 @@ export type FeatureKey =
   | "integrations";  // Store and app integrations (Shopify, WooCommerce, Sheets…)
 
 export const ALL_FEATURES: FeatureKey[] = [
-  "channelWhatsApp", "channelInstagram", "channelMessenger", "channelWebchat", "channelTelegram",
+  "channelWhatsApp", "channelInstagram", "channelMessenger", "channelWebchat", "channelTelegram", "metaPreview",
   "aiStudio",
   "aiAssistant",
   "smartSegment",
@@ -100,6 +101,7 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   channelMessenger: "Facebook Messenger channel",
   channelWebchat: "Web chat channel",
   channelTelegram: "Telegram bot channel",
+  metaPreview: "Messenger and Instagram early access",
   aiStudio: "AI Copy Studio",
   aiAssistant: "AI Workspace Assistant",
   smartSegment: "AI Smart Segmentation",
@@ -138,8 +140,11 @@ function parseFeatures(raw: string | null): Partial<Record<FeatureKey, boolean>>
   }
 }
 
+/** These stay off until Super Admin turns them on for an account. */
+const OFF_BY_DEFAULT: ReadonlySet<FeatureKey> = new Set(["channelTelegram", "metaPreview"]);
+
 /**
- * Resolve legacy JSON feature flags for a tenant. Missing keys default to true.
+ * Resolve legacy JSON feature flags for a tenant. Other missing keys default to true.
  */
 export async function getLegacyTenantFeatures(
   tenantId: string,
@@ -151,7 +156,7 @@ export async function getLegacyTenantFeatures(
   const partial = parseFeatures(tenant?.featuresEnabled ?? null);
   const result = {} as Record<FeatureKey, boolean>;
   for (const key of ALL_FEATURES) {
-    result[key] = key === "channelTelegram" ? partial[key] === true : partial[key] !== false; // default true
+    result[key] = OFF_BY_DEFAULT.has(key) ? partial[key] === true : partial[key] !== false;
   }
   return result;
 }
@@ -242,7 +247,7 @@ export async function setTenantFeatures(
   // Only store the keys that differ from default-true to keep JSON small.
   const stored: Partial<Record<FeatureKey, boolean>> = {};
   for (const key of ALL_FEATURES) {
-    if (key === "channelTelegram") stored[key] = merged[key] === true;
+    if (OFF_BY_DEFAULT.has(key)) stored[key] = merged[key] === true;
     else if (merged[key] === false) stored[key] = false;
   }
   await prisma.tenant.update({

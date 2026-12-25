@@ -43,6 +43,9 @@ describe("partner basic plans", () => {
     expect(flags.crm).toBe(true);
     expect(flags.integrations).toBe(true);
     expect(flags.channelWhatsApp).toBe(true);
+    expect(flags.metaPreview).toBe(false);
+    m.tenantFind.mockResolvedValue({ ...tenant("partner1", "FULL"), featuresEnabled: '{"metaPreview":true}' });
+    expect((await getTenantFeatures("t1")).metaPreview).toBe(true);
     expect(flags.channelInstagram).toBe(true);
     expect(flags.channelMessenger).toBe(true);
     expect(flags.channelWebchat).toBe(true);

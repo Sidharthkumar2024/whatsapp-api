@@ -3729,6 +3729,21 @@ page while the button sits at the bottom, so nobody saw it.
   connection, no permission, rate limit, no network) stops the run, because every remaining template would fail the same way.
 - One run sends at most 100, Meta's hourly limit for new templates on one WhatsApp account.
 
+## ADR-164: Early access to Messenger and Instagram for chosen accounts
+
+**Date**: 2026-12-26
+
+**Problem.** Public Messenger and Instagram connect is paused until Meta approves it. The pause also hid the button from
+Meta's reviewer and from the account used to record the review videos, so approval could never be asked for.
+
+**Decision.** `metaPreview` ("Messenger and Instagram early access") is a per-account feature in Super Admin, off by default.
+When on, Connected channels shows the connect buttons for that account only. Meta still limits unapproved permissions to
+people with a role in our app, so this gives no wider access.
+
+**After approval.** Turn on `NEXT_PUBLIC_META_SOCIAL_PUBLIC_ENABLED` for everyone; the switch then has no effect.
+
+---
+
 ## ADR-163: Page and Instagram webhooks from the Super Admin panel
 
 **Date**: 2026-12-26

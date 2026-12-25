@@ -105,8 +105,8 @@ function ConnectionTable({ rows, checking, unavailable }: { rows: ConnectionRow[
   </section>;
 }
 
-function ChannelsWorkspace({ access }: { access: Access }) {
-  const socialPending = isMetaPublicConnectPaused("social");
+function ChannelsWorkspace({ access, preview }: { access: Access; preview: boolean }) {
+  const socialPending = !preview && isMetaPublicConnectPaused("social");
   const [states, setStates] = useState(() => initialStates(access));
   const [signup, setSignup] = useState<"loading" | "ready" | "missing" | "unknown">("loading");
   const [sessionChanged, setSessionChanged] = useState(false);
@@ -228,7 +228,7 @@ function ChannelsWorkspace({ access }: { access: Access }) {
               : signup === "missing" ? "Meta sign-in needs platform setup. Ask your administrator to finish it."
               : signup === "unknown" ? "Meta sign-in availability could not be checked. Open settings or refresh to retry."
               : "Checking Meta sign-in availability…"}</p>}
-            {card.key !== "whatsapp" && canManage && access.teamManage && <div className="mt-4"><MetaPublishingConnect purpose="inbox" compact platforms={[card.key === "instagram" ? "INSTAGRAM" : "FACEBOOK"]} returnTo="channels" onConnected={() => refresh()} /></div>}
+            {card.key !== "whatsapp" && canManage && access.teamManage && <div className="mt-4"><MetaPublishingConnect purpose="inbox" compact platforms={[card.key === "instagram" ? "INSTAGRAM" : "FACEBOOK"]} returnTo="channels" preview={preview} onConnected={() => refresh()} /></div>}
             {canManage && (card.key === "whatsapp" || state.status !== "setup") && <div className="mt-auto pt-4"><Link href={card.href} data-messenger-setup={card.key === "facebook" || undefined} className={`${action} ${card.key === "whatsapp" ? "nx-workspace-button-primary" : ""}`}>{state.status === "setup" ? card.setup : card.manage}<ArrowUpRight size={14} aria-hidden="true" /></Link></div>}
           </section>;
         })}
@@ -241,7 +241,7 @@ function ChannelsWorkspace({ access }: { access: Access }) {
       </div>
       <p className="flex items-start gap-2 text-xs leading-5 text-[var(--nx-muted)]"><ShieldCheck size={16} className="mt-0.5 shrink-0" aria-hidden="true" />Saved settings are separate from provider approval and live delivery. Review permissions and send a test message before relying on a channel.</p>
     </section>
-    {access.publishing && (access.visible.facebook || access.visible.instagram) && <MetaPublishingConnect platforms={(["FACEBOOK", "INSTAGRAM"] as const).filter(platform => access.visible[platform === "FACEBOOK" ? "facebook" : "instagram"])} returnTo="channels" onConnected={() => refresh()} />}
+    {access.publishing && (access.visible.facebook || access.visible.instagram) && <MetaPublishingConnect platforms={(["FACEBOOK", "INSTAGRAM"] as const).filter(platform => access.visible[platform === "FACEBOOK" ? "facebook" : "instagram"])} returnTo="channels" preview={preview} onConnected={() => refresh()} />}
     {tools.length > 0 && <section aria-labelledby="other-connection-tools-heading" className="space-y-4"><div><h2 id="other-connection-tools-heading" className="text-lg font-semibold text-[var(--nx-text)]">Publishing, voice & outreach</h2><p className="mt-1 text-sm leading-6 text-[var(--nx-muted)]">These tools have separate setup and delivery checks. They are not additional shared Inbox channels.</p></div><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">{tools.filter(tool => isMetaPublicRouteVisible(tool.href)).map(tool => <section key={tool.key} aria-labelledby={`${tool.key}-tool-heading`} className="nx-surface flex min-w-0 flex-col p-4 sm:p-5"><span className="mb-3 grid size-11 place-items-center rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] text-[var(--ag-green-strong)]"><tool.icon size={23} aria-hidden="true" /></span><h3 id={`${tool.key}-tool-heading`} className="font-semibold text-[var(--nx-text)]">{tool.name}</h3><p className="mt-3 flex-1 text-sm leading-6 text-[var(--nx-muted)]">{tool.description}</p><Link href={tool.href} className={`${action} mt-4 self-start`}>{tool.label}<ArrowUpRight size={14} aria-hidden="true" /></Link></section>)}</div></section>}
     <section aria-labelledby="store-integrations-heading" className="nx-surface space-y-4 p-4 sm:p-5">
       <div className="flex items-center gap-2"><ShoppingBag size={20} aria-hidden="true" className="text-[var(--ag-green-strong)]" /><h2 id="store-integrations-heading" className="text-lg font-semibold text-[var(--nx-text)]">Ecommerce & store integrations</h2></div>
@@ -273,6 +273,6 @@ export default function ChannelsPage() {
   };
   return <DashboardShell user={user} features={features} products={products} signOut={signOut}>
     <header className="nx-surface mb-6 p-4 sm:p-6"><p className="text-xs font-semibold uppercase tracking-wider text-[var(--ag-green-strong)]">Conversations</p><div className="mt-2 flex flex-wrap items-start justify-between gap-4"><div><h1 className="text-2xl font-bold tracking-tight text-[var(--nx-text)]">Connected channels</h1><p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--nx-muted)]">One place to review your messaging accounts, finish setup and reach your store integrations.</p></div>{access.inbox && <Link href="/dashboard/inbox" className={action}>Open inbox<ArrowUpRight size={14} aria-hidden="true" /></Link>}</div></header>
-    <ChannelsWorkspace key={platformActorUiKey(user, permissions?.permissions)} access={access} />
+    <ChannelsWorkspace key={platformActorUiKey(user, permissions?.permissions)} access={access} preview={features?.metaPreview === true} />
   </DashboardShell>;
 }
