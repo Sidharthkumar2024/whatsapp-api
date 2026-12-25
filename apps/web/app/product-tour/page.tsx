@@ -10,12 +10,12 @@ import { TOUR_LENGTH } from "../../src/components/marketing/motion/tourChapters"
 import stage from "../../src/components/marketing/v3/stage.module.css";
 import styles from "../../src/components/marketing/experience/experience.module.css";
 import { publicPageMetadata } from "../../src/lib/publicSeo";
-export const metadata=publicPageMetadata("/product-tour","Take the Nexadly product tour","Watch the full Nexadly film, then try the inbox, chatbot builder, AI agent, campaigns, orders, bookings and reports yourself.");
+export const metadata=publicPageMetadata("/product-tour","Take the Nexadly product tour","See how to create an account, connect WhatsApp with Meta and use each feature. Then try the inbox, chatbot, campaigns and bookings yourself.");
 
 export default function ProductTour() {
   return <MarketingPageShell light>
     <section className={stage.section} aria-labelledby="tour-title"><div className={stage.inner}>
-      <div className={stage.head}><h1 id="tour-title">See inside <em>the real Nexadly</em></h1><p>Recorded in the real product after signing in. {TOUR_LENGTH}, with captions and light music.</p></div>
+      <div className={stage.head}><h1 id="tour-title">See inside <em>the real Nexadly</em></h1><p>Create an account, connect WhatsApp with Meta, and see what each feature is for. {TOUR_LENGTH}, with captions and sound.</p></div>
       <TourFilm />
       <div className={styles.linkRow}><a href="#chatbot">See the chatbot →</a><a href="#guided-tour">Try each step yourself →</a><a href="#films">Browse short films →</a><a href="/demos/nexadly-full-tour.mp4" download>Download the film →</a></div>
       <p className="mt-6 text-[15px] text-[#4b5563]">The shop, names, orders and figures are samples. No message was sent to a real customer.</p>

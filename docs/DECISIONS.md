@@ -3617,3 +3617,9 @@ Meta keeps an approved sample only for review, so `sendWhatsAppTemplate` now add
 - **Send:** `POST /commerce/catalogs/:id/send-to-meta` uses `items_batch` with upsert. Items without an https photo are skipped and counted. Refusals are shown by SKU. A new item gets a WhatsApp chat link; an existing item keeps its own link and brand.
 - **Access:** The number's token is tried first, then the Meta Ads connection. Tokens travel in the header only.
 - **Limits:** Deleting here does not delete at Meta. At most 2,000 products. The catalog itself is created in Commerce Manager. The app needs Meta's `catalog_management` permission.
+
+## ADR-153 — The product tour is one narrated walk through every feature (2026-12-25)
+
+- **What:** `record-app.mjs` now shows creating an account, signing in, connecting WhatsApp with Meta and what each feature is for. Each line waits for the one before it to be spoken.
+- **Meta window:** It is explained with our own card. Facebook's screens are not copied. The Connect button is shown enabled by answering the config request inside the recording only.
+- **Voice:** Lines come from the folder in `NARRATION`. `DRAFT_VOICE` uses a Mac voice for a local draft. Apple's licence does not allow that in business videos, so the committed film has captions and music only until a licensed or recorded voice is added.

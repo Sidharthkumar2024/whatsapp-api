@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stampVerifiedMetaBusinessId } from "../lib/metaDirectBilling";
 
 // T-004 — exercise the Embedded Signup orchestrator with fetch mocked.
@@ -40,6 +40,9 @@ const startBusinessApp = vi.hoisted(() => vi.fn());
 vi.mock("./businessAppNumber.service", async importOriginal => ({ ...await importOriginal<typeof import("./businessAppNumber.service")>(), startBusinessApp }));
 
 describe("metaSignup.service", () => {
+  // The first load of this service is slow on a busy computer; keep it out of the first test's time limit.
+  beforeAll(async () => { await import("./metaSignup.service"); }, 60_000);
+
   const originalFetch = global.fetch;
   const env = process.env;
   const fetchMock = vi.fn();

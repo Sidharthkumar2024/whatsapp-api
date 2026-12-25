@@ -21,7 +21,7 @@ export function FilmStage() {
     return () => { cancelAnimationFrame(frame); removeEventListener("scroll", queue); removeEventListener("resize", queue); };
   }, []);
   return <div ref={scene} className={styles.film}>
-    <div className={styles.filmTitle}><h2 id="film-title"><em>Nexadly</em> at work</h2><p>The real product, signed in: inbox, chatbot, AI, campaigns, orders and bookings.</p><ProductFilmButton label={`Watch the full tour · ${TOUR_LENGTH}`} /></div>
+    <div className={styles.filmTitle}><h2 id="film-title"><em>Nexadly</em> at work</h2><p>Create an account, connect WhatsApp with Meta, and see what each feature is for.</p><ProductFilmButton label={`Watch the full tour · ${TOUR_LENGTH}`} /></div>
     <div className={styles.desk} aria-hidden="true">
       <div className={styles.board}><Image src="/demos/nexadly-workspace.jpg" width={1920} height={1080} sizes="(max-width: 1100px) 100vw, 1100px" alt="" /></div>
       <div className={styles.floatA}><Sparkles size={18} />AI draft ready to review</div>

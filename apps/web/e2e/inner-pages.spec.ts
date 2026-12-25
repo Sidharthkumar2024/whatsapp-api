@@ -60,10 +60,10 @@ test("journal topics and search narrow the guides", async ({ page }) => {
 test("the tour film has music that can be turned off", async ({ page }) => {
   await page.goto("/product-tour");
   const film = page.getByLabel("Full Nexadly product tour");
-  const music = page.getByRole("button", { name: "Music is on" });
+  const music = page.getByRole("button", { name: "Sound is on" });
   await film.evaluate((video: HTMLVideoElement) => { video.muted = true; return video.play(); });
   await expect.poll(() => film.evaluate((video) => (video as HTMLVideoElement & { webkitAudioDecodedByteCount: number }).webkitAudioDecodedByteCount)).toBeGreaterThan(1000);
-  await page.getByRole("button", { name: "Music is off" }).click();
+  await page.getByRole("button", { name: "Sound is off" }).click();
   await expect(music).toBeVisible();
   expect(await film.evaluate((video: HTMLVideoElement) => video.muted)).toBe(false);
   await music.click();

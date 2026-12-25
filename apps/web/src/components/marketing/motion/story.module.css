@@ -124,7 +124,7 @@
 
 /* ---- Full tour film ---- */
 .tour { display: grid; grid-template-columns: minmax(0, 1fr) 236px; gap: 26px; text-align: start; }
-.tour video { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 24px; background: #06140e; box-shadow: 0 30px 70px #14532d33; }
+.tour video { display: block; scroll-margin-top: 84px; width: 100%; aspect-ratio: 16 / 9; border-radius: 24px; background: #06140e; box-shadow: 0 30px 70px #14532d33; }
 .tour ol { display: grid; align-content: start; gap: 6px; }
 .tour li button { display: flex; width: 100%; min-height: 48px; align-items: center; gap: 13px; padding: 0 15px; border-radius: 14px; color: #1f2937; font-size: 15.5px; font-weight: 600; text-align: start; transition: background .2s; }
 .tour li span { width: 34px; color: #4b5563; font-size: 13.5px; font-variant-numeric: tabular-nums; }
@@ -133,6 +133,7 @@
 .tour button:focus-visible, .tour a:focus-visible { outline: 3px solid #0f766e; outline-offset: 3px; }
 .tourNow { min-height: 52px; margin-top: 18px; color: #374151; font-size: 16px; line-height: 1.6; } .tourNow b { margin-inline-end: 9px; color: #0a0a0b; }
 .tourNow a { display: inline-flex; min-height: 32px; align-items: center; gap: 6px; color: #166534; font-weight: 700; white-space: nowrap; }
+@media (min-width: 1024px) { .tour ol { position: relative; max-height: 640px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding-inline-end: 6px; } }
 @media (max-width: 1023px) { .tour { grid-template-columns: minmax(0, 1fr); } .tour ol { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 599px) { .tour ol { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tour li button { padding: 0 11px; gap: 8px; font-size: 14.5px; } .tour video { border-radius: 16px; } .tourNow { min-height: 104px; } }
 .sound { display: inline-flex; min-height: 44px; align-items: center; gap: 9px; margin-top: 14px; padding: 0 18px; border: 1px solid #cfe0d6; border-radius: 99px; background: #fff; color: #14532d; font-size: 14.5px; font-weight: 600; }

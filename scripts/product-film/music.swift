@@ -1,11 +1,12 @@
 // Writes an original background track for the product film, then joins it to
 // the video without encoding the picture again. Every sound is made here from
 // sine waves and noise, so there is nothing to license.
-// Usage: swift music.swift film.mp4 output.mp4
+// With a timeline, the narration is mixed in and the music drops while it speaks.
+// Usage: swift music.swift film.mp4 output.mp4 [timeline.json]
 import AVFoundation
 
 let args = CommandLine.arguments
-guard args.count == 3 else { fatalError("Usage: music.swift film.mp4 output.mp4") }
+guard args.count == 3 || args.count == 4 else { fatalError("Usage: music.swift film.mp4 output.mp4 [timeline.json]") }
 let film = AVURLAsset(url: URL(fileURLWithPath: args[1]))
 let length = CMTimeGetSeconds(film.duration)
 let rate = 44100.0
@@ -75,6 +76,32 @@ for i in 0..<frames {
   left[i] = tanh(left[i] * fade * 1.15); right[i] = tanh(right[i] * fade * 1.15); peak = max(peak, abs(left[i]), abs(right[i]))
 }
 let gain = Float(0.5) / peak // Quiet enough to sit behind the pictures.
+for i in 0..<frames { left[i] *= gain; right[i] *= gain }
+
+// Narration: 44.1 kHz single channel files, placed at their times.
+struct Voice: Decodable { let t: Double; let file: String }
+struct Timeline: Decodable { let voices: [Voice] }
+if args.count == 4 {
+  let voices = try JSONDecoder().decode(Timeline.self, from: Data(contentsOf: URL(fileURLWithPath: args[3]))).voices
+  var speech = [Float](repeating: 0, count: frames), speaking = [Float](repeating: 0, count: frames)
+  for voice in voices {
+    let file = try AVAudioFile(forReading: URL(fileURLWithPath: voice.file))
+    guard file.processingFormat.sampleRate == rate else { fatalError("Narration must be 44.1 kHz: " + voice.file) }
+    let part = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length))!
+    try file.read(into: part)
+    let first = Int(voice.t * rate), count = min(Int(part.frameLength), frames - first)
+    guard count > 0 else { continue }
+    for i in 0..<count { speech[first + i] += part.floatChannelData![0][i]; speaking[first + i] = 1 }
+  }
+  let loudest = speech.reduce(Float(0)) { max($0, abs($1)) }
+  var level: Float = 1
+  for i in 0..<frames {
+    let wanted: Float = speaking[min(frames - 1, i + Int(rate * 0.2))] > 0 ? 0.22 : 0.6
+    level += (wanted - level) * (wanted < level ? 0.00012 : 0.00004)
+    let voice = speech[i] / max(loudest, 0.001) * 0.85
+    left[i] = max(-0.98, min(0.98, left[i] * level + voice)); right[i] = max(-0.98, min(0.98, right[i] * level + voice))
+  }
+}
 
 let sound = FileManager.default.temporaryDirectory.appendingPathComponent("film-music-\(ProcessInfo.processInfo.processIdentifier).m4a")
 let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 2)!
@@ -83,7 +110,7 @@ do {
   let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames))!
   buffer.frameLength = AVAudioFrameCount(frames)
   var power = 0.0
-  for i in 0..<frames { buffer.floatChannelData![0][i] = left[i] * gain; buffer.floatChannelData![1][i] = right[i] * gain; power += Double(left[i] * gain * left[i] * gain) }
+  for i in 0..<frames { buffer.floatChannelData![0][i] = left[i]; buffer.floatChannelData![1][i] = right[i]; power += Double(left[i] * left[i]) }
   try file.write(from: buffer)
   print("average level \(Int(10 * log10(power / Double(frames)))) dB")
 }
