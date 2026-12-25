@@ -24,6 +24,7 @@ import {
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
+import { MetaAppWebhooks } from "../../src/components/MetaAppWebhooks";
 import { canEditPlatformOperations, showPlatformLink } from "../../src/lib/platformNavigation";
 import { MetaCreditLineSetup } from "./MetaCreditLineSetup";
 import { ChannelAvailabilitySettings } from "./ChannelAvailabilitySettings";
@@ -387,6 +388,7 @@ export default function PlatformSettingsPage() {
 
       {(!user.platformRole || user.platformRole === "OWNER") && <MetaCreditLineSetup />}
       <ChannelAvailabilitySettings canEdit={canEditPlatformOperations(user.platformRole)} />
+      {(user.platformRole ?? "OWNER") === "OWNER" && <MetaAppWebhooks />}
 
       {err && (
         <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err}</div>

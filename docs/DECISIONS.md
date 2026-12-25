@@ -3729,6 +3729,24 @@ page while the button sits at the bottom, so nobody saw it.
   connection, no permission, rate limit, no network) stops the run, because every remaining template would fail the same way.
 - One run sends at most 100, Meta's hourly limit for new templates on one WhatsApp account.
 
+## ADR-163: Page and Instagram webhooks from the Super Admin panel
+
+**Date**: 2026-12-26
+
+**Problem.** The Meta app's Page and Instagram webhooks were empty. Filling them by hand meant copying a secret verify token
+into Meta's dashboard.
+
+**Decision.**
+- Platform settings has "Page and Instagram webhooks" with one "Connect now" button (platform owner only, never in a support
+  session). The server calls Meta's app `subscriptions` edge with the app token; no secret reaches the browser or a URL.
+- Only a missing webhook is added. One that points to another address is left alone and shown as such.
+- Meta's reference says Instagram must be set in its own dashboard. We still ask, and show Meta's answer with the manual step
+  if it refuses. WhatsApp is not touched.
+
+**Limit.** Public use of Messenger and Instagram still needs Meta App Review.
+
+---
+
 ## ADR-162: Developer app keys and company details from the Super Admin panel
 
 **Date**: 2026-12-26

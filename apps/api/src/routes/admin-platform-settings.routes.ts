@@ -21,6 +21,7 @@ import {
   listAdminWhatsAppDisplayNameCases,
   syncAdminWhatsAppDisplayNameCase,
 } from "../services/adminWhatsAppDisplayName.service";
+import { connectAppWebhooks, getAppWebhooks } from "../services/metaAppWebhooks.service";
 import { isBusinessWhatsAppAlertTemplate } from "../services/whatsappNotification.service";
 
 // Platform settings (T-050). SuperAdmin-only: the platform domain + Meta
@@ -41,7 +42,7 @@ const metaCreditLineSchema = z.object({ businessPortfolioId: metaId, creditLineI
 
 function requireMetaCreditLineOwner(req: RequestWithAuth, _res: Response, next: NextFunction) {
   if (req.impersonating || (req.platformRole ?? "OWNER") !== "OWNER") {
-    return next(new ApiError(ErrorCodes.FORBIDDEN, 403, "Only the platform owner can manage Meta credit line setup."));
+    return next(new ApiError(ErrorCodes.FORBIDDEN, 403, "Only the platform owner can manage this Meta setup."));
   }
   next();
 }
@@ -187,6 +188,28 @@ router.post(
     }
   },
 );
+
+router.get("/meta/webhooks", requireMetaCreditLineOwner, async (_req, res, next) => {
+  try {
+    res.json({ success: true, data: await getAppWebhooks() });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/meta/webhooks", requireMetaCreditLineOwner, async (req: RequestWithAuth, res, next) => {
+  try {
+    const data = await connectAppWebhooks();
+    await logAudit({
+      tenantId: req.tenantId!, userId: req.userId!, action: "UPDATE", resource: "MetaAppWebhooks", resourceId: "platform",
+      newValues: Object.fromEntries(data.map((item) => [item.object, item.state])),
+      ...extractRequestMeta(req),
+    });
+    res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.post("/review-request/test", async (_req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
