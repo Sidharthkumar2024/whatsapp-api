@@ -34,6 +34,7 @@ import { resolveWhatsAppMessageBilling, type WhatsAppMessageBilling } from "./me
 import { hasGifTemplateHeader, isNativeGifSender } from "./metaMarketingMessages";
 import type { TemplateDeliveryFeeSource } from "../templateDeliveryFee.service";
 import { assertChannelAvailable } from "../channelAvailability.service";
+import { withTemplateMedia } from "./templateMediaParts";
 
 // Factory + back-compat thin wrappers (T-005 steps 1 + 2).
 //
@@ -486,6 +487,9 @@ export async function sendWhatsAppTemplate(
     metaBillingDirect,
     kind: WhatsAppSendKind.TEMPLATE,
     send: async (provider) => {
+      // Other providers keep the header with their own copy of the template.
+      const parts = provider.key === "meta" || provider.key === "360dialog"
+        ? await withTemplateMedia(args.tenantId, args.templateName, args.languageCode ?? "en_US", args.extraComponents) : args.extraComponents;
       await args.beforeProviderSend?.();
       return provider.sendTemplate({
         phoneNumberId: args.phoneNumberId,
@@ -494,7 +498,7 @@ export async function sendWhatsAppTemplate(
         templateName: args.templateName,
         languageCode: args.languageCode,
         bodyParams: args.bodyParams,
-        ...(args.extraComponents?.length ? { extraComponents: assertExtraComponentsSupported(provider.key, args.extraComponents) } : {}),
+        ...(parts?.length ? { extraComponents: assertExtraComponentsSupported(provider.key, parts) } : {}),
         ...(nativeGif ? { marketingMessages: args.marketingMessages } : {}),
         ...(provider.key === "meta" && bizOpaqueCallbackData ? { bizOpaqueCallbackData } : {}),
       });

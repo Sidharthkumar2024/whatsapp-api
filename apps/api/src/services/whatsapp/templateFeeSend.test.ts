@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@nexaflow/db", async (importOriginal) => ({
   ...await importOriginal<typeof import("@nexaflow/db")>(),
-  prisma: { providerRoute: { findFirst: mocks.routeFindFirst }, tenant: { findUnique: mocks.tenantFindUnique } },
+  prisma: { whatsAppTemplate: { findMany: async () => [] }, providerRoute: { findFirst: mocks.routeFindFirst }, tenant: { findUnique: mocks.tenantFindUnique } },
 }));
 vi.mock("../templateDeliveryFee.service", () => ({ prepareTemplateDeliveryFee: mocks.prepareFee }));
 vi.mock("../providerRouter.service", () => ({ recordSample: mocks.recordSample }));

@@ -3540,3 +3540,6 @@ inbound handling is unchanged, and replay never submits a WhatsApp message.
 - **Open:** Broadcasts to groups, filters, uploaded lists and typed numbers do not require a recorded opt-in; the screen asks the business to choose people who agreed.
 - **Inbox and forms:** A chat with no recorded customer message is now treated as closed, not left for Meta to refuse.
 - **Webhooks:** `TOKEN_EXPIRING` was emitted but could not be subscribed to; it is now selectable and documented.
+
+## ADR-142 — Template media travels with every send
+Meta keeps an approved sample only for review, so `sendWhatsAppTemplate` now adds the saved image, video, PDF or carousel media for Meta and 360dialog when the caller has not. Template sync keeps our own file over Meta's expiring link, and saves a copy when Meta's link is all we have.

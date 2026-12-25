@@ -1,5 +1,5 @@
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
-import { contentTypeForExt, extFromName, readMedia } from "../lib/mediaStorage";
+import { contentTypeForExt, extForContentType, extFromName, readMedia, storeMedia } from "../lib/mediaStorage";
 import { META_GRAPH_BASE } from "../lib/metaGraph";
 import { requestPublicBytes } from "./flow/flowHttp";
 import { getApiUrl, getMetaAppCredentials, isConfiguredMetaId } from "./platformSettings.service";
@@ -71,6 +71,27 @@ async function loadSample(sample: string, kind: Kind, tenantId: string, apiUrl: 
   }
   assertTemplateMediaUpload(kind, mimeType, bytes);
   return { bytes, mimeType };
+}
+
+const META_CDN_HOST = /(^|\.)(fbsbx\.com|fbcdn\.net|whatsapp\.net)$/i;
+
+/** Meta's own links to a template sample stop working after a while. */
+export function isMetaSampleLink(value?: string | null): boolean {
+  try { return META_CDN_HOST.test(new URL(value ?? "").hostname); } catch { return false; }
+}
+
+/** Save a lasting copy of a sample Meta returned. Keeps Meta's link if it can't be read. */
+export async function keepMetaSample(tenantId: string, headerType: string, link: string): Promise<string> {
+  const kind = normalizeHeaderType(headerType).toLowerCase();
+  if (!supportedKind(kind)) return link;
+  try {
+    const apiUrl = await getApiUrl();
+    const { bytes, mimeType } = await loadSample(link, kind, tenantId, apiUrl, AbortSignal.timeout(20_000));
+    const stored = await storeMedia({ tenantId, ext: extForContentType(mimeType, ""), buffer: bytes });
+    return new URL(stored.url, apiUrl).href;
+  } catch {
+    return link;
+  }
 }
 
 export async function uploadMetaSample(appId: string, token: string, sample: { bytes: Buffer; mimeType: string }, signal: AbortSignal) {

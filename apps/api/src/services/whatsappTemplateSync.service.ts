@@ -1,3 +1,4 @@
+import { isMetaSampleLink, keepMetaSample } from "./templateMedia.service";
 import { Worker } from "bullmq";
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, TemplateStatus } from "@nexaflow/shared";
@@ -117,10 +118,15 @@ export async function syncTemplatesFromMeta(tenantId: string): Promise<TemplateS
     const existing = await prisma.whatsAppTemplate.findFirst({
       where: { tenantId, name: m.name, language: m.language },
     });
+    const savedSample = existing?.headerMediaUrl;
+    // Our own file outlives Meta's link to the same sample, so it always wins.
+    const keepPreview = existing?.headerType === m.headerType && savedSample && /^(https?:\/\/|\/api\/)/i.test(savedSample) &&
+      (!isMetaSampleLink(savedSample) || !/^https?:\/\//i.test(m.headerMediaUrl ?? "")) &&
+      (isMetaSampleLink(m.headerMediaUrl) || !/^https?:\/\//i.test(m.headerMediaUrl ?? ""));
+    if (!keepPreview && m.headerType && m.headerMediaUrl && isMetaSampleLink(m.headerMediaUrl)) {
+      fieldsToWrite.headerMediaUrl = await keepMetaSample(tenantId, m.headerType, m.headerMediaUrl);
+    }
     if (existing) {
-      const savedSample = existing.headerMediaUrl;
-      const keepPreview = existing.headerType === m.headerType && savedSample && /^https?:\/\//i.test(savedSample) &&
-        (!m.headerMediaUrl || !/^https?:\/\//i.test(m.headerMediaUrl));
       await prisma.whatsAppTemplate.update({
         where: { id: existing.id, tenantId },
         data: {

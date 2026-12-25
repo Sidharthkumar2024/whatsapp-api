@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
   fetch: vi.fn(),
+  keepSample: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({
@@ -14,6 +15,10 @@ vi.mock("@nexaflow/db", () => ({
     tenant: { findUnique: mocks.findTenant },
     whatsAppTemplate: { findFirst: mocks.findTemplate, create: mocks.create, update: mocks.update },
   },
+}));
+vi.mock("./templateMedia.service", () => ({
+  isMetaSampleLink: (v?: string | null) => (v ?? "").includes(".whatsapp.net/"),
+  keepMetaSample: mocks.keepSample,
 }));
 vi.mock("../lib/metaGraph", () => ({ META_GRAPH_BASE: "https://graph.facebook.com/v25.0" }));
 vi.mock("../lib/tokenCrypto", () => ({ decryptTokenIfNeeded: () => "local-token" }));
@@ -88,6 +93,25 @@ describe("Meta template pagination", () => {
     ] }] }));
     await expect(syncTemplatesFromMeta("tenant-fixture")).resolves.toEqual({ synced: 1, created: 0, updated: 1 });
     expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ headerMediaUrl: sampleUrl }) }));
+  });
+
+  it("never swaps our saved file for Meta's expiring link", async () => {
+    const own = "https://api.example.test/api/v1/media/file/tenant-fixture/sample.png";
+    const link = "https://scontent.whatsapp.net/v/sample.png?oe=1";
+    const media = template("a", "image_template");
+    const page = () => Response.json({ data: [{ ...media, components: [...media.components, { type: "HEADER", format: "IMAGE", example: { header_handle: [link] } }] }] });
+    mocks.fetch.mockResolvedValueOnce(page());
+    mocks.findTemplate.mockResolvedValue({ id: "existing", headerType: "IMAGE", headerMediaUrl: own });
+    await syncTemplatesFromMeta("tenant-fixture");
+    expect(mocks.update).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ headerMediaUrl: own }) }));
+    expect(mocks.keepSample).not.toHaveBeenCalled();
+
+    mocks.fetch.mockResolvedValueOnce(page());
+    mocks.findTemplate.mockResolvedValue({ id: "existing", headerType: "IMAGE", headerMediaUrl: link });
+    mocks.keepSample.mockResolvedValue(own);
+    await syncTemplatesFromMeta("tenant-fixture");
+    expect(mocks.keepSample).toHaveBeenCalledWith("tenant-fixture", "IMAGE", link);
+    expect(mocks.update).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ headerMediaUrl: own }) }));
   });
 
   it("rejects a repeated cursor rather than accepting an incomplete list", async () => {
