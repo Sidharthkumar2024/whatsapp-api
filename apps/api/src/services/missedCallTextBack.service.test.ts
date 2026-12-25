@@ -61,7 +61,7 @@ beforeEach(() => {
   });
   mocks.callLogCount.mockResolvedValue(0);
   mocks.contactUpsert.mockResolvedValue({ id: "c1", optedOut: false });
-  mocks.convFindFirst.mockResolvedValue(null);
+  mocks.convFindFirst.mockResolvedValue({ id: "conv0", lastInboundAt: new Date() });
   mocks.convCreate.mockResolvedValue({ id: "conv1" });
   mocks.sendWhatsAppText.mockResolvedValue("wamid.textback");
 });
@@ -139,6 +139,16 @@ describe("maybeSendMissedCallTextBack", () => {
     expect(r.sent).toBe(false);
     expect(r.reason).toMatch(/opted out/);
   });
+
+  it.each([null, { lastInboundAt: new Date(Date.now() - 25 * 3_600_000) }])(
+    "skips a caller with no WhatsApp message in the last 24 hours", async (chat) => {
+      mocks.tenantFindUnique.mockResolvedValue({ missedCallConfig: { enabled: true } });
+      mocks.convFindFirst.mockResolvedValue(chat);
+      const r = await maybeSendMissedCallTextBack(base);
+      expect(r).toMatchObject({ sent: false, reason: expect.stringMatching(/24 hours/) });
+      expect(mocks.sendWhatsAppText).not.toHaveBeenCalled();
+      expect(mocks.debitMessage).not.toHaveBeenCalled();
+    });
 
   it("sends the text-back and persists an outbound message when eligible", async () => {
     mocks.tenantFindUnique.mockResolvedValue({

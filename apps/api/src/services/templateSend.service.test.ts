@@ -23,8 +23,8 @@ beforeEach(() => vi.resetAllMocks());
 describe("body-only template sends", () => {
   it.each(["LOCATION", "GIF"])("rejects a %s header on the exact template language before any mutation", async (headerType) => {
     mocks.findTemplates.mockResolvedValue([
-      { id: "fallback", language: "en", bodyText: "Store notice", headerType: "NONE" },
-      { id: "exact", language: "en_US", bodyText: "Store notice", headerType },
+      { id: "fallback", language: "en", bodyText: "Store notice", status: "APPROVED", headerType: "NONE" },
+      { id: "exact", language: "en_US", bodyText: "Store notice", status: "APPROVED", headerType },
     ]);
 
     await expect(sendTemplateToPhone(sendArgs)).rejects.toMatchObject({ statusCode: 400, message: expect.stringMatching(/require/i) });
@@ -36,7 +36,7 @@ describe("body-only template sends", () => {
   });
 
   const prepare = () => {
-    mocks.findTemplates.mockResolvedValue([{ id: "exact", language: "en_US", bodyText: "Store notice", headerType: "NONE" }]);
+    mocks.findTemplates.mockResolvedValue([{ id: "exact", language: "en_US", bodyText: "Store notice", status: "APPROVED", headerType: "NONE" }]);
     mocks.upsertContact.mockResolvedValue({ id: "contact", optedOut: false });
     mocks.config.mockResolvedValue({ phoneNumberId: "phone", accessToken: "fixture" });
     mocks.billing.mockResolvedValue({ billingMode: "DIRECT_META" });
@@ -60,5 +60,13 @@ describe("body-only template sends", () => {
     expect(mocks.send).toHaveBeenCalledOnce();
     expect(mocks.record).toHaveBeenCalledOnce();
     expect(mocks.debit).toHaveBeenCalledWith("workspace-a", "provider-message", expect.objectContaining({ billingMode: "DIRECT_META" }));
+  });
+
+  it("refuses a template Meta has not approved, before any mutation", async () => {
+    prepare();
+    mocks.findTemplates.mockResolvedValue([{ id: "exact", language: "en_US", bodyText: "Store notice", headerType: "NONE", status: "SUBMITTED" }]);
+    await expect(sendTemplateToPhone(sendArgs)).rejects.toMatchObject({ statusCode: 400, message: expect.stringMatching(/not approved/) });
+    expect(mocks.upsertContact).not.toHaveBeenCalled();
+    expect(mocks.send).not.toHaveBeenCalled();
   });
 });

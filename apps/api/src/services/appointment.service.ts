@@ -1,3 +1,4 @@
+import { hasOpenReplyWindow } from "./replyWindow.service";
 import { Worker } from "bullmq";
 import { CampaignStatus, CampaignType, prisma } from "@nexaflow/db";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
@@ -72,6 +73,8 @@ async function sendAppointmentMessage(
   });
   if (!appt) return false;
   if (appt.contact.optedOut) return false;
+  // Outside the window Meta refuses free text; the reminder chatbot sends a template.
+  if (!(await hasOpenReplyWindow(appt.tenantId, appt.contactId))) return false;
   if (!appt.tenant.wabaPhoneNumber || !appt.tenant.wabaAccessToken) {
     // No WhatsApp configured — degrade silently.
     return false;
@@ -260,6 +263,8 @@ async function dispatchConfirmations(): Promise<void> {
       status: "CONFIRMED",
       confirmationSentAt: null,
       scheduledAt: { gt: new Date() }, // don't bother confirming past appts
+      // Only customers who can receive free text now, so the rest never fill the batch.
+      contact: { conversations: { some: { channel: "WHATSAPP", lastInboundAt: { gt: new Date(Date.now() - 24 * 60 * 60 * 1000) } } } },
     },
     select: { id: true },
     take: 20,

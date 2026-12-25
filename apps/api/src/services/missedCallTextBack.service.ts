@@ -1,3 +1,4 @@
+import { hasOpenReplyWindow } from "./replyWindow.service";
 import { prisma, CallDirection, CallStatus } from "@nexaflow/db";
 import { MessageDirection, MessageStatus } from "@nexaflow/shared";
 import { sendWhatsAppText } from "./whatsapp.service";
@@ -162,6 +163,10 @@ export async function maybeSendMissedCallTextBack(
     },
   });
   if (contact.optedOut) return { sent: false, reason: "contact opted out" };
+  // A missed phone call is not a WhatsApp message, so it opens no reply window.
+  if (!(await hasOpenReplyWindow(input.tenantId, contact.id))) {
+    return { sent: false, reason: "no WhatsApp message from the caller in the last 24 hours" };
+  }
 
   // Affordability + throttle before we touch Meta.
   const billing = await resolveWhatsAppMessageBilling(input.tenantId, waba);

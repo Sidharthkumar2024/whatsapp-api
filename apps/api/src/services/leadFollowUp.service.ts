@@ -9,6 +9,7 @@ import {
 import { assertCanSend, recordSend } from "./sendThrottle.service";
 import { decryptTokenIfNeeded } from "../lib/tokenCrypto";
 import { sendWhatsAppText } from "./whatsapp.service";
+import { assertOpenReplyWindow } from "./replyWindow.service";
 import { emitWebhookEvent } from "./webhook.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
 import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
@@ -93,6 +94,7 @@ export async function sendLeadFollowUp(
     );
   }
 
+  await assertOpenReplyWindow(tenantId, lead.contactId);
   const config = await getTenantWabaConfig(tenantId);
   const billing = await resolveWhatsAppMessageBilling(tenantId, config);
   await assertCanAffordMessage(tenantId, billing);

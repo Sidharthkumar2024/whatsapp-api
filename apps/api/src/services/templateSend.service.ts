@@ -79,7 +79,7 @@ export async function sendTemplateToPhone(
       name: args.templateName,
       language: { in: languageCandidates },
     },
-    select: { id: true, bodyText: true, language: true, headerType: true },
+    select: { id: true, bodyText: true, language: true, headerType: true, status: true },
   });
   const exactTemplate = templates.find((template) => template.language === languageCode);
   const template = exactTemplate ?? templates[0];
@@ -89,6 +89,9 @@ export async function sendTemplateToPhone(
       400,
       `Template "${args.templateName}" (${languageCode}) not found for this account.`,
     );
+  }
+  if (template.status !== "APPROVED") {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, `Template "${args.templateName}" is not approved by Meta yet.`);
   }
   const unsupportedHeader = bodyOnlyTemplateHeaderError(template.headerType);
   if (unsupportedHeader) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, unsupportedHeader);

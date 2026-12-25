@@ -515,8 +515,9 @@ function CallingWorkspace() {
               Missed-call text-back
             </h2>
             <p className="mt-1 max-w-2xl text-sm text-slate-500">
-              Automatically send a WhatsApp message to callers when you miss
-              their call — turn missed calls into conversations.
+              Send a WhatsApp message to callers when you miss their call.
+              Meta allows this only if they messaged you on WhatsApp in the
+              last 24 hours; other callers are skipped.
             </p>
           </div>
           <span

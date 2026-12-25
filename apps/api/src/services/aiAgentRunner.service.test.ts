@@ -248,6 +248,15 @@ describe("aiAgentRunner.runAgent", () => {
     expect(out.reply).toBe("Sure thing!");
   });
 
+  it("lets an agent saved with no tools hand the chat to a person", async () => {
+    mocks.aiAgentFindFirst.mockResolvedValue({ ...baseAgent, tools: [] });
+    mocks.anthropicCreate.mockResolvedValue({ content: [{ type: "text", text: '{"tool":"TRANSFER_TO_HUMAN","arguments":{}}' }], usage: { input_tokens: 10, output_tokens: 10 } });
+    const out = await runAgent({ tenantId: "tenant_1", agentId: "agent_1", conversation: [{ role: "user", content: "I want a person" }] });
+    expect(mocks.anthropicCreate.mock.calls[0][0].system).toContain("If the customer asks for a person");
+    expect(out.toolCalls).toEqual([{ tool: "TRANSFER_TO_HUMAN", arguments: {} }]);
+    expect(out.reply).toBeNull();
+  });
+
   it("extracts a tool call when the model returns JSON matching agent.tools", async () => {
     mocks.aiAgentFindFirst.mockResolvedValue({
       ...baseAgent,

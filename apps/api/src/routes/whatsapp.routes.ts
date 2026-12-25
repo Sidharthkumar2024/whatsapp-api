@@ -14,6 +14,7 @@ import {
   Permissions,
   TemplateStatus,
 } from "@nexaflow/shared";
+import { assertOpenReplyWindow } from "../services/replyWindow.service";
 import { bodyOnlyTemplateHeaderError, mapMetaTemplateStatus } from "../services/whatsappTemplate.service";
 import {
   requireAuth,
@@ -1626,6 +1627,7 @@ router.post(
         );
       }
 
+      await assertOpenReplyWindow(req.tenantId!, contact.id);
       await assertComplianceAllowed({
         tenantId: req.tenantId!,
         scope: ComplianceScope.REPLY,
@@ -1695,7 +1697,7 @@ router.post(
           name: body.templateName,
           language: { in: languageCandidates },
         },
-        select: { id: true, bodyText: true, language: true, headerType: true },
+        select: { id: true, bodyText: true, language: true, headerType: true, status: true },
       });
       const exactTemplate = templates.find((template) => template.language === body.languageCode);
       const template = exactTemplate ?? templates[0];
@@ -1705,6 +1707,9 @@ router.post(
           400,
           "Template must exist in Nexadly before sending so Compliance Firewall can review it.",
         );
+      }
+      if (template.status !== TemplateStatus.APPROVED) {
+        throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "Choose a template approved by Meta before sending.");
       }
       const unsupportedHeader = bodyOnlyTemplateHeaderError(template.headerType);
       if (unsupportedHeader) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, unsupportedHeader);

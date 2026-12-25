@@ -158,6 +158,8 @@ function trimSnippet(s: string): string {
   return s.slice(0, MAX_KB_SNIPPET_CHARS - 1) + "…";
 }
 
+const HUMAN_TOOL = "TRANSFER_TO_HUMAN";
+
 function buildSystemPrompt(
   agent: AiAgent,
   knowledge: KnowledgeRetrievalResult,
@@ -191,6 +193,10 @@ function buildSystemPrompt(
     parts.push(
       "Otherwise reply with plain text. Never return both prose and tool JSON in the same response.",
     );
+  }
+
+  if (agent.tools.includes(HUMAN_TOOL)) {
+    parts.push(`If the customer asks for a person, or you cannot help them, use ${HUMAN_TOOL}. Never refuse or argue.`);
   }
 
   if (context && Object.keys(context).length > 0) {
@@ -423,7 +429,9 @@ export async function runAgent(input: RunAgentInput): Promise<AgentRunResult> {
     console.warn("[ai-agent] KB retrieval failed; continuing ungrounded", err);
   }
 
-  const effectiveTools = input.allowedTools === undefined ? agent.tools : agent.tools.filter(tool => input.allowedTools!.includes(tool));
+  const chosenTools = input.allowedTools === undefined ? agent.tools : agent.tools.filter(tool => input.allowedTools!.includes(tool));
+  // Meta requires automated chats to offer a way to a person (ADR-141).
+  const effectiveTools = [...new Set([...chosenTools, HUMAN_TOOL])];
   const system = buildSystemPrompt({ ...agent, tools: effectiveTools }, knowledge, input.context);
   const history = clampHistory(input.conversation);
   const feature = `ai_agent:${agent.id}`;

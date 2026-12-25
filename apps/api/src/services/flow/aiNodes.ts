@@ -468,7 +468,14 @@ const aiAgentHandler: NodeHandler = {
 
     const escalateBranch =
       node.branches?.escalated ?? node.branches?.fallback ?? node.next ?? null;
-    const nextNodeId = result.escalated ? escalateBranch : node.next ?? null;
+    // Asked for a person: the team takes over, so the bot must not carry on.
+    const toHuman = result.toolCalls.some((call) => call.tool === "TRANSFER_TO_HUMAN");
+    if (toHuman && ctx.conversationId) {
+      const { handChatToTeam } = await import("../aiLimits.service");
+      await handChatToTeam(ctx.tenantId, ctx.conversationId, "agent_escalated");
+    }
+    const nextNodeId = toHuman ? node.branches?.escalated ?? node.branches?.fallback ?? null
+      : result.escalated ? escalateBranch : node.next ?? null;
 
     return {
       nextNodeId,

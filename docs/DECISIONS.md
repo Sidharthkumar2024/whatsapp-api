@@ -3531,3 +3531,10 @@ inbound handling is unchanged, and replay never submits a WhatsApp message.
 - **Decision:** Every connect and reconnect registers the number on the server. It first reads the number's status and sends nothing when the number is connected, is used in the WhatsApp Business app, or its status cannot be read.
 - **PIN:** A number without a PIN gets a random one. It is not stored, logged or returned; the owner can replace it under Two-step verification. If Meta already has a PIN (133005), the screen asks for it.
 - **Limits:** One attempt per connect, because Meta allows 10 registrations per number in 72 hours. A failed registration never undoes the saved connection.
+
+## ADR-141 — Meta's 24-hour, template and handoff rules on every sender (2026-12-25)
+
+- **Problem:** Inbox replies checked the 24-hour window, but lead follow-ups, missed-call text-back, appointment messages and `/whatsapp/send-text` sent free text without it. Two template senders did not check Meta approval. An AI agent could be saved without a way to reach a person.
+- **Decision:** Those free-text senders use `replyWindow.service.ts`; an unknown or closed window sends nothing and charges nothing. Template senders accept only `APPROVED` templates. Every AI agent can always use `TRANSFER_TO_HUMAN`, and a chatbot stops when it is used.
+- **Effect:** Appointment confirmations and reminders outside the window need the reminder chatbot with an approved template.
+- **Open:** Broadcasts to groups, filters, uploaded lists and typed numbers do not require a recorded opt-in; the screen asks the business to choose people who agreed.
