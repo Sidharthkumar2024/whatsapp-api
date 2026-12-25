@@ -14,12 +14,15 @@ const mocks = vi.hoisted(() => ({
   assertSpend: vi.fn(),
 }));
 
+const bookable = vi.hoisted(() => ({ services: [] as Array<{ id: string; name: string; durationMinutes: number }> }));
 vi.mock("@nexaflow/db", () => ({
   AiProviderKind: { TEXT: "TEXT" },
   SecretScope: { CUSTOMER: "CUSTOMER" },
   prisma: {
     aiAgent: { findFirst: mocks.aiAgentFindFirst },
     aiUsage: { create: mocks.aiUsageCreate },
+    service: { findMany: async () => bookable.services },
+    bookingSettings: { findUnique: async () => ({ timezone: "Asia/Kolkata" }) },
   },
 }));
 
@@ -475,5 +478,31 @@ describe("own provider keys (ADR-078)", () => {
     await expect(runAgent(input)).rejects.toMatchObject({ statusCode: 402 });
     expect(mocks.chatViaHub).not.toHaveBeenCalled();
     expect(mocks.anthropicCreate).not.toHaveBeenCalled();
+  });
+});
+
+describe("booking and clean replies (ADR-143)", () => {
+  const ask = (over = {}) => runAgent({ tenantId: "tenant_1", agentId: "agent_1", conversation: [{ role: "user", content: "book a haircut" }], ...over });
+  const systemText = () => JSON.stringify(mocks.anthropicCreate.mock.calls.at(-1)![0].system);
+
+  beforeEach(() => {
+    mocks.aiAgentFindFirst.mockResolvedValue(baseAgent);
+    mocks.anthropicCreate.mockResolvedValue({ content: [{ type: "text", text: "Sure [KB-1]. Open at 9 [KB-1, KB-2]." }], usage: { input_tokens: 1, output_tokens: 1 } });
+  });
+
+  it("gives the model the services and local time, and hides knowledge markers", async () => {
+    bookable.services = [{ id: "svc_1", name: "Haircut", durationMinutes: 30 }];
+    expect((await ask({ booking: true })).reply).toBe("Sure. Open at 9.");
+    expect(systemText()).toContain("serviceId svc_1");
+    expect(systemText()).toContain("Asia/Kolkata");
+  });
+
+  it("does not offer booking when it is off or no service exists", async () => {
+    bookable.services = [{ id: "svc_1", name: "Haircut", durationMinutes: 30 }];
+    await ask({ booking: false });
+    expect(systemText()).not.toContain("BOOK_APPOINTMENT");
+    bookable.services = [];
+    await ask({ booking: true });
+    expect(systemText()).not.toContain("BOOK_APPOINTMENT");
   });
 });

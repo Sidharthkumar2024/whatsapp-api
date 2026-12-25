@@ -393,3 +393,40 @@ describe("AI limits (ADR-077)", () => {
     expect(mocks.runAgent).toHaveBeenCalled();
   });
 });
+
+describe("actions and the AI Receptionist (ADR-143)", () => {
+  const run = (over: object) => ({ reply: null, toolCalls: [], citations: [], escalated: false, escalationBehavior: null, modelUsed: "m", providerUsed: "anthropic", reason: "ok", ...over });
+  const book = { tool: "BOOK_APPOINTMENT", arguments: { serviceId: "s1" } };
+
+  it("tells the customer what happened after an action that came without words", async () => {
+    mocks.runAgent.mockResolvedValueOnce(run({ toolCalls: [book] })).mockResolvedValueOnce(run({ reply: "Booked for 5 PM." }));
+    mocks.dispatchAgentTool.mockResolvedValue({ ok: true, tool: "BOOK_APPOINTMENT", result: { appointmentId: "a1" } });
+    const out = await maybeRunDefaultAgentReply(baseInput);
+    expect(out).toMatchObject({ fired: true, reply: "Booked for 5 PM." });
+    expect(mocks.dispatchAgentTool).toHaveBeenCalledTimes(1);
+    expect(mocks.runAgent.mock.calls[1][0].allowedTools).toEqual([]);
+  });
+
+  it("gives the chat to the team when there is still nothing to say", async () => {
+    mocks.runAgent.mockResolvedValueOnce(run({ toolCalls: [book] })).mockResolvedValueOnce(run({}));
+    mocks.dispatchAgentTool.mockResolvedValue({ ok: false, tool: "BOOK_APPOINTMENT", error: "taken" });
+    expect((await maybeRunDefaultAgentReply(baseInput)).fired).toBe(false);
+    expect(mocks.handOff).toHaveBeenCalledWith("tenant_1", "conv_1", "agent_escalated");
+  });
+
+  it("never passes another customer's details back to the model", async () => {
+    mocks.runAgent.mockResolvedValueOnce(run({ toolCalls: [{ tool: "LOOKUP_CONTACT", arguments: { phone: "+1" } }] })).mockResolvedValueOnce(run({ reply: "Sorry, I can't find that." }));
+    mocks.dispatchAgentTool.mockResolvedValue({ ok: true, tool: "LOOKUP_CONTACT", result: { found: true, id: "someone_else", email: "x@y.test" } });
+    await maybeRunDefaultAgentReply(baseInput);
+    expect(JSON.stringify(mocks.runAgent.mock.calls[1][0].context)).not.toContain("x@y.test");
+  });
+
+  it("uses the booking switch, and the greeting only on the first reply", async () => {
+    mocks.tenantFindUnique.mockResolvedValue({ ...tenantOk, receptionistConfig: { enabled: true, booking: false, greeting: "Welcome to Glow!" } });
+    mocks.runAgent.mockResolvedValue(run({ reply: "We open at 9." }));
+    expect((await maybeRunDefaultAgentReply(baseInput)).reply).toBe("Welcome to Glow!\n\nWe open at 9.");
+    expect(mocks.runAgent.mock.calls[0][0].booking).toBe(false);
+    mocks.messageFindMany.mockResolvedValue([{ direction: "INBOUND", content: "ok" }, { direction: "OUTBOUND", content: "hi" }]);
+    expect((await maybeRunDefaultAgentReply(baseInput)).reply).toBe("We open at 9.");
+  });
+});

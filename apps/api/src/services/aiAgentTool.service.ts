@@ -1,6 +1,7 @@
 import { enqueueBusinessWhatsAppAlert } from "./businessWhatsAppAlerts.service";
 import { prisma, LeadStatus } from "@nexaflow/db";
-import { assertSlotBookable, withBookingLock } from "./booking.service";
+import { assertSlotBookable, getBookingSettings, withBookingLock } from "./booking.service";
+import { zonedToUtc } from "./bookingSlots";
 import { pickNextAgent } from "./routing.service";
 import { getOrder } from "./order.service";
 
@@ -145,7 +146,11 @@ async function bookAppointment(
   if (!scheduledAtRaw) {
     return fail("BOOK_APPOINTMENT", "Missing 'scheduledAt' (or 'startAt') argument.");
   }
-  const scheduledAt = new Date(scheduledAtRaw);
+  // A time without an offset is the business's local time, not the server's.
+  const local = scheduledAtRaw.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?$/);
+  const scheduledAt = local
+    ? zonedToUtc(local[1], local[2], (await getBookingSettings(ctx.tenantId)).timezone)
+    : new Date(scheduledAtRaw);
   if (Number.isNaN(scheduledAt.getTime())) {
     return fail("BOOK_APPOINTMENT", "'scheduledAt' must be an ISO datetime.");
   }
@@ -311,7 +316,8 @@ async function sendTemplate(
     templateId: template.id,
     templateName: template.name,
     status: template.status,
-    note: "Template resolved; wire AI_AGENT → SEND_TEMPLATE flow node to actually send.",
+    sent: false,
+    note: "Template resolved but NOT sent; wire AI_AGENT → SEND_TEMPLATE flow node to actually send.",
   });
 }
 

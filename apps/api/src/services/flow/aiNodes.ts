@@ -466,6 +466,16 @@ const aiAgentHandler: NodeHandler = {
       }
     }
 
+    // A tool call carries no words; ask for them so the next step has a reply to send.
+    let reply = result.reply ?? "";
+    if (!reply.trim() && toolResults.length && !result.toolCalls.some((call) => call.tool === "TRANSFER_TO_HUMAN")) {
+      const { replyAfterTools } = await import("../aiAgentFollowUp");
+      reply = (await replyAfterTools({
+        tenantId: ctx.tenantId, agentId, contactId: ctx.contactId, conversation,
+        context: getConfig<Record<string, string> | undefined>(node, "context", undefined) ?? undefined,
+      }, toolResults))?.reply ?? "";
+    }
+
     const escalateBranch =
       node.branches?.escalated ?? node.branches?.fallback ?? node.next ?? null;
     // Asked for a person: the team takes over, so the bot must not carry on.
@@ -480,7 +490,7 @@ const aiAgentHandler: NodeHandler = {
     return {
       nextNodeId,
       vars: {
-        [replyVar]: result.reply ?? "",
+        [replyVar]: reply,
         [toolResultsVar]: toolResults,
         [reasonVar]: result.reason,
         aiAgentEscalated: result.escalated,

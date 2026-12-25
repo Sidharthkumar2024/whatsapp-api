@@ -150,7 +150,7 @@ const INDUSTRY_PACKS: Record<CustomerIndustry, IndustryPack> = {
       {
         name: "appointment_reminder_clinic",
         bodyText:
-          "Reminder: appointment with {{1}} on {{2}} at {{3}}. Please arrive 10 minutes early. Reply CANCEL to reschedule.",
+          "Reminder: appointment with {{1}} on {{2}} at {{3}}. Please arrive 10 minutes early. Reply RESCHEDULE to change it.",
       },
       {
         name: "checkup_reminder_clinic",

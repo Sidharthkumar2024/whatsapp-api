@@ -93,4 +93,10 @@ describe("saveReceptionistConfig", () => {
       }),
     );
   });
+
+  it("saving another setting leaves the AI Agents auto-reply switch alone", async () => {
+    mocks.tenantFindUnique.mockResolvedValue({ receptionistConfig: { enabled: false }, aiAgentAutoReply: true });
+    await saveReceptionistConfig("t1", { greeting: "Hi" });
+    expect(mocks.tenantUpdate.mock.calls.at(-1)![0].data).not.toHaveProperty("aiAgentAutoReply");
+  });
 });

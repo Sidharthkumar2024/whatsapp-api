@@ -6,7 +6,9 @@ import { sendWhatsAppText } from "./whatsapp";
 import { canSendNow, recordSend } from "./sendThrottle.service";
 import { assertCanAffordMessage, debitMessage } from "./billing.service";
 import { resolveWhatsAppMessageBilling } from "./whatsapp/metaBilling";
-import { dispatchAgentTool } from "./aiAgentTool.service";
+import { dispatchAgentTool, type ToolDispatchResult } from "./aiAgentTool.service";
+import { replyAfterTools } from "./aiAgentFollowUp";
+import { normalizeReceptionist } from "./receptionist.service";
 import { isConversationChatbotPaused } from "./chatbotPause.service";
 import { resolveChatbotSender } from "./chatbotSender.service";
 import { prepareApprovedTextTemplate } from "./conversationTemplate.service";
@@ -68,6 +70,7 @@ export async function maybeRunDefaultAgentReply(
     select: {
       aiAgentAutoReply: true,
       aiChatReplyCap: true,
+      receptionistConfig: true,
       wabaPhoneNumber: true,
       wabaAccessToken: true,
     },
@@ -141,21 +144,23 @@ export async function maybeRunDefaultAgentReply(
     throw err;
   }
 
+  const receptionist = normalizeReceptionist(tenant.receptionistConfig);
   const runResult = await runAgent({
     tenantId: input.tenantId,
     agentId: agent.id,
     conversation,
+    ...(receptionist.enabled && { booking: receptionist.booking }),
   });
   if (await isConversationChatbotPaused(input)) return paused;
 
-  // Tool calls: dispatch them in the background — we don't block the
-  // reply on a CREATE_LEAD or BOOK_APPOINTMENT round-trip. If a tool
-  // fails we log; the agent's text reply still goes out.
+  // When the agent already has words to send, its tools run in the background.
+  // Otherwise the customer is waiting on the action, so its result comes first.
+  let followUp: Awaited<ReturnType<typeof replyAfterTools>> = null;
   if (runResult.toolCalls.length > 0) {
     const allowedTools = Array.from(
       new Set(runResult.toolCalls.map((tc) => tc.tool)),
     );
-    void Promise.all(
+    const running = Promise.all(
       runResult.toolCalls.map((tc) =>
         dispatchAgentTool(
           {
@@ -167,21 +172,29 @@ export async function maybeRunDefaultAgentReply(
           { tool: tc.tool, arguments: tc.arguments },
         ),
       ),
-    ).catch((err) => {
+    ).catch((err): ToolDispatchResult[] => {
       console.error("[ai-agent:inbound] tool dispatch error", err);
+      return [];
     });
+    if (!runResult.reply?.trim()) {
+      followUp = await replyAfterTools({
+        tenantId: input.tenantId, agentId: agent.id, contactId: input.contactId, conversation,
+      }, await running);
+      if (await isConversationChatbotPaused(input)) return paused;
+    }
   }
 
   // The bot asked for a person, or could not answer. What happens next is the
   // agent's own fallback setting; "Stay silent" leaves the chat alone.
-  const transfer = runResult.toolCalls.some((call) => call.tool === "TRANSFER_TO_HUMAN");
+  const silentAfterTools = runResult.toolCalls.length > 0 && !runResult.reply?.trim() && !followUp?.reply?.trim();
+  const transfer = silentAfterTools || [...runResult.toolCalls, ...(followUp?.toolCalls ?? [])].some((call) => call.tool === "TRANSFER_TO_HUMAN");
   const fallback = runResult.escalated && runResult.reason !== "fallback_empty_user_message" ? runResult.escalationBehavior : null;
   const toTeam = async () => {
     if (transfer || fallback === "ESCALATE_TO_HUMAN" || fallback === "SEND_TEMPLATE") {
       await handChatToTeam(input.tenantId, input.conversationId, "agent_escalated");
     }
   };
-  let reply = (runResult.reply ?? "").trim();
+  let reply = (runResult.reply?.trim() || followUp?.reply || "").trim();
   if (runResult.escalated) {
     reply = "";
     if (fallback === "SEND_TEMPLATE" && agent.fallbackTemplateId) {
@@ -190,6 +203,10 @@ export async function maybeRunDefaultAgentReply(
       reply = await prepareApprovedTextTemplate({ tenantId: input.tenantId, templateId: agent.fallbackTemplateId })
         .then(({ content }) => content, () => "");
     }
+  }
+  // The receptionist's greeting opens the first reply of a new chat.
+  if (reply && !runResult.escalated && receptionist.enabled && receptionist.greeting && !conversation.some((m) => m.role === "assistant")) {
+    reply = `${receptionist.greeting}\n\n${reply}`;
   }
   if (!reply) {
     await toTeam();

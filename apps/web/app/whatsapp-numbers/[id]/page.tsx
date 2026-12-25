@@ -73,6 +73,12 @@ function receiptMode(settings: ReadReceiptSettings): ReadReceiptMode {
   return settings.readReceiptsOnOpen ? "open" : "never";
 }
 
+/** "nexadly.com" is what people type; WhatsApp needs the full link. */
+function withHttps(website: string) {
+  const link = website.trim();
+  return !link || /^https?:\/\//i.test(link) ? link : `https://${link}`;
+}
+
 function ProfilePreview({ profile, name }: { profile: Profile; name: string }) {
   const category = VERTICALS.find(([value]) => value === profile.vertical)?.[1];
   return (
@@ -446,7 +452,7 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
     try {
       setProfile(await api.put<Profile>(`/api/v1/whatsapp/numbers/${id}/profile`, {
         about: profile.about.trim() || undefined, description: profile.description.trim(), address: profile.address.trim(),
-        email: profile.email.trim(), websites: profile.websites.map((w) => w.trim()).filter(Boolean), vertical: profile.vertical,
+        email: profile.email.trim(), websites: profile.websites.map(withHttps).filter(Boolean), vertical: profile.vertical,
       }));
       setNotice("Profile saved at WhatsApp.");
     } catch (e2) {
@@ -801,7 +807,7 @@ function WhatsAppNumberDetail({ id }: { id: string }) {
             <div className="grid gap-3 sm:grid-cols-2">
               {[0, 1].map((i) => (
                 <label key={i} className="block text-xs font-semibold text-[var(--nx-muted)]">{i === 0 ? "Website" : "Second website"}
-                  <input type="url" value={profile.websites[i] ?? ""} placeholder="https://" maxLength={256}
+                  <input type="text" inputMode="url" value={profile.websites[i] ?? ""} placeholder="https://" maxLength={256}
                     onChange={(e) => { const w = [...profile.websites]; w[i] = e.target.value; setProfile({ ...profile, websites: w }); }} className={profileInput} />
                 </label>
               ))}

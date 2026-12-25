@@ -26,6 +26,7 @@ import {
 import { enqueueCampaign } from "./campaign.service";
 import { claimDayBeforeAppointmentReminder, hasConfiguredDayBeforeAppointmentReminder, releaseDayBeforeAppointmentReminder } from "./appointmentReminderClaim";
 import { getTenantFeatures } from "./features.service";
+import { getBookingSettings } from "./booking.service";
 import { enqueueBusinessWhatsAppAlert } from "./businessWhatsAppAlerts.service";
 
 /**
@@ -41,8 +42,10 @@ import { enqueueBusinessWhatsAppAlert } from "./businessWhatsAppAlerts.service";
  * before WABA credentials are wired up.
  */
 
-function formatDateTime(d: Date): string {
+/** In the business's own time zone: the server runs on UTC. */
+export function formatDateTime(d: Date, timeZone: string): string {
   return d.toLocaleString("en-IN", {
+    timeZone,
     weekday: "short",
     day: "numeric",
     month: "short",
@@ -80,14 +83,14 @@ async function sendAppointmentMessage(
     return false;
   }
 
-  const when = formatDateTime(appt.scheduledAt);
+  const when = formatDateTime(appt.scheduledAt, (await getBookingSettings(appt.tenantId)).timezone);
   let body: string;
   switch (kind) {
     case "confirmation":
-      body = `Hi ${appt.contact.name}! Your ${appt.service.name} booking at ${appt.tenant.name} is confirmed for ${when}. Reply CANCEL if you need to change it.`;
+      body = `Hi ${appt.contact.name}! Your ${appt.service.name} booking at ${appt.tenant.name} is confirmed for ${when}. Message us here if you need to change it.`;
       break;
     case "reminder":
-      body = `Reminder: your ${appt.service.name} at ${appt.tenant.name} is coming up on ${when}. See you soon! Reply CANCEL to reschedule.`;
+      body = `Reminder: your ${appt.service.name} at ${appt.tenant.name} is coming up on ${when}. See you soon! Message us here if you need to change it.`;
       break;
   }
 

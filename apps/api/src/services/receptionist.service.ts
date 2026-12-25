@@ -5,8 +5,8 @@
 // capabilities the tenant already has into one product with one switch:
 //   - autoReply      → Tenant.aiAgentAutoReply (default AI agent answers
 //                      inbound WhatsApp)
-//   - booking        → appointment module handles booking intents
-//   - payments       → payment-link-in-chat on confirmation
+//   - booking        → the agent may book appointments (ADR-143)
+//   - greeting       → opens the first reply of a new chat
 //   - reviewRequest  → post-visit WhatsApp Google-review request
 //                      (delivered by the review-campaign worker)
 //
@@ -78,7 +78,7 @@ export async function getReceptionistConfig(
   const config = normalizeReceptionist(tenant?.receptionistConfig);
   // Reflect the live auto-reply switch so the UI never drifts from the
   // actual inbound behaviour.
-  config.autoReply = tenant?.aiAgentAutoReply ?? config.autoReply;
+  if (config.enabled) config.autoReply = tenant?.aiAgentAutoReply ?? config.autoReply;
 
   const defaultAgent = await prisma.aiAgent.findFirst({
     where: { tenantId, isDefault: true, status: "ACTIVE" },
@@ -97,25 +97,25 @@ export async function saveReceptionistConfig(
   tenantId: string,
   input: Partial<ReceptionistConfig>,
 ): Promise<ReceptionistConfig> {
-  const current = normalizeReceptionist(
-    (
-      await prisma.tenant.findUnique({
-        where: { id: tenantId },
-        select: { receptionistConfig: true },
-      })
-    )?.receptionistConfig,
-  );
+  const tenant = await prisma.tenant.findUnique({
+    where: { id: tenantId },
+    select: { receptionistConfig: true, aiAgentAutoReply: true },
+  });
+  const current = normalizeReceptionist(tenant?.receptionistConfig);
+  // AI Agents has its own auto-reply switch; keep what is live now.
+  if (current.enabled) current.autoReply = tenant?.aiAgentAutoReply ?? current.autoReply;
   const next = normalizeReceptionist({ ...current, ...input });
 
   // The receptionist's master switch drives the live auto-reply flag:
   // ON + autoReply enabled → answer inbound; OFF → stop answering.
-  const liveAutoReply = next.enabled && next.autoReply;
+  // Saving a greeting or review link must not touch it.
+  const changesAutoReply = input.enabled !== undefined || (input.autoReply !== undefined && next.enabled);
 
   await prisma.tenant.update({
     where: { id: tenantId },
     data: {
       receptionistConfig: next as unknown as object,
-      aiAgentAutoReply: liveAutoReply,
+      ...(changesAutoReply && { aiAgentAutoReply: next.enabled && next.autoReply }),
     },
   });
 

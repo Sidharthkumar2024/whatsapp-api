@@ -88,6 +88,8 @@ export interface RunAgentInput {
   context?: Record<string, string>;
   /** Native transports can reduce tools, never grant tools absent from this agent. */
   allowedTools?: string[];
+  /** AI Receptionist switch: true lets this agent book, false stops it. Unset keeps the agent's own tools. */
+  booking?: boolean;
 }
 
 export interface AgentCitation {
@@ -159,6 +161,42 @@ function trimSnippet(s: string): string {
 }
 
 const HUMAN_TOOL = "TRANSFER_TO_HUMAN";
+const BOOK_TOOL = "BOOK_APPOINTMENT";
+
+/** Arguments each tool reads. Without them the model guesses names and the action fails. */
+const TOOL_ARGUMENTS: Record<string, string> = {
+  CREATE_LEAD: '{"title": short summary, "notes": details}',
+  ADD_TAG: '{"tag": tag name}',
+  BOOK_APPOINTMENT: '{"serviceId": id from the services list, "scheduledAt": ISO date-time with UTC offset, "notes": optional}',
+  LOOKUP_CONTACT: '{"phone": number} or {"email": address}',
+  LOOKUP_ORDER: '{"orderId": id the customer gave}',
+  SEND_TEMPLATE: '{"templateName": name}',
+  TRANSFER_TO_HUMAN: "{}",
+};
+
+/** The services and the current local time a booking needs. Null when nothing can be booked. */
+async function bookingContext(tenantId: string): Promise<Record<string, string> | null> {
+  const [services, settings] = await Promise.all([
+    prisma.service.findMany({
+      where: { tenantId, isActive: true }, orderBy: { createdAt: "asc" }, take: 20,
+      select: { id: true, name: true, durationMinutes: true },
+    }),
+    prisma.bookingSettings.findUnique({ where: { tenantId }, select: { timezone: true } }),
+  ]);
+  if (!services.length) return null;
+  const timeZone = settings?.timezone || "Asia/Kolkata";
+  const now = new Intl.DateTimeFormat("en-GB", { timeZone, dateStyle: "full", timeStyle: "short", hour12: false }).format(new Date());
+  return {
+    "Services that can be booked": services.map((s) => `${s.name} (${s.durationMinutes} min, serviceId ${s.id})`).join("; "),
+    "Current local time": `${now} (${timeZone})`,
+    "Booking rule": "Ask for the service, day and time if any is missing. Never tell the customer a serviceId.",
+  };
+}
+
+/** Knowledge-base markers are for the team; customers must not see them. */
+function withoutCitations(text: string): string {
+  return text.replace(/[ \t]*\[KB-\d+(?:\s*,\s*(?:KB-)?\d+)*\]/g, "").trim();
+}
 
 function buildSystemPrompt(
   agent: AiAgent,
@@ -188,7 +226,7 @@ function buildSystemPrompt(
   if (agent.tools.length > 0) {
     parts.push("");
     parts.push(
-      `If the conversation needs an action, propose ONE of these tools by returning JSON like {"tool":"TOOL_NAME","arguments":{...}}: ${agent.tools.join(", ")}.`,
+      `If the conversation needs an action, propose ONE of these tools by returning JSON like {"tool":"TOOL_NAME","arguments":{...}}: ${agent.tools.map((tool) => TOOL_ARGUMENTS[tool] ? `${tool} ${TOOL_ARGUMENTS[tool]}` : tool).join(", ")}.`,
     );
     parts.push(
       "Otherwise reply with plain text. Never return both prose and tool JSON in the same response.",
@@ -429,10 +467,21 @@ export async function runAgent(input: RunAgentInput): Promise<AgentRunResult> {
     console.warn("[ai-agent] KB retrieval failed; continuing ungrounded", err);
   }
 
-  const chosenTools = input.allowedTools === undefined ? agent.tools : agent.tools.filter(tool => input.allowedTools!.includes(tool));
+  let chosenTools = input.allowedTools === undefined ? agent.tools : agent.tools.filter(tool => input.allowedTools!.includes(tool));
+  if (input.booking === true && input.allowedTools === undefined) chosenTools = [...chosenTools, BOOK_TOOL];
+  if (input.booking === false) chosenTools = chosenTools.filter((tool) => tool !== BOOK_TOOL);
+  let context = input.context;
+  if (chosenTools.includes(BOOK_TOOL)) {
+    const booking = await bookingContext(input.tenantId).catch((err) => {
+      console.warn("[ai-agent] booking details unavailable", err instanceof Error ? err.message : err);
+      return null;
+    });
+    if (booking) context = { ...context, ...booking };
+    else chosenTools = chosenTools.filter((tool) => tool !== BOOK_TOOL);
+  }
   // Meta requires automated chats to offer a way to a person (ADR-141).
   const effectiveTools = [...new Set([...chosenTools, HUMAN_TOOL])];
-  const system = buildSystemPrompt({ ...agent, tools: effectiveTools }, knowledge, input.context);
+  const system = buildSystemPrompt({ ...agent, tools: effectiveTools }, knowledge, context);
   const history = clampHistory(input.conversation);
   const feature = `ai_agent:${agent.id}`;
 
@@ -518,7 +567,7 @@ export async function runAgent(input: RunAgentInput): Promise<AgentRunResult> {
   );
 
   return {
-    reply: text,
+    reply: text === null ? null : withoutCitations(text),
     toolCalls,
     citations: knowledge.results.map((r) => ({
       entryId: r.id,

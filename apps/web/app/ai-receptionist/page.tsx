@@ -2,8 +2,7 @@
 
 // AI Receptionist (Phase B differentiator). One switch that turns the
 // WhatsApp number into an "AI employee": answers inbound, books
-// appointments, collects payment, and asks for a review after the
-// visit. Each capability already exists — this page orchestrates them.
+// appointments and asks for a review after the visit. Each capability already exists — this page orchestrates them.
 
 import { useEffect, useState } from "react";
 import { PortalLoading } from "../../src/components/PortalLoading";
@@ -11,13 +10,12 @@ import { useAuth } from "../../src/hooks/useAuth";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { api, ApiClientError } from "../../src/lib/api";
 import { NxPageHeader, NxCard, NxField, NxInput, NxTextarea } from "../../src/components/ui/Nexa";
-import { Bot, CalendarCheck, CreditCard, Star, MessageSquare } from "lucide-react";
+import { Bot, CalendarCheck, Star, MessageSquare } from "lucide-react";
 
 interface ReceptionistConfig {
   enabled: boolean;
   autoReply: boolean;
   booking: boolean;
-  payments: boolean;
   reviewRequest: boolean;
   reviewDelayHours: number;
   reviewLink: string | null;
@@ -36,13 +34,7 @@ const CAPABILITIES = [
     key: "booking" as const,
     icon: CalendarCheck,
     title: "Book appointments",
-    desc: "Detect booking intent and schedule into your calendar.",
-  },
-  {
-    key: "payments" as const,
-    icon: CreditCard,
-    title: "Collect payment",
-    desc: "Send a payment link from your own gateway when an order is confirmed.",
+    desc: "Books a free time for the services you list under Appointments.",
   },
   {
     key: "reviewRequest" as const,
@@ -95,7 +87,7 @@ export default function AiReceptionistPage() {
       <NxPageHeader
         kicker="Automation"
         title="AI Receptionist"
-        subtitle="Your always-on AI employee — answers, books, collects payment, and asks for reviews on WhatsApp."
+        subtitle="Your always-on AI employee — answers, books and asks for reviews on WhatsApp."
       />
 
       {err && (
@@ -212,7 +204,7 @@ export default function AiReceptionistPage() {
             )}
 
             <NxCard>
-              <NxField label="Greeting (optional)" hint="How the receptionist opens a new conversation.">
+              <NxField label="Greeting (optional)" hint="Added above the first AI reply in a new chat.">
                 <NxTextarea
                   rows={2}
                   placeholder="Hi! Thanks for messaging Glow Salon. How can I help today?"
@@ -230,8 +222,7 @@ export default function AiReceptionistPage() {
               <li className="flex gap-2"><span className="font-bold text-emerald-700">1.</span> A customer messages your WhatsApp number.</li>
               <li className="flex gap-2"><span className="font-bold text-emerald-700">2.</span> The AI agent answers, using your knowledge base.</li>
               <li className="flex gap-2"><span className="font-bold text-emerald-700">3.</span> If they want to book, it schedules an appointment.</li>
-              <li className="flex gap-2"><span className="font-bold text-emerald-700">4.</span> It sends a payment link to confirm.</li>
-              <li className="flex gap-2"><span className="font-bold text-emerald-700">5.</span> After the visit, it asks for a review.</li>
+              <li className="flex gap-2"><span className="font-bold text-emerald-700">4.</span> After the visit, it asks for a review.</li>
             </ol>
             <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-xs text-emerald-700">
               Every step runs on capabilities you already have — one switch turns them into an AI employee.

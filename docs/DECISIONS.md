@@ -3543,3 +3543,12 @@ inbound handling is unchanged, and replay never submits a WhatsApp message.
 
 ## ADR-142 — Template media travels with every send
 Meta keeps an approved sample only for review, so `sendWhatsAppTemplate` now adds the saved image, video, PDF or carousel media for Meta and 360dialog when the caller has not. Template sync keeps our own file over Meta's expiring link, and saves a copy when Meta's link is all we have.
+
+## ADR-143 — AI Receptionist: actions get an answer, settings do what they say (2026-12-25)
+
+- **Problem:** The model returns either words or an action. After an action (book, look up an order, save a lead) nothing was sent, so the customer got silence. Booking could never work, because the model was not given the services, their ids or the current time. The greeting and the booking and payment switches were saved but not used.
+- **Decision:** After an action without words, `aiAgentFollowUp.ts` asks the model once more for the reply, with the result. If there is still nothing to say, the team gets the chat. Another customer's contact details are never passed back. The booking switch adds or removes the booking action; the greeting opens the first reply. The payment switch is removed until an agent can really send a payment link.
+- **Auto-reply:** Saving other receptionist settings no longer changes the AI Agents auto-reply switch.
+- **Appointments:** Message times use the booking time zone, not the server's UTC. Messages no longer say "Reply CANCEL", because CANCEL unsubscribes the customer.
+- **Knowledge markers** such as `[KB-1]` are removed from replies.
+- **Cost:** An action without words uses a second AI call.
