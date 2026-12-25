@@ -7,6 +7,7 @@ import { StatusBar } from "expo-status-bar";
 import { ActivityIndicator, AppState, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
+import { configureConnectivity } from "../src/lib/connectivity";
 import { flushQueuedMessages } from "../src/lib/outbox";
 import { isOutboxAccountCurrent, sendOutboxText } from "../src/lib/outboxTransport";
 import { registerThisDevice, requestFirstAndroidNotificationPermission, wirePushHandlers } from "../src/lib/push";
@@ -16,6 +17,7 @@ import { radius, shadow, usePalette } from "../src/theme";
 import { ForegroundCalling } from "../src/components/ForegroundCalling";
 
 void SplashScreen.preventAutoHideAsync();
+configureConnectivity();
 
 function ForegroundNotification() {
   const colors = usePalette();

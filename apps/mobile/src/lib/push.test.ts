@@ -157,7 +157,7 @@ it("does not register the device if the active account changes during setup", as
 });
 
 it("does not initialize Firebase or ask for notifications in a standalone preview", async () => {
-  jest.spyOn(Constants, "expoConfig", "get").mockReturnValue({ name: "Nexa Flow Preview", slug: "nexaflow-ai", extra: { nativePushEnabled: false } });
+  jest.spyOn(Constants, "expoConfig", "get").mockReturnValue({ name: "Nexadly Preview", slug: "nexaflow-ai", extra: { nativePushEnabled: false } });
   const router = { push: jest.fn() };
   await registerThisDevice();
   await unregisterThisDevice();
@@ -170,7 +170,7 @@ it("does not initialize Firebase or ask for notifications in a standalone previe
 
 it("allows Firebase registration only on Android when preview push is opted in", async () => {
   jest.spyOn(Constants, "expoConfig", "get").mockReturnValue({
-    name: "Nexa Flow Preview", slug: "nexaflow-ai",
+    name: "Nexadly Preview", slug: "nexaflow-ai",
     extra: { nativePushEnabled: false, previewAndroidPushEnabled: true },
   });
   jest.mocked(PermissionsAndroid.check).mockResolvedValue(true);

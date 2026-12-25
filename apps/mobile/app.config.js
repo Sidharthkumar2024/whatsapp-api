@@ -50,7 +50,7 @@ function configurePartnerAndroid(config, filename) {
     if (!Array.isArray(plugin)) return [plugin];
     const options = { ...plugin[1] };
     for (const key of ["microphonePermission", "locationWhenInUsePermission", "photosPermission", "cameraPermission"]) {
-      if (typeof options[key] === "string") options[key] = options[key].replace("Nexa Flow", brand.appName);
+      if (typeof options[key] === "string") options[key] = options[key].replace("Nexadly", brand.appName);
     }
     if (name === "expo-splash-screen") {
       options.image = asset;

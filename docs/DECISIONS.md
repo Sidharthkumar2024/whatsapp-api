@@ -3552,3 +3552,9 @@ Meta keeps an approved sample only for review, so `sendWhatsAppTemplate` now add
 - **Appointments:** Message times use the booking time zone, not the server's UTC. Messages no longer say "Reply CANCEL", because CANCEL unsubscribes the customer.
 - **Knowledge markers** such as `[KB-1]` are removed from replies.
 - **Cost:** An action without words uses a second AI call.
+
+## ADR-145 — Android 0.2.11: Nexadly name and a truthful offline state (2026-12-25)
+
+- **Name:** The app is called Nexadly, like the site. The package and signing key are unchanged, so it installs over 0.2.10 and keeps the sign-in.
+- **Offline state:** The app asks our own `/health` whether it is online. Android's built-in check calls a Google address, so a VPN or office Wi-Fi that blocks it made a working connection look offline and held replies back.
+- **Download:** The site links to `Nexadly-Preview-0.2.11.apk`. Older files stay available.

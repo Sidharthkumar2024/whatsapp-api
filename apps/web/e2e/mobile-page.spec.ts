@@ -6,7 +6,7 @@ test("mobile page presents native availability and keeps browser guides secondar
   await expect(page.getByRole("heading", { level: 1, name: "Your team inbox. Ready to go." })).toBeVisible();
   const download = page.getByRole("link", { name: "Play Store — current Android APK download", exact: true });
   await expect(download).toHaveAttribute("href", ANDROID_PREVIEW_APK_URL);
-  await expect(download).toHaveAttribute("href", `https://whatsapp.nexadly.com/downloads/Nexa-Flow-Preview-${ANDROID_PREVIEW_VERSION}.apk`);
+  await expect(download).toHaveAttribute("href", `https://whatsapp.nexadly.com/downloads/Nexadly-Preview-${ANDROID_PREVIEW_VERSION}.apk`);
   await expect(page.getByText(`Android preview ${ANDROID_PREVIEW_VERSION}`, { exact: false })).toBeVisible();
   expect((await download.boundingBox())?.height).toBeGreaterThanOrEqual(48);
 

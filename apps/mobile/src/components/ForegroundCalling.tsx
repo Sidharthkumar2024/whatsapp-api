@@ -99,7 +99,7 @@ function AccountCalling({ account }: { account: CallAccount }) {
     });
     const app = AppState.addEventListener("change", state => {
       s.foreground = state === "active";
-      if (!s.foreground) stop(s, `Call audio stopped because ${PARTNER_APP_BRAND?.appName ?? "Nexa Flow"} left the foreground.`);
+      if (!s.foreground) stop(s, `Call audio stopped because ${PARTNER_APP_BRAND?.appName ?? "Nexadly"} left the foreground.`);
       else void refresh();
     });
     const network = NetInfo.addEventListener(state => {

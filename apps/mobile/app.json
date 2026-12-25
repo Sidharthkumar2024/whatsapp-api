@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "Nexa Flow",
+    "name": "Nexadly",
     "slug": "nexaflow-ai",
-    "version": "0.2.10",
+    "version": "0.2.11",
     "scheme": "nexaflow",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -13,21 +13,21 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "Allow Nexa Flow to record voice messages when you tap Record."
+          "microphonePermission": "Allow Nexadly to record voice messages when you tap Record."
         }
       ],
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Allow Nexa Flow to find your current location when you choose to share it."
+          "locationWhenInUsePermission": "Allow Nexadly to find your current location when you choose to share it."
         }
       ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow Nexa Flow to attach images to WhatsApp conversations.",
-          "cameraPermission": "Allow Nexa Flow to take a photo for this WhatsApp conversation.",
-          "microphonePermission": "Allow Nexa Flow to record voice messages and answer WhatsApp audio calls."
+          "photosPermission": "Allow Nexadly to attach images to WhatsApp conversations.",
+          "cameraPermission": "Allow Nexadly to take a photo for this WhatsApp conversation.",
+          "microphonePermission": "Allow Nexadly to record voice messages and answer WhatsApp audio calls."
         }
       ],
       [
@@ -56,7 +56,7 @@
       [
         "@config-plugins/react-native-webrtc",
         {
-          "microphonePermission": "Allow Nexa Flow to record voice messages and answer WhatsApp audio calls."
+          "microphonePermission": "Allow Nexadly to record voice messages and answer WhatsApp audio calls."
         }
       ]
     ],
@@ -80,7 +80,7 @@
     },
     "android": {
       "package": "com.nexaflow.ai",
-      "versionCode": 11,
+      "versionCode": 12,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#061D17"

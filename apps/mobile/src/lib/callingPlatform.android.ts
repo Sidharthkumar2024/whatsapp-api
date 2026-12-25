@@ -13,7 +13,7 @@ export function callingPlatform(): CallPlatform {
   return {
     async requestMicrophone() {
       if (await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO)) return;
-      const result = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO, { title: "Answer WhatsApp call", message: `${PARTNER_APP_BRAND?.appName ?? "Nexa Flow"} uses your microphone only while you answer this audio call.`, buttonPositive: "Continue", buttonNegative: "Cancel" });
+      const result = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO, { title: "Answer WhatsApp call", message: `${PARTNER_APP_BRAND?.appName ?? "Nexadly"} uses your microphone only while you answer this audio call.`, buttonPositive: "Continue", buttonNegative: "Cancel" });
       if (result !== PermissionsAndroid.RESULTS.GRANTED) throw new Error("Microphone permission is required. You can enable it in Android app settings.");
     },
     async getMicrophone() {

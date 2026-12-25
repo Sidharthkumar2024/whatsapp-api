@@ -193,7 +193,7 @@ export async function wirePushHandlers(router: PushRouter, signal: AbortSignal):
       if (!current()) return;
       useNotification.getState().show({
         title: message.notification?.title ?? "New WhatsApp message",
-        body: message.notification?.body ?? `Open ${PARTNER_APP_BRAND?.appName ?? "NexaFlow"} to reply.`,
+        body: message.notification?.body ?? `Open ${PARTNER_APP_BRAND?.appName ?? "Nexadly"} to reply.`,
         conversationId: getConversationId(message),
       });
     }));
