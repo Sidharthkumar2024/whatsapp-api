@@ -5,7 +5,7 @@
 .reels li { display: flex; width: 292px; flex: none; flex-direction: column; padding: 10px 10px 14px; border: 1px solid #dfe7e2; border-radius: 26px; background: #fff; scroll-snap-align: start; transition: border-color .4s, box-shadow .4s; }
 .reels li[data-active="true"] { border-color: #86c79b; box-shadow: 0 14px 28px #14532d1f; }
 .reels li > button { position: relative; display: block; overflow: hidden; border-radius: 18px; }
-.cover { display: block; aspect-ratio: 250 / 170; background-position: top; background-size: cover; transition: transform .5s; }
+.cover { display: block; width: 100%; aspect-ratio: 250 / 170; object-fit: cover; object-position: top; transition: transform .5s; }
 .reels li > button:hover .cover { transform: scale(1.05); }
 .reels li > button i { position: absolute; right: 12px; bottom: 12px; display: grid; width: 48px; height: 48px; place-items: center; border-radius: 50%; background: #fff; color: #14532d; box-shadow: 0 6px 18px #0004; }
 .reels h3 { margin: 18px 10px 0; color: #0a0a0b; font-size: 19px; font-weight: 700; letter-spacing: -.02em; }

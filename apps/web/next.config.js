@@ -86,11 +86,13 @@ const nextConfig = {
         ],
       },
       {
-        source: "/:path*.{png,jpg,jpeg,gif,webp,svg,ico,txt}",
+        // A group, not {a,b}: Next never matched the brace form, so every
+        // picture and video was checked with the server again on each visit.
+        source: "/:path*\\.(png|jpg|jpeg|gif|webp|svg|ico|mp4|vtt)",
         headers: [
           {
             key: "Cache-Control",
-            value: "public, max-age=3600, stale-while-revalidate=86400",
+            value: "public, max-age=86400, stale-while-revalidate=604800",
           },
         ],
       },

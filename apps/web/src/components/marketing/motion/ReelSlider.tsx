@@ -37,7 +37,7 @@ export function ReelSlider() {
     <ul ref={row} aria-label="Hindi reels" tabIndex={0}>{REELS.map((reel, index) => <li key={reel.id} data-active={index === active}>
       <button type="button" aria-label={`Play reel: ${reel.title}`} onClick={() => { choose(index); setOpen(reel); }}>
         {/* The covers are cropped to the artwork above their built-in captions. */}
-        <span className={styles.cover} style={{ backgroundImage: `url(/demos/reels/${reel.id}.jpg)` }} />
+        <img className={styles.cover} src={`/demos/reels/${reel.id}.webp`} alt="" loading="lazy" decoding="async" />
         <i aria-hidden="true"><Play size={20} fill="currentColor" /></i>
       </button>
       <h3>{reel.title}</h3><p>{reel.text}</p>
