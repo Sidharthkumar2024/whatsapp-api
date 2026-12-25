@@ -12,6 +12,7 @@ import { DashboardShell } from "../../src/components/DashboardShell";
 import { useScopedPlatformApi } from "../../src/hooks/useScopedPlatformApi";
 import { useAuth } from "../../src/hooks/useAuth";
 import { ApiClientError } from "../../src/lib/api";
+import { formatFileSize } from "../../src/lib/fileSize";
 import { canEditPlatformOperations, platformActorUiKey } from "../../src/lib/platformNavigation";
 
 interface SafeConfig {
@@ -41,6 +42,41 @@ interface ChatMediaConfig {
   cloudName: string;
   cloudinaryApiKey: string;
   hasCloudinarySecret: boolean;
+}
+
+interface MediaUsage { files: number; bytes: number; workspaces: number; top: Array<{ tenantId: string; name: string; files: number; bytes: number }> }
+
+function MediaUsageSummary() {
+  const { api } = useScopedPlatformApi();
+  const [usage, setUsage] = useState<MediaUsage | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setFailed(false);
+    void api.get<MediaUsage>("/api/v1/admin/storage-config/usage", { signal: controller.signal })
+      .then((data) => { if (!controller.signal.aborted) setUsage(data); })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [api, attempt]);
+  return (
+    <section aria-labelledby="media-usage-heading" className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+      <h2 id="media-usage-heading" className="text-base font-semibold text-slate-950">Space used by workspace</h2>
+      <p className="mt-1 text-sm text-slate-600">Files on this server. Files kept in S3, R2 or Cloudinary are not counted here.</p>
+      {failed && <div role="alert" className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-red-50 p-3 text-sm text-red-800">Could not read the space used.
+        <button type="button" onClick={() => setAttempt((value) => value + 1)} className="nx-workspace-button">Retry</button></div>}
+      {!usage && !failed && <p role="status" className="mt-4 text-sm text-slate-600">Counting files…</p>}
+      {usage && <>
+        <p className="mt-4 text-sm font-semibold text-slate-900">{formatFileSize(usage.bytes)} in {usage.files.toLocaleString()} files across {usage.workspaces.toLocaleString()} workspaces</p>
+        {usage.top.length > 0 && <div className="mt-3 max-h-80 overflow-auto rounded-xl border border-slate-200" tabIndex={0} role="region" aria-label="Space used by workspace">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-slate-50 text-xs text-slate-600"><tr><th scope="col" className="px-3 py-2 font-semibold">Workspace</th><th scope="col" className="px-3 py-2 text-right font-semibold">Files</th><th scope="col" className="px-3 py-2 text-right font-semibold">Space</th></tr></thead>
+            <tbody>{usage.top.map((row) => <tr key={row.tenantId} className="border-t border-slate-200 text-slate-900"><td className="px-3 py-2 [overflow-wrap:anywhere]">{row.name}</td><td className="px-3 py-2 text-right tabular-nums">{row.files.toLocaleString()}</td><td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{formatFileSize(row.bytes)}</td></tr>)}</tbody>
+          </table>
+        </div>}
+      </>}
+    </section>
+  );
 }
 
 function ChatMediaSettings({ canEdit }: { canEdit: boolean }) {
@@ -262,6 +298,7 @@ function StorageConfigWorkspace({ auth }: { auth: ReturnType<typeof useAuth> }) 
       </div>
 
       {!canEdit && <p className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">Your role can view storage settings. An owner or operations admin can make changes.</p>}
+      <MediaUsageSummary />
       <ChatMediaSettings canEdit={canEdit} />
 
       {err && <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{err} {!loaded && <button type="button" onClick={() => setLoadAttempt(value => value + 1)} className="ml-3 underline">Retry storage settings</button>}</div>}

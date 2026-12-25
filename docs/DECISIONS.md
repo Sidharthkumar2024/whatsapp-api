@@ -3574,3 +3574,12 @@ Meta keeps an approved sample only for review, so `sendWhatsAppTemplate` now add
 - **Contents:** Chat, chatbot, catalog and email uploads now check the file itself, as template uploads already did. Before, they trusted the type the browser sent, so a program renamed to .pdf could be stored and shared from our address. Office files with macros are refused.
 - **Amount:** A workspace can upload 300 files an hour. The limit is checked before the file is read.
 - **Not covered:** There is no virus scan, so a harmful file that is a real PDF or Office document is not detected. Storage per workspace has no total limit yet.
+
+## ADR-147 — Businesses can see and delete their uploaded files (2026-12-25)
+
+- **Media files page:** A business admin sees every file the team uploaded for templates, campaigns, emails, chatbots, products and posts, with its size and where it is used. Files customers sent stay with the chat and are only counted.
+- **Delete:** A file that anything still needs can't be deleted. The check looks for the file's random id in every table of the workspace, so a new feature is covered without a change. Finished campaigns, sent emails, published posts and old chatbot versions don't hold a file back.
+- **Never automatic:** Nothing is removed on a schedule, and deleting a template does not delete its file.
+- **Records:** Every upload now records its address and name; deletes are written to the audit log, which also keeps deleted files out of the chatbot library.
+- **Storage providers:** Works for disk, S3, R2 and Cloudinary. If the provider refuses, the file stays listed.
+- **Super admin:** Media storage shows the disk space used by each workspace.

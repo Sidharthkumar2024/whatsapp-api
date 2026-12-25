@@ -39,6 +39,7 @@ export const BUSINESS_NAV_GROUPS = [
       { href: "/email-marketing", label: "Email marketing" },
       { href: "/social", label: "Social publishing" },
       { href: "/youtube", label: "YouTube" },
+      { href: "/media", label: "Media files" },
     ],
   },
   {

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 import { storeMedia, type StoredMedia } from "../lib/mediaStorage";
-import { putPublicObject } from "../lib/publicObjectStorage";
+import { deletePublicObject, putPublicObject } from "../lib/publicObjectStorage";
 import { decryptToken, encryptToken } from "../lib/tokenCrypto";
 import { rowToUsableConfig } from "./objectStorageConfig.service";
 
@@ -107,5 +107,39 @@ export async function storeChatUpload(input: { tenantId: string; ext: string; bu
     return { id, fileName, url, sizeBytes: input.buffer.length };
   } catch {
     throw new ApiError(ErrorCodes.INTERNAL_SERVER_ERROR, 502, "The configured media provider could not store this file. Check the media storage settings and try again.");
+  }
+}
+
+/** Delete an upload kept in the bucket or Cloudinary. The address must be this workspace's own. */
+export async function removeRemoteUpload(tenantId: string, url: string, mimeType: string): Promise<void> {
+  const folder = `whatsapp-media/${tenantId}/`;
+  const target = new URL(url);
+  const at = target.pathname.indexOf(`/${folder}`);
+  const key = at < 0 ? "" : target.pathname.slice(at + 1);
+  if (!/^[a-f0-9-]{36}\.[a-z0-9]{1,8}$/i.test(key.slice(folder.length))) {
+    throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "This file is kept outside our storage and can't be deleted here.");
+  }
+  try {
+    if (target.hostname === "res.cloudinary.com") {
+      const row = await readProvider();
+      if (!row?.secretAccessKeyCipher || target.pathname.split("/")[1] !== row.bucket) throw new Error("Cloudinary account changed.");
+      const resource = mimeType.startsWith("image/") ? "image" : /^(video|audio)\//.test(mimeType) ? "video" : "raw";
+      const publicId = resource === "raw" ? key : key.replace(/\.[^.]+$/, "");
+      const timestamp = Math.floor(Date.now() / 1000).toString();
+      const signature = createHash("sha256").update(`invalidate=true&public_id=${publicId}&timestamp=${timestamp}${decryptToken(row.secretAccessKeyCipher)}`).digest("hex");
+      const response = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(row.bucket)}/${resource}/destroy`, {
+        method: "POST", redirect: "error", signal: AbortSignal.timeout(30_000),
+        body: new URLSearchParams({ public_id: publicId, invalidate: "true", timestamp, api_key: row.accessKeyId, signature }),
+      });
+      const result = await response.json().catch(() => null) as { result?: unknown } | null;
+      if (!response.ok || !["ok", "not found"].includes(String(result?.result))) throw new Error("Cloudinary refused.");
+      return;
+    }
+    const row = await prisma.objectStorageConfig.findUnique({ where: { id: "default" } });
+    const config = row && rowToUsableConfig(row, decryptToken);
+    if (!config || url !== `${config.publicBaseUrl}/${key}`) throw new Error("Bucket changed.");
+    await deletePublicObject(key, config);
+  } catch {
+    throw new ApiError(ErrorCodes.INTERNAL_SERVER_ERROR, 502, "The storage provider did not delete this file, so it is still there. Check the media storage settings and try again.");
   }
 }

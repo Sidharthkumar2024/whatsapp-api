@@ -61,6 +61,7 @@ import {
   FileText,
   Globe,
   Headphones,
+  Image as ImageIcon,
   Inbox,
   KanbanSquare,
   Languages,
@@ -431,6 +432,7 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         product: "templates",
         activeRoutes: ["/templates"],
       },
+      { href: "/media", label: "Media files", icon: ImageIcon, roles: ["BUSINESS_ADMIN"] },
     ],
   },
   {

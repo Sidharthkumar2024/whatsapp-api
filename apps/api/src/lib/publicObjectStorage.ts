@@ -1,4 +1,4 @@
-import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 
 // Stable, unauthenticated object hosting for assets fetched asynchronously by
 // public channel, campaign, and tenant-branding surfaces.
@@ -157,4 +157,9 @@ export async function putPublicObject(
     }),
   );
   return publicObjectUrl(config, input.key);
+}
+
+export async function deletePublicObject(key: string, config: PublicObjectStorageConfig): Promise<void> {
+  assertSafeObjectKey(key);
+  await storageClient(config).send(new DeleteObjectCommand({ Bucket: config.bucket, Key: key }));
 }

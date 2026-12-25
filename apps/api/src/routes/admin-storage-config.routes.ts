@@ -7,7 +7,9 @@
 
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
+import { prisma } from "@nexaflow/db";
 import { UserRole } from "@nexaflow/shared";
+import { mediaUsageByTenant } from "../lib/mediaStorage";
 import { requireAuth, RequestWithAuth } from "../middleware/auth";
 import { requireRole } from "../middleware/rbac";
 import {
@@ -62,6 +64,20 @@ router.put("/", async (req: RequestWithAuth, res: Response, next: NextFunction) 
   } catch (err) {
     next(err);
   }
+});
+
+// GET /usage — disk space per workspace. Files in S3/R2/Cloudinary are not counted.
+router.get("/usage", async (_req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const usage = await mediaUsageByTenant();
+    const top = usage.slice(0, 50);
+    const tenants = await prisma.tenant.findMany({ where: { id: { in: top.map((row) => row.tenantId) } }, select: { id: true, name: true } });
+    const byId = new Map(tenants.map((tenant) => [tenant.id, tenant.name]));
+    res.json({ success: true, data: {
+      files: usage.reduce((sum, row) => sum + row.files, 0), bytes: usage.reduce((sum, row) => sum + row.bytes, 0), workspaces: usage.length,
+      top: top.map((row) => ({ ...row, name: byId.get(row.tenantId) ?? "Deleted workspace" })),
+    } });
+  } catch (err) { next(err); }
 });
 
 router.get("/chat-media", async (_req: RequestWithAuth, res, next) => {

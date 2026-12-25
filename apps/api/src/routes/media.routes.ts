@@ -34,6 +34,7 @@ import {
 import { matchesMediaType } from "../lib/mediaSignature";
 import { redisRateLimit } from "../middleware/redisRateLimit";
 import { storeChatUpload } from "../services/chatMediaStorage.service";
+import { DELETED_MEDIA, deletedMediaIds, deleteMediaFile, listMediaLibrary } from "../services/mediaLibrary.service";
 import { assertTemplateMediaUpload } from "../services/templateMedia.service";
 import { canUseNativeGifTemplates } from "../services/whatsapp/metaMarketingMessages";
 
@@ -74,7 +75,8 @@ router.get("/flow-library", requireAuth, requireTenantScope, requirePermission(P
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: 100,
       });
-      const data = rows.flatMap(({ resourceId, newValues, createdAt }) => {
+      const deleted = await deletedMediaIds(tenantId, rows.map((row) => row.resourceId!));
+      const data = rows.filter((row) => !deleted.has(row.resourceId)).flatMap(({ resourceId, newValues, createdAt }) => {
         try {
           const metadata = flowMediaMetadata.safeParse(JSON.parse(newValues ?? "null"));
           if (!resourceId || !metadata.success || metadata.data.kind !== kind || !publicAssetUrl(metadata.data.url, tenantId)) return [];
@@ -88,6 +90,31 @@ router.get("/flow-library", requireAuth, requireTenantScope, requirePermission(P
     } catch (error) {
       next(error);
     }
+  });
+
+const libraryQuery = z.object({
+  page: z.coerce.number().int().min(1).max(1000).default(1),
+  limit: z.coerce.number().int().min(1).max(15).default(15),
+  kind: z.enum(["image", "video", "audio", "document"]).optional(),
+  search: z.string().trim().max(80).optional(),
+});
+
+router.get("/library", requireAuth, requireTenantScope, requirePermission(Permissions.TEAM_MANAGE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const query = libraryQuery.parse(req.query);
+      const data = await listMediaLibrary(req.tenantId!, query);
+      res.set("Cache-Control", "private, no-store").json({ success: true, data });
+    } catch (error) { next(error); }
+  });
+
+router.delete("/library/:id", requireAuth, requireTenantScope, requirePermission(Permissions.TEAM_MANAGE),
+  async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+    try {
+      const { id, ...oldValues } = await deleteMediaFile(req.tenantId!, String(req.params.id));
+      await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "DELETE", resource: DELETED_MEDIA, resourceId: id, oldValues, ...extractRequestMeta(req) });
+      res.json({ success: true, data: { id } });
+    } catch (error) { next(error); }
   });
 
 // Public serve route (random file id = unguessable link).
@@ -131,7 +158,7 @@ async function uploadPublishingImage(req: RequestWithAuth, res: Response, next: 
       ? await storeMedia({ tenantId: req.tenantId!, ext: "jpg", buffer, privateSocial: true })
       : await storeChatUpload({ tenantId: req.tenantId!, ext: "jpg", buffer, mimeType: "image/jpeg" });
     await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "CREATE", resource: adCreative ? "AdCreativeMedia" : "SocialMedia",
-      resourceId: stored.id, newValues: { sizeBytes: stored.sizeBytes }, ...extractRequestMeta(req) });
+      resourceId: stored.id, newValues: { url: stored.url, mimeType: "image/jpeg", sizeBytes: stored.sizeBytes }, ...extractRequestMeta(req) });
     res.status(201).json({ success: true, data: { ...stored, mimeType: "image/jpeg", kind: "image" } });
   } catch (error) {
     next(error);
@@ -148,7 +175,7 @@ async function uploadPublishingVideo(req: RequestWithAuth, res: Response, next: 
     const stored = req.query.target === "youtube" ? await storeMedia({ ...asset, privateVideo: true })
       : req.query.target === "linkedin" ? await storeMedia({ ...asset, privateSocial: true }) : await storeChatUpload({ ...asset, mimeType });
     await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "CREATE", resource: "SocialMedia",
-      resourceId: stored.id, newValues: { kind: "video", sizeBytes: stored.sizeBytes }, ...extractRequestMeta(req) });
+      resourceId: stored.id, newValues: { kind: "video", url: stored.url, mimeType, sizeBytes: stored.sizeBytes }, ...extractRequestMeta(req) });
     res.status(201).json({ success: true, data: { ...stored, mimeType, kind: "video" } });
   } catch (error) {
     next(error);
@@ -180,12 +207,11 @@ async function uploadMedia(req: RequestWithAuth, res: Response, next: NextFuncti
       throw new ApiError(ErrorCodes.BAD_REQUEST, 400, "A GIF header needs an eligible WhatsApp number connected to Meta Marketing Messages.");
     }
     const stored = await storeChatUpload({ tenantId: req.tenantId!, ext: extForContentType(mimeType, fileName), buffer, mimeType });
-    if (templateUpload || campaignUpload || emailUpload || req.path === "/flow-upload") {
-      const resource = templateUpload ? "TemplateMedia" : campaignUpload ? "CampaignMedia" : emailUpload ? "EmailMedia" : "FlowMedia";
-      const displayFileName = fileName.split(/[\\/]/).at(-1)?.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 180); // eslint-disable-line no-control-regex -- control characters are matched on purpose
-      const metadata = resource === "FlowMedia" ? { url: stored.url, fileName: displayFileName || stored.fileName, mimeType } : {};
-      await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "CREATE", resource, resourceId: stored.id, newValues: { kind, sizeBytes: stored.sizeBytes, ...metadata }, ...extractRequestMeta(req) });
-    }
+    const resource = templateUpload ? "TemplateMedia" : campaignUpload ? "CampaignMedia" : emailUpload ? "EmailMedia"
+      : catalogUpload ? "ProductMedia" : req.path === "/flow-upload" ? "FlowMedia" : "ChatMedia";
+    const displayFileName = fileName.split(/[\\/]/).at(-1)?.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 180); // eslint-disable-line no-control-regex -- control characters are matched on purpose
+    const metadata = { url: stored.url, fileName: displayFileName || stored.fileName, mimeType };
+    await logAudit({ tenantId: req.tenantId!, userId: req.userId!, action: "CREATE", resource, resourceId: stored.id, newValues: { kind, sizeBytes: stored.sizeBytes, ...metadata }, ...extractRequestMeta(req) });
     res.status(201).json({ success: true, data: { ...stored, mimeType, kind } });
   } catch (err) {
     next(err);

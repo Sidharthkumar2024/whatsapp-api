@@ -12,8 +12,8 @@ import mediaRouter from "./media.routes";
 
 const mocks = vi.hoisted(() => ({ findUnique: vi.fn(), upsert: vi.fn(), putObject: vi.fn(), storeMedia: vi.fn(), readMedia: vi.fn(), audit: vi.fn(), findAudit: vi.fn(), gifReady: vi.fn() }));
 vi.mock("../middleware/redisRateLimit", () => ({ redisRateLimit: () => (_req: unknown, _res: unknown, next: () => void) => next() }));
-vi.mock("@nexaflow/db", () => ({ prisma: { objectStorageConfig: { findUnique: mocks.findUnique, upsert: mocks.upsert }, auditLog: { findMany: mocks.findAudit } } }));
-vi.mock("../lib/publicObjectStorage", () => ({ putPublicObject: mocks.putObject }));
+vi.mock("@nexaflow/db", () => ({ prisma: { objectStorageConfig: { findUnique: mocks.findUnique, upsert: mocks.upsert }, auditLog: { findMany: (args: { where: { action: string } }) => args.where.action === "DELETE" ? Promise.resolve([]) : mocks.findAudit(args) } } }));
+vi.mock("../lib/publicObjectStorage", () => ({ putPublicObject: mocks.putObject, deletePublicObject: vi.fn() }));
 vi.mock("../lib/mediaStorage", async (original) => ({ ...await original<typeof import("../lib/mediaStorage")>(), storeMedia: mocks.storeMedia, readMedia: mocks.readMedia }));
 vi.mock("../middleware/auth", () => ({
   requireAuth: (req: RequestWithAuth, _res: Response, next: NextFunction) => {
@@ -195,6 +195,16 @@ describe("WhatsApp upload provider API", () => {
     expect(await response.json()).toMatchObject({ data: { kind: "image", sizeBytes: sample.length, url: "/api/v1/media/file/tenant-a/sample-id.png" } });
     expect(mocks.storeMedia).toHaveBeenCalledWith({ tenantId: "tenant-a", mimeType: "image/png", ext: "png", buffer: sample });
     expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "tenant-a", resource: "TemplateMedia", resourceId: "sample-id" }));
+  });
+
+  it("shows and deletes uploaded files only for people who manage the workspace", async () => {
+    const request = (method: string, path: string, role?: UserRole) => localFetch(`${base}/media/library${path}`, { method, headers: role ? { "x-test-role": role } : {} });
+    for (const [method, path] of [["GET", ""], ["DELETE", "/11111111-1111-4111-8111-111111111111"]]) {
+      expect((await request(method, path)).status).toBe(401);
+      expect((await request(method, path, UserRole.AGENT)).status).toBe(403);
+    }
+    expect((await request("GET", "?limit=500", UserRole.BUSINESS_ADMIN)).status).toBe(400);
+    expect(mocks.findAudit).not.toHaveBeenCalled();
   });
 
   it("refuses a program renamed to a document or picture on every upload route", async () => {

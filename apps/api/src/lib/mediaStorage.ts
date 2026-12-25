@@ -124,3 +124,66 @@ export async function readMedia(args: { tenantId: string; fileName: string; maxB
     await handle.close();
   }
 }
+
+const STORED_NAME = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.[a-z0-9]{1,8}$/i;
+const FOLDERS = [
+  { path: [] as string[], private: false },
+  { path: [".private-social"], private: true },
+  { path: [".private-youtube"], private: true },
+];
+
+export interface StoredFile {
+  id: string;
+  fileName: string;
+  sizeBytes: number;
+  createdAt: Date;
+  private: boolean;
+  folder: string;
+}
+
+async function names(dir: string): Promise<string[]> {
+  return fs.readdir(dir).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+}
+
+/** Every file of one workspace on this server's disk. */
+export async function listStoredMedia(tenantId: string): Promise<StoredFile[]> {
+  assertSafe(tenantId, "tenantId");
+  const files: StoredFile[] = [];
+  for (const folder of FOLDERS) {
+    const dir = path.join(mediaStorageDir(), ...folder.path, tenantId);
+    for (const fileName of await names(dir)) {
+      const id = STORED_NAME.exec(fileName)?.[1];
+      const info = id ? await fs.lstat(path.join(dir, fileName)).catch(() => null) : null;
+      if (id && info?.isFile()) {
+        files.push({ id, fileName, sizeBytes: info.size, createdAt: info.mtime, private: folder.private, folder: folder.path[0] ?? "" });
+      }
+    }
+  }
+  return files;
+}
+
+/** Delete one file of one workspace. A file that is already gone is fine. */
+export async function removeMedia(tenantId: string, file: Pick<StoredFile, "fileName" | "folder">): Promise<void> {
+  assertSafe(tenantId, "tenantId");
+  if (!STORED_NAME.test(file.fileName) || !FOLDERS.some(({ path: parts }) => (parts[0] ?? "") === file.folder)) {
+    throw new Error("Invalid file for media storage path.");
+  }
+  await fs.rm(path.join(mediaStorageDir(), file.folder, tenantId, file.fileName), { force: true });
+}
+
+/** Disk space per workspace, largest first. */
+export async function mediaUsageByTenant(): Promise<Array<{ tenantId: string; files: number; bytes: number }>> {
+  const tenantIds = new Set<string>();
+  for (const folder of FOLDERS) {
+    for (const name of await names(path.join(mediaStorageDir(), ...folder.path))) if (/^[A-Za-z0-9_-]+$/.test(name)) tenantIds.add(name);
+  }
+  const usage = [];
+  for (const tenantId of tenantIds) {
+    const files = await listStoredMedia(tenantId);
+    if (files.length) usage.push({ tenantId, files: files.length, bytes: files.reduce((sum, file) => sum + file.sizeBytes, 0) });
+  }
+  return usage.sort((a, b) => b.bytes - a.bytes);
+}
