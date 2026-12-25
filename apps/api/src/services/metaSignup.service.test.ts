@@ -544,6 +544,20 @@ describe("metaSignup.service", () => {
     expect((error as Error).message).not.toContain("raw provider text");
   });
 
+  it.each([
+    ["CONNECTED", "phone_3", true],
+    ["PENDING", "phone_3", false],
+    ["CONNECTED", "another_phone", false],
+  ])("checks the phone when Meta's registration answer is lost (%s, %s)", async (status, id, registered) => {
+    const { registerTenantWhatsAppPhone } = await import("./metaSignup.service");
+    mocks.tenantFindUnique.mockResolvedValue(connectedTenant);
+    fetchMock.mockRejectedValueOnce(new DOMException("Timed out", "TimeoutError")).mockResolvedValueOnce(jsonResponse(200, { id, status }));
+    const result = registerTenantWhatsAppPhone("t_1", "phone_3");
+    if (registered) await expect(result).resolves.toEqual({ registered: true });
+    else await expect(result).rejects.toMatchObject({ statusCode: 502 });
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/register"))).toHaveLength(1);
+  });
+
   it("rejects a stale registration form without sending the PIN to Meta", async () => {
     const { registerTenantWhatsAppPhone } = await import("./metaSignup.service");
     mocks.tenantFindUnique.mockResolvedValue(connectedTenant);

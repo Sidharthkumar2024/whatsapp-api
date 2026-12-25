@@ -540,7 +540,8 @@ async function registerMetaPhone({ phoneNumberId, accessToken }: { phoneNumberId
     headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
     body: JSON.stringify({ messaging_product: "whatsapp", pin }),
     redirect: "error",
-    signal: AbortSignal.timeout(10000),
+    // Meta can take well over ten seconds to register a number.
+    signal: AbortSignal.timeout(45_000),
   }).catch(() => null);
   const result = (await response?.json().catch(() => null)) as { success?: boolean | string; error?: { code?: number | string } } | null | undefined;
   if (!ownerPin && response && !response.ok && String(result?.error?.code) === "133005") {
@@ -549,6 +550,9 @@ async function registerMetaPhone({ phoneNumberId, accessToken }: { phoneNumberId
   const reason = response && !response.ok ? META_REGISTRATION_ERRORS[String(result?.error?.code)] : undefined;
   if (reason) throw new ApiError(ErrorCodes.BAD_REQUEST, 400, reason);
   if (!response || response.status >= 500) {
+    // Meta may have finished even though its answer was lost, so ask before
+    // telling the owner to spend another of the few allowed attempts.
+    if (await isPhoneConnected(phoneNumberId, accessToken)) return { registered: true };
     throw new ApiError(
       ErrorCodes.INTERNAL_SERVER_ERROR,
       502,
@@ -566,6 +570,18 @@ async function registerMetaPhone({ phoneNumberId, accessToken }: { phoneNumberId
     );
   }
   return { registered: true };
+}
+
+async function isPhoneConnected(phoneNumberId: string, accessToken: string): Promise<boolean> {
+  try {
+    const response = await fetch(`${META_GRAPH_BASE}/${encodeURIComponent(phoneNumberId)}?fields=id,status`, {
+      headers: { Authorization: `Bearer ${accessToken}` }, redirect: "error", signal: AbortSignal.timeout(10_000),
+    });
+    const phone = (await response.json()) as { id?: string; status?: string } | null;
+    return response.ok && phone?.id === phoneNumberId && phone.status?.toUpperCase() === "CONNECTED";
+  } catch {
+    return false;
+  }
 }
 
 const META_BILLING_ERROR_CODES = new Set(["141006", "131042"]);
