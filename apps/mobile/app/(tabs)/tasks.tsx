@@ -6,6 +6,7 @@ import { Badge, Card, ErrorBanner, PageHeader, PrimaryButton, StateView } from "
 import { canViewAssignedAgentTasks } from "../../src/lib/agentTasks";
 import { api, ApiClientError } from "../../src/lib/api";
 import { useAuth } from "../../src/store/auth";
+import { useToast } from "../../src/store/toast";
 import { radius, space, usePalette } from "../../src/theme";
 
 const TASKS_PATH = "/api/v1/agent-tasks";
@@ -84,6 +85,7 @@ function AssignedTasks({ userId }: { userId: string }) {
         if (row.id !== task.id) return [row];
         return saved.assigneeId === userId ? [saved] : [];
       }) ?? null);
+      useToast.getState().show(status === "DONE" ? "Task marked done" : status === "IN_PROGRESS" ? "Task started" : "Task moved to to-do");
     } catch (caught) {
       if (caught instanceof ApiClientError && caught.status === 404) {
         setTasks((rows) => rows?.filter((row) => row.id !== task.id) ?? null);

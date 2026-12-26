@@ -1,13 +1,13 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Ionicons } from "@expo/vector-icons";
 import { Redirect } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, I18nManager, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, I18nManager, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, { FadeInUp, ReduceMotion } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { MOBILE_DISPLAY_NAME, PARTNER_APP_BRAND } from "../src/lib/appBrand";
 import { PrimaryButton } from "../src/components/ui";
+import { WelcomeScene } from "../src/components/WelcomeScene";
 import { useAuth } from "../src/store/auth";
 import { radius, space, usePalette } from "../src/theme";
 
@@ -17,17 +17,14 @@ const slides = [
   {
     title: `Welcome to ${MOBILE_DISPLAY_NAME}`,
     description: PARTNER_APP_BRAND?.welcomeText ?? "A focused workspace for your customer conversations. Reply, organise and follow up with your team.",
-    icon: null,
   },
   {
     title: "Organise your chats",
     description: "Search conversations, catch up on unread replies and keep customer chats in one place.",
-    icon: "chatbubbles-outline",
   },
   {
     title: "Stay informed",
     description: "Manage notifications for customer replies. Delivery depends on your device permissions and workspace setup.",
-    icon: "notifications-outline",
   },
 ] as const;
 
@@ -113,13 +110,7 @@ function Welcome({ destination }: { destination: "/(tabs)/inbox" | "/login" }) {
           <View collapsable={false} style={styles.scroll}>
             <ScrollView contentContainerStyle={styles.slide} showsVerticalScrollIndicator={false} style={styles.scroll}>
               <Animated.View entering={ENTER_SLIDE} key={slide.title} style={styles.slideContent}>
-                <View accessible={false} style={[styles.visual, { backgroundColor: colors.primarySoft }]}>
-                  {slide.icon ? (
-                    <Ionicons accessible={false} color={colors.primaryStrong} name={slide.icon} size={64} />
-                  ) : (
-                    <Image accessible={false} source={require("../assets/icon.png")} style={styles.logo} />
-                  )}
-                </View>
+                <WelcomeScene step={step} />
                 <Text accessibilityLiveRegion="polite" accessibilityRole="header" style={[styles.title, { color: colors.text }]}>
                   {slide.title}
                 </Text>
@@ -173,8 +164,6 @@ const styles = StyleSheet.create({
   scroll: { flex: 1 },
   slide: { flexGrow: 1, justifyContent: "center", paddingVertical: space.xxl },
   slideContent: { alignItems: "center", gap: space.lg },
-  visual: { width: 120, height: 120, alignItems: "center", justifyContent: "center", borderRadius: 32, marginBottom: space.sm },
-  logo: { width: 96, height: 96, borderRadius: radius.xl },
   title: { fontSize: 32, lineHeight: 38, fontWeight: "800", letterSpacing: -0.7, textAlign: "center" },
   description: { fontSize: 16, lineHeight: 24, maxWidth: 330, textAlign: "center" },
   bottom: { gap: space.lg, paddingBottom: space.xl, paddingTop: space.sm },

@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import { useFocusEffect, useRouter } from "expo-router";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text } from "react-native";
 import { Card, PageHeader, PrimaryButton, Screen } from "../../src/components/ui";
 import { callAccount, callRequest, type CallAccount } from "../../src/lib/callAccount";
 import { nativeCallingSupported } from "../../src/lib/callingPlatform";

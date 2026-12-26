@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { GrowBar } from "../../src/components/kit/GrowBar";
 import { Card, ErrorBanner, PageHeader } from "../../src/components/ui";
@@ -72,7 +72,7 @@ function Assistant({ user }: { user: AuthUser }) {
 
   return (
     <SafeAreaView edges={["top", "left", "right"]} style={[styles.flex, { backgroundColor: colors.background }]}>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.flex}>
+      <KeyboardAvoidingView behavior="padding" style={styles.flex}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <PageHeader title="Vani" subtitle={hindi ? "अपने काम के बारे में पूछें। Vani कुछ भेजती या बदलती नहीं।" : "Ask about your work. Vani never sends or changes anything."} action={
             <Pressable accessibilityRole="button" accessibilityLabel={hindi ? "Switch to English" : "Switch to Hindi"} onPress={() => setLanguage(hindi ? "en" : "hi")} style={({ pressed }) => [styles.language, { backgroundColor: colors.primarySoft }, pressed && styles.pressed]}><Text style={[styles.languageText, { color: colors.primaryStrong }]}>{hindi ? "English" : "हिन्दी"}</Text></Pressable>

@@ -257,7 +257,7 @@ function AccountInbox({ user }: { user: AuthUser }) {
           );
         })}
       </View>
-      {!loading && !searchPending && !error && <Text style={{ color: colors.textMuted, fontSize: 12, paddingHorizontal: 16, paddingBottom: 6 }}>Loaded {filtered.length} chats{nextCursor ? " · More chats available below." : ". Unread count covers this loaded list."}</Text>}
+      {!loading && !searchPending && !error && nextCursor && <Text style={{ color: colors.textMuted, fontSize: 12, paddingHorizontal: 16, paddingBottom: 6 }}>Loaded {filtered.length} chats{nextCursor ? " · More chats available below." : ". Unread count covers this loaded list."}</Text>}
 
       {error ? (
         <Pressable onPress={() => void load()} style={[styles.error, { backgroundColor: colors.dangerSoft }]}>
@@ -377,14 +377,6 @@ function AccountInbox({ user }: { user: AuthUser }) {
             >
               <Ionicons color={colors.primary} name="notifications-outline" size={21} />
               <Text style={[styles.accountActionText, { color: colors.text }]}>Notification settings</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="Open web workspace and help" onPress={() => { setMenuOpen(false); router.push("/(tabs)/workspace"); }} style={styles.accountAction}>
-              <Ionicons color={colors.primary} name="grid-outline" size={21} />
-              <Text style={[styles.accountActionText, { color: colors.text }]}>Web workspace & help</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="Open WhatsApp Calling availability" onPress={() => { setMenuOpen(false); router.push("/(tabs)/whatsapp-calling"); }} style={styles.accountAction}>
-              <Ionicons color={colors.primary} name="call-outline" size={21} />
-              <Text style={[styles.accountActionText, { color: colors.text }]}>WhatsApp Calling · Beta</Text>
             </Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel="Open privacy and account deletion" onPress={() => { setMenuOpen(false); router.push("/(tabs)/account-data"); }} style={styles.accountAction}>
               <Ionicons color={colors.primary} name="shield-checkmark-outline" size={21} />

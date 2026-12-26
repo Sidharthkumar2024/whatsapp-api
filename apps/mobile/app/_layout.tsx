@@ -14,6 +14,7 @@ import { registerThisDevice, requestFirstAndroidNotificationPermission, wirePush
 import { useAuth } from "../src/store/auth";
 import { useNotification } from "../src/store/notification";
 import { radius, shadow, usePalette } from "../src/theme";
+import { ToastHost } from "../src/components/kit/Toast";
 import { ForegroundCalling } from "../src/components/ForegroundCalling";
 
 void SplashScreen.preventAutoHideAsync();
@@ -177,11 +178,12 @@ function Navigation() {
         }}
       >
         <Stack.Screen name="index" options={{ headerShown: false }} />
-        <Stack.Screen name="login" options={{ headerShown: false }} />
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="conversations" options={{ headerShown: false }} />
+        <Stack.Screen name="login" options={{ headerShown: false, animation: "fade" }} />
+        <Stack.Screen name="(tabs)" options={{ headerShown: false, animation: "fade" }} />
+        <Stack.Screen name="conversations" options={{ headerShown: false, animation: "slide_from_right" }} />
       </Stack>
       <ForegroundNotification />
+      <ToastHost />
       <ForegroundCalling />
     </>
   );

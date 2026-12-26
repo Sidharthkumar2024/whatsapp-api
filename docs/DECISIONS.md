@@ -3858,3 +3858,12 @@ name only.
   - OpenUI is not installed. It lets the model write the interface, which conflicts with ADR-130: the model only picks the question, and customer data never reaches it. Its core package also runs an install script that reports usage to its makers. We took the idea instead: the server returns typed figures, bars and next questions, and our own components draw them on web and app.
   - Suggested next questions are limited to what the member's role and features allow.
 - **Consequences**: Broadcast results moved from `groups` to `chart` in the assistant answer. The app reads answers from an older server without the new fields. The new app screens reach phones only with a new build.
+
+## ADR-171: Android 0.2.12, a clearer app and a visible typing box
+
+- **Date**: 2026-12-26
+- **Status**: Accepted
+- **Keyboard**: On current Android the app draws behind the keyboard, so the typing box was hidden while writing. Every screen with a text field now moves up with the keyboard on Android too.
+- **Long chats**: A chat opens at its newest message even when its rows are measured in parts. Someone reading older messages keeps their place when a customer writes, and a button shows how many new messages arrived.
+- **Screens**: The welcome steps show small pictures of the app. More holds settings and sign out, so the account menu no longer repeats what the tabs offer. Chats load as chat-shaped placeholders. A finished task shows a short confirmation.
+- **Release**: Version code 13, same package and preview signing key, so it installs over 0.2.11. The file must be in the download folder before the page that links to it goes live.

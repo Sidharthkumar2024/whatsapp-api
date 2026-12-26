@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, ApiClientError } from "../lib/api";
 import { radius, usePalette } from "../theme";
@@ -49,7 +49,7 @@ export function InboxTemplateSheet({ conversationId, onClose, onSend, sending, d
 
   return (
     <Modal visible animationType="slide" transparent onRequestClose={() => { if (!sending) onClose(); }}>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={[styles.backdrop, { backgroundColor: colors.overlay }]}>
+      <KeyboardAvoidingView behavior="padding" style={[styles.backdrop, { backgroundColor: colors.overlay }]}>
         <View accessibilityViewIsModal style={[styles.sheet, { backgroundColor: colors.surface, paddingBottom: insets.bottom + 12 }]}>
           <View style={styles.heading}>
             <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>{selected ? "Review template" : "WhatsApp templates"}</Text>

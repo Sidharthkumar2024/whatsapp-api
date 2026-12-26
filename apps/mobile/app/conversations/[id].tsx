@@ -13,6 +13,7 @@ import {
   Alert,
   FlatList,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Linking,
   Modal,
@@ -26,6 +27,8 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ComposerEmojiTray } from "../../src/components/ComposerEmojiTray";
+import { Appear } from "../../src/components/kit/Appear";
+import { ConversationSkeleton } from "../../src/components/kit/Skeleton";
 import { InboxTemplateSheet } from "../../src/components/InboxTemplateSheet";
 import { OutboxReview } from "../../src/components/OutboxReview";
 import { VoiceRecordingSheet } from "../../src/components/VoiceRecordingSheet";
@@ -39,6 +42,7 @@ import { flushQueuedMessages, listQueuedMessages, queueTextMessage, subscribeOut
 import { subscribe } from "../../src/lib/socket";
 import { isOutboxAccountCurrent, sendOutboxText } from "../../src/lib/outboxTransport";
 import { useAuth } from "../../src/store/auth";
+import { useToast } from "../../src/store/toast";
 import { radius, shadow, usePalette } from "../../src/theme";
 
 interface ReplySnippet {
@@ -158,6 +162,13 @@ function ConversationDetailScreen() {
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const listRef = useRef<FlatList<MessageRow>>(null);
   const inputRef = useRef<TextInput>(null);
+  const [openedAt] = useState(() => Date.now());
+  // True while the list follows the newest message. Only scrolling up turns it off.
+  const nearEnd = useRef(true);
+  const lastOffset = useRef(0);
+  const lastMessageId = useRef<string | null>(null);
+  const [awayFromEnd, setAwayFromEnd] = useState(false);
+  const [unseen, setUnseen] = useState(0);
   const sendingText = useRef(false);
   const sendingRichReply = useRef(false);
   const mounted = useRef(true);
@@ -323,9 +334,27 @@ function ConversationDetailScreen() {
   useEffect(() => {
     if (!conversation?.messages.length) return;
     if (prependedMessages.current) { prependedMessages.current = false; return; }
-    const timer = setTimeout(() => listRef.current?.scrollToEnd({ animated: false }), 45);
+    const newest = conversation.messages[conversation.messages.length - 1];
+    const first = lastMessageId.current === null;
+    if (lastMessageId.current === newest.id) return;
+    lastMessageId.current = newest.id;
+    // Someone reading older messages keeps their place when a customer writes.
+    if (!first && !nearEnd.current && newest.direction === "INBOUND") { setUnseen((count) => count + 1); return; }
+    const timer = setTimeout(() => listRef.current?.scrollToEnd({ animated: !first }), 45);
     return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a change in the number of messages matters here
   }, [conversation?.messages.length]);
+
+  useEffect(() => {
+    // The list gets shorter when the keyboard opens; keep the newest message in view.
+    const listener = Keyboard.addListener("keyboardDidShow", () => { if (nearEnd.current) listRef.current?.scrollToEnd({ animated: true }); });
+    return () => listener.remove();
+  }, []);
+
+  function showLatest() {
+    nearEnd.current = true; setAwayFromEnd(false); setUnseen(0);
+    listRef.current?.scrollToEnd({ animated: true });
+  }
 
   function appendMessage(message: MessageRow) {
     setConversation((current) => current && !current.messages.some((item) => item.id === message.id)
@@ -613,6 +642,8 @@ function ConversationDetailScreen() {
   async function copyMessage(message: MessageRow) {
     setActionMessage(null);
     await Clipboard.setStringAsync(message.content);
+    // Android 13 and later show their own card for a copy.
+    if (Platform.OS !== "android" || Number(Platform.Version) < 33) useToast.getState().show("Message copied");
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
   }
 
@@ -647,7 +678,7 @@ function ConversationDetailScreen() {
         ) : null}
       </View>
 
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.flex}>
+      <KeyboardAvoidingView behavior="padding" style={styles.flex}>
         {!online ? (
           <View style={[styles.offline, { backgroundColor: colors.warningSoft }]}>
             <Ionicons color={colors.warning} name="cloud-offline-outline" size={16} />
@@ -671,13 +702,24 @@ function ConversationDetailScreen() {
         {tenantId && userId && conversation && <OutboxReview key={`${tenantId}:${userId}:${conversationId}`} account={{ tenantId, userId }} conversationId={conversationId} online={online} onReview={load} />}
 
         {loading ? (
-          <View style={styles.center}>
-            <ActivityIndicator color={colors.primary} />
-            <Text style={[styles.loadingText, { color: colors.textMuted }]}>Loading messages…</Text>
-          </View>
+          <ConversationSkeleton label="Loading messages…" />
         ) : conversation ? (
+          <View style={styles.flex}>
           <FlatList
             ref={listRef}
+            onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+              const away = contentSize.height - layoutMeasurement.height - contentOffset.y > 160;
+              const scrolledUp = contentOffset.y < lastOffset.current - 2;
+              lastOffset.current = contentOffset.y;
+              if (!away) nearEnd.current = true;
+              else if (scrolledUp) nearEnd.current = false;
+              const show = away && !nearEnd.current;
+              if (show !== awayFromEnd) setAwayFromEnd(show);
+              if (!away && unseen) setUnseen(0);
+            }}
+            scrollEventThrottle={64}
+            // Long chats are measured in parts, so keep following until every part is in.
+            onContentSizeChange={() => { if (nearEnd.current) listRef.current?.scrollToEnd({ animated: false }); }}
             contentContainerStyle={styles.messageList}
             data={conversation.messages}
             keyExtractor={(message) => message.id}
@@ -697,7 +739,7 @@ function ConversationDetailScreen() {
               const attachment = mediaUrl(item.mediaUrl);
               const statusColor = item.status === "FAILED" ? colors.danger : colors.textMuted;
               return (
-                <View>
+                <Appear active={index === conversation.messages.length - 1 && new Date(item.createdAt).getTime() > openedAt}>
                   {showDay ? (
                     <View style={styles.dayRow}>
                       <Text style={[styles.dayChip, { color: colors.textMuted, backgroundColor: colors.elevated }]}>{messageDayLabel(item.createdAt)}</Text>
@@ -756,7 +798,7 @@ function ConversationDetailScreen() {
                       </View>
                     ) : null}
                   </View>
-                </View>
+                </Appear>
               );
             }}
             ListEmptyComponent={
@@ -769,10 +811,17 @@ function ConversationDetailScreen() {
             }
             showsVerticalScrollIndicator={false}
           />
+          {awayFromEnd && <Appear style={styles.latest}>
+            <Pressable accessibilityRole="button" accessibilityLabel={unseen ? `Show ${unseen} new ${unseen === 1 ? "message" : "messages"}` : "Go to the latest message"} onPress={showLatest} style={({ pressed }) => [styles.latestButton, { backgroundColor: colors.elevated, borderColor: colors.border }, pressed && styles.disabled]}>
+              {unseen > 0 && <Text style={[styles.latestText, { color: colors.primaryStrong }]}>{unseen} new</Text>}
+              <Ionicons name="chevron-down" size={22} color={colors.primaryStrong} />
+            </Pressable>
+          </Appear>}
+          </View>
         ) : null}
 
         {suggestions && conversation ? (
-          <View style={[styles.suggestionPanel, { backgroundColor: colors.elevated, borderTopColor: colors.border }]}>
+          <Appear style={[styles.suggestionPanel, { backgroundColor: colors.elevated, borderTopColor: colors.border }]}>
             <View style={styles.suggestionHeader}>
               <View style={styles.aiLabel}>
                 <Ionicons color={colors.primary} name="sparkles" size={16} />
@@ -795,11 +844,11 @@ function ConversationDetailScreen() {
                 ))}
               </View>
             </ScrollView>
-          </View>
+          </Appear>
         ) : null}
 
         {attachmentsOpen ? (
-          <View style={[styles.attachmentTray, { backgroundColor: colors.elevated, borderTopColor: colors.border }]}>
+          <Appear style={[styles.attachmentTray, { backgroundColor: colors.elevated, borderTopColor: colors.border }]}>
             <Text style={[styles.trayTitle, { color: colors.textMuted }]}>SHARE</Text>
             <View style={styles.attachmentActions}>
               {attachActions.map((item) => (
@@ -818,13 +867,13 @@ function ConversationDetailScreen() {
                 </Pressable>
               ))}
             </View>
-          </View>
+          </Appear>
         ) : null}
 
         {emojiOpen ? <ComposerEmojiTray onPick={(emoji) => setDraft((current) => appendEmoji(current, emoji))} /> : null}
 
         {replyingTo && conversation ? (
-          <View style={[styles.replyBar, { backgroundColor: colors.elevated, borderLeftColor: colors.primary }]}>
+          <Appear style={[styles.replyBar, { backgroundColor: colors.elevated, borderLeftColor: colors.primary }]}>
             <View style={styles.replyCopy}>
               <Text style={[styles.replyAuthor, { color: colors.primary }]}>{replyingTo.direction === "OUTBOUND" ? "You" : contact?.name}</Text>
               <Text numberOfLines={1} style={[styles.replyText, { color: colors.textMuted }]}>{quotedPreview(replyingTo)}</Text>
@@ -832,7 +881,7 @@ function ConversationDetailScreen() {
             <Pressable accessibilityLabel="Cancel reply" hitSlop={8} onPress={() => setReplyingTo(null)}>
               <Ionicons color={colors.textMuted} name="close" size={21} />
             </Pressable>
-          </View>
+          </Appear>
         ) : null}
 
         <View style={[styles.composer, { backgroundColor: colors.background, borderTopColor: colors.border }]}>
@@ -977,6 +1026,9 @@ const styles = StyleSheet.create({
   center: { flex: 1, minHeight: 250, alignItems: "center", justifyContent: "center", gap: 10 },
   loadingText: { fontSize: 12, fontWeight: "700" },
   emptyIcon: { width: 58, height: 58, borderRadius: 20, alignItems: "center", justifyContent: "center" },
+  latest: { position: "absolute", right: 12, bottom: 12 },
+  latestButton: { minWidth: 48, height: 48, borderRadius: 24, borderWidth: 1, paddingHorizontal: 12, flexDirection: "row", gap: 6, alignItems: "center", justifyContent: "center", ...shadow },
+  latestText: { fontSize: 13, fontWeight: "800" },
   messageList: { flexGrow: 1, paddingHorizontal: 11, paddingTop: 8, paddingBottom: 18 },
   dayRow: { alignItems: "center", marginVertical: 8 },
   dayChip: { overflow: "hidden", borderRadius: radius.sm, paddingHorizontal: 10, paddingVertical: 5, fontSize: 10, fontWeight: "800", ...shadow },
