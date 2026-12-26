@@ -1,3 +1,4 @@
+import { MAX_KEYWORDS, MAX_KEYWORD_LENGTH } from "../chatbotCore";
 import { paymentAmountMinor } from "./paymentLinkNode";
 import { z } from "zod";
 import { ApiError, ErrorCodes, WA_LIMITS, interactiveStepProblem } from "@nexaflow/shared";
@@ -72,7 +73,7 @@ export const createFlowSchema = z.object({
   name: z.string().min(1).max(120),
   description: z.string().max(2000).optional(),
   trigger: flowTriggerSchema.default("keyword"),
-  triggerKeywords: z.array(z.string().min(1).max(40)).max(20).default([]),
+  triggerKeywords: z.array(z.string().min(1).max(MAX_KEYWORD_LENGTH)).max(MAX_KEYWORDS).default([]),
   definition: flowDefinitionSchema,
   isActive: z.boolean().default(false),
   whatsappEnabled: z.boolean().default(true),

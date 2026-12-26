@@ -3729,6 +3729,17 @@ page while the button sits at the bottom, so nobody saw it.
   connection, no permission, rate limit, no network) stops the run, because every remaining template would fail the same way.
 - One run sends at most 100, Meta's hourly limit for new templates on one WhatsApp account.
 
+## ADR-168: The chatbot trigger opens in a popup, one button per word
+
+**Date:** 26 December 2026
+
+- Clicking the trigger on the canvas, or "Trigger settings", opens one popup: the trigger list on one side, its settings on the other.
+  From the keyboard, select the trigger and use "Edit trigger" in the side panel.
+- Words and tags are added one at a time as buttons (`TriggerWords`), typed or picked from ready-made lists. Repeats are skipped.
+- A chatbot may have 100 trigger words (was 20), 40 characters each. `MAX_KEYWORDS` in `chatbotCore.ts` is the one server limit.
+  This is a technical limit, the same for every plan. No plan limits triggers.
+- Saving closes the popup only when nothing changed during the save.
+
 ## ADR-167: Names for Messenger and Instagram chats saved earlier
 
 ADR-166 asks Meta for a name only when a new message arrives, so chats that

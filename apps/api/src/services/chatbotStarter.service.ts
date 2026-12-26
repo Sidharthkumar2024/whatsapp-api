@@ -1,3 +1,4 @@
+import { MAX_KEYWORDS, MAX_KEYWORD_LENGTH } from "./chatbotCore";
 import { randomUUID } from "node:crypto";
 import { prisma, type FlowTemplate } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
@@ -14,7 +15,7 @@ const starterFields = z.object({
   description: z.string().trim().max(500),
   message: z.string().trim().min(1).max(4096),
   trigger: z.enum(["manual", "keyword", "first_message"]),
-  triggerKeywords: z.array(z.string().trim().min(1).max(40)).max(20),
+  triggerKeywords: z.array(z.string().trim().min(1).max(MAX_KEYWORD_LENGTH)).max(MAX_KEYWORDS),
 }).strict();
 
 function checkKeywords(value: z.infer<typeof starterFields>, ctx: z.RefinementCtx) {

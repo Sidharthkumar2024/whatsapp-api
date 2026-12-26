@@ -179,8 +179,8 @@ export default function ChatbotPage() {
     event.preventDefault();
     if (!canManageBots || busy) return;
     const words = form.keywords.split(",").map((word) => word.trim()).filter(Boolean);
-    if (words.length > 20 || words.some((word) => word.length > 40)) {
-      setErr("Use up to 20 keywords of 40 characters or fewer.");
+    if (words.length > 100 || words.some((word) => word.length > 40)) {
+      setErr("Use up to 100 keywords of 40 characters or fewer.");
       return;
     }
     if (!form.name.trim() || !form.reply.trim()) {

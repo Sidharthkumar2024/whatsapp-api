@@ -313,6 +313,7 @@ test("message type switches to the corresponding editor and preserves saved wiri
   const step = canvas.getByTestId("rf__node-reply");
   const next = page.getByRole("combobox", { name: "Next step" });
   await start.click();
+  await page.getByRole("button", { name: "Close trigger settings" }).click();
   await next.selectOption("reply");
   await step.click();
   await next.selectOption("start");
@@ -422,21 +423,26 @@ test("draft settings preserve edits made while the previous save is pending", as
   const { settingsSaves } = await mockBuilder(page, baseURL!, firstSave);
   await page.goto("/flows/builder-fixture/edit");
   await page.getByText("Trigger settings", { exact: true }).click();
-  const keywords = page.getByLabel("Keywords (comma-separated)");
+  const popup = page.getByRole("dialog", { name: "Trigger" });
+  const keywords = popup.getByLabel("Words that start this chatbot");
+  await popup.getByRole("button", { name: "Remove support" }).click();
   const save = page.getByRole("button", { name: "Save settings" });
   await keywords.fill("sales, billing");
+  await keywords.press("Enter");
   try {
     await save.click();
     await expect.poll(() => settingsSaves.length).toBe(1);
-    await keywords.fill("sales, billing, support");
+    await keywords.fill("support");
+    await keywords.press("Enter");
   } finally {
     allowFirstSave();
   }
   await expect(page.getByText("Draft settings saved.")).toBeVisible();
-  await expect(keywords).toHaveValue("sales, billing, support");
+  // Words added during the save are kept, and the popup stays open over them.
+  await expect(popup.getByRole("list", { name: "Added words" }).getByRole("listitem")).toHaveText(["sales", "billing", "support"]);
   const publish = page.getByRole("button", { name: "Publish", exact: true });
-  await expect(publish).toBeDisabled();
   await save.click();
+  await expect(popup).toBeHidden();
   await expect(publish).toBeEnabled();
   expect(settingsSaves.map((settings) => settings.triggerKeywords)).toEqual([
     ["sales", "billing"], ["sales", "billing", "support"],
@@ -449,7 +455,7 @@ test("Start node saves keyword matching and nested trigger rules in the same dra
   await page.goto("/flows/builder-fixture/edit");
   const start = page.getByTestId("rf__node-start");
   await start.click();
-  const settings = page.getByRole("complementary", { name: "Step settings" });
+  const settings = page.getByRole("dialog", { name: "Trigger" });
   const match = settings.getByRole("button", { name: "Match keyword" });
   await expect(match).toHaveAttribute("aria-pressed", "true");
   const triggers = settings.getByRole("group", { name: "Triggers", exact: true });
@@ -462,7 +468,12 @@ test("Start node saves keyword matching and nested trigger rules in the same dra
   await expect(shopifyPaid).toHaveAttribute("aria-pressed", "true");
   await triggers.getByRole("button", { name: /^Customer sends a message/ }).click();
   await match.click();
-  await settings.getByLabel("Keywords (comma-separated)").fill("support");
+  const words = settings.getByLabel("Words that start this chatbot");
+  await words.fill("support");
+  await words.press("Enter");
+  await settings.getByRole("group", { name: "Greetings words" }).getByRole("button", { name: "hello", exact: true }).click();
+  await expect(settings.getByRole("list", { name: "Added words" }).getByRole("listitem")).toHaveText(["support", "hello"]);
+  await settings.getByRole("button", { name: "Remove hello" }).click();
   await expect(match).toHaveAttribute("aria-pressed", "true");
   const cart = page.getByRole("complementary", { name: "Bot actions" }).getByRole("link", { name: /Abandoned cart reminder/ });
   await expect(cart).toHaveAttribute("href", "/auto-reminders?recipe=abandoned-cart");
@@ -518,6 +529,7 @@ test("nested Condition groups wire and preserve both results", async ({ page, ba
   const canvas = page.getByRole("region", { name: "Chatbot canvas" });
   const settings = page.getByRole("complementary", { name: "Step settings" });
   await page.getByTestId("rf__node-start").click();
+  await page.getByRole("button", { name: "Close trigger settings" }).click();
   await settings.getByRole("button", { name: "Add next step" }).click();
   await page.getByRole("button", { name: "Branch on condition", exact: true }).click();
   const condition = canvas.getByRole("group", { name: /^Branch on condition:/ });
@@ -609,8 +621,10 @@ test("canvas plus connects a trigger, and focused Delete preserves the trigger a
   await expect(settings.getByRole("button", { name: "Delete node" })).toBeDisabled();
   await start.press("Delete");
   await expect(start).toBeVisible();
-  await settings.getByRole("button", { name: "Close trigger settings" }).click();
-  await expect(canvas.getByRole("button", { name: "Trigger settings" })).toBeFocused();
+  const edit = settings.getByRole("button", { name: "Edit trigger" });
+  await edit.click();
+  await page.getByRole("button", { name: "Close trigger settings" }).click();
+  await expect(edit).toBeFocused();
   await plus.press("Enter");
   await expect(search).toBeFocused();
   await expect(palette.getByRole("button", { name: "Start", exact: true })).toHaveCount(0);
@@ -647,6 +661,7 @@ test("reply buttons have independent canvas outputs, saved paths and interactive
   await page.goto("/flows/builder-fixture/edit");
   const canvas = page.getByRole("region", { name: "Chatbot canvas" });
   await canvas.getByTestId("rf__node-start").click();
+  await page.getByRole("button", { name: "Close trigger settings" }).click();
   await page.getByRole("button", { name: "Add next step" }).click();
   await page.getByRole("button", { name: "Send reply buttons", exact: true }).click();
   const prompt = canvas.locator(".react-flow__node").filter({ hasText: "Send reply buttons" });
@@ -697,6 +712,7 @@ test("Switch cases and default wiring save as branches and survive reload", asyn
   await page.goto("/flows/builder-fixture/edit");
   const canvas = page.getByRole("region", { name: "Chatbot canvas" });
   await canvas.getByTestId("rf__node-start").click();
+  await page.getByRole("button", { name: "Close trigger settings" }).click();
   await page.getByRole("button", { name: "Add next step" }).click();
   await page.getByRole("button", { name: "Switch", exact: true }).click();
   await page.getByLabel("Variable to match").fill("contact.intent");
@@ -840,6 +856,7 @@ test("click-to-add connects the next step and a save keeps newer edits dirty", a
   await page.goto("/flows/builder-fixture/edit");
   const canvas = page.getByRole("region", { name: "Chatbot canvas" });
   await canvas.getByTestId("rf__node-start").click();
+  await page.getByRole("button", { name: "Close trigger settings" }).click();
   await page.getByRole("button", { name: "Add next step" }).click();
   const search = page.getByRole("searchbox", { name: "Search bot actions" });
   await expect(search).toBeFocused();
@@ -885,6 +902,7 @@ test("click-to-add connects the next step and a save keeps newer edits dirty", a
   const savedMessage = canvas.getByTestId(`rf__node-${newMessage.id}`);
   await expect(savedMessage).toContainText("The newer welcome message");
   await canvas.getByTestId("rf__node-start").click();
+  await page.getByRole("button", { name: "Close trigger settings" }).click();
   await page.getByLabel("Next step", { exact: true }).selectOption("");
   await expect(canvas.locator(".react-flow__edge")).toHaveCount(0);
   await save.click();
@@ -902,6 +920,7 @@ test("Start connection has green insert and red disconnect controls while other 
   await expect(triggerPlus).toHaveCSS("color", "rgb(6, 95, 70)");
   await expect(canvas.getByRole("button", { name: /Add step after Send WhatsApp message/ })).toHaveCount(0);
   await canvas.getByTestId("rf__node-start").click();
+  await page.getByRole("button", { name: "Close trigger settings" }).click();
   await page.getByRole("button", { name: "Add next step" }).click();
   await palette.getByRole("button", { name: "Send WhatsApp message", exact: true }).click();
   const insert = canvas.getByRole("button", { name: "Insert step between Start and Send WhatsApp message" });
@@ -982,6 +1001,7 @@ test('list menu choices appear on the canvas and follow inspector edits without 
  await page.goto('/flows/builder-fixture/edit');
  const canvas=page.getByRole('region',{name:'Chatbot canvas'});
  await canvas.getByTestId('rf__node-start').click();
+  await page.getByRole("button", { name: "Close trigger settings" }).click();
  await page.getByRole('button',{name:'Add next step'}).click();
  await page.getByRole('button',{name:'Send list menu',exact:true}).click();
  const list=canvas.locator('.react-flow__node').filter({hasText:'Send list menu'});
@@ -1004,6 +1024,7 @@ test("list choices follow WhatsApp limits and each opens its own path", async ({
   await page.goto("/flows/builder-fixture/edit");
   const canvas = page.getByRole("region", { name: "Chatbot canvas" });
   await canvas.getByTestId("rf__node-start").click();
+  await page.getByRole("button", { name: "Close trigger settings" }).click();
   await page.getByRole("button", { name: "Add next step" }).click();
   await page.getByRole("button", { name: "Send list menu", exact: true }).click();
   await page.getByLabel("Body text").fill("How can we help?");
@@ -1107,11 +1128,12 @@ test("a keyword chatbot without words is explained and cannot go live", async ({
   await page.goto("/flows/builder-fixture/edit");
   const canvas = page.getByRole("region", { name: "Chatbot canvas" });
   await canvas.getByTestId("rf__node-start").click();
-  const keywords = page.getByLabel("Keywords (comma-separated)");
+  const keywords = page.getByLabel("Words that start this chatbot");
   await keywords.fill("x".repeat(41));
+  await keywords.press("Enter");
   await expect(page.getByText("is too long.", { exact: false })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Save settings" })).toBeDisabled();
   await keywords.fill("");
+  await page.getByRole("button", { name: "Remove support" }).click();
   await expect(page.getByText("Add at least one word, or this chatbot never starts.")).toBeVisible();
   await page.getByRole("button", { name: "Save settings" }).click();
   await canvas.getByRole("button", { name: "Publish", exact: true }).click();

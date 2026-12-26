@@ -183,7 +183,7 @@ export default function ChatbotStartersPage() {
             {draft.trigger === "keyword" && <div>
               <label htmlFor="starter-keywords" className="block text-sm font-medium">Keywords</label>
               <input id="starter-keywords" required aria-describedby="starter-keywords-hint" className={field} value={draft.keywords} onChange={(event) => change({ keywords: event.target.value })} />
-              <span id="starter-keywords-hint" className="mt-1 block text-xs text-[var(--nx-muted)]">Separate up to 20 keywords with commas.</span>
+              <span id="starter-keywords-hint" className="mt-1 block text-xs text-[var(--nx-muted)]">Separate up to 100 keywords with commas.</span>
             </div>}
             <label className="block text-sm font-medium">Message
               <textarea required maxLength={4096} rows={4} className={`${field} py-2`} value={draft.message} onChange={(event) => change({ message: event.target.value })} />

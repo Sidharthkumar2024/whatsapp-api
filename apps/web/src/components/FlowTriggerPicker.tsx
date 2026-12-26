@@ -17,18 +17,9 @@ export function FlowTriggerPicker({ groups, value, onChoose }: {
   groups: readonly TriggerGroup[]; value: string; onChoose: (value: string) => void;
 }) {
   const current = groups.find((group) => group.triggers.some((item) => item.value === value));
-  const selected = current?.triggers.find((item) => item.value === value);
   const [open, setOpen] = useState<string | null>(current?.key ?? groups[0]?.key ?? null);
 
-  return <div className="space-y-2">
-    <div className="flex items-start gap-2 rounded-xl border border-[var(--nx-control-selected-border)] bg-[var(--nx-live-soft)] px-3 py-2.5">
-      <Zap size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-[var(--ag-green-strong)]" />
-      <div className="min-w-0">
-        <p className="text-[11px] text-[var(--nx-muted)]">Starts when</p>
-        <p className="break-words text-sm font-semibold text-[var(--nx-text)]">{selected?.label ?? value}</p>
-      </div>
-    </div>
-    <div role="group" aria-label="Triggers" className="divide-y divide-[var(--nx-border)] overflow-hidden rounded-xl border border-[var(--nx-border)]">
+  return <div role="group" aria-label="Triggers" className="divide-y divide-[var(--nx-border)] overflow-hidden rounded-xl border border-[var(--nx-border)]">
       {groups.map((group) => {
         const Icon = ICONS[group.key] ?? Zap;
         const expanded = open === group.key;
@@ -55,6 +46,5 @@ export function FlowTriggerPicker({ groups, value, onChoose }: {
           </div>
         </div>;
       })}
-    </div>
-  </div>;
+    </div>;
 }

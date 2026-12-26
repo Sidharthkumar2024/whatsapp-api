@@ -47,7 +47,7 @@ describe("editing a keyword bot", () => {
   });
   it("limits keywords", () => {
     expect(keywordProblem(["price"])).toBeNull();
-    expect(keywordProblem(Array.from({ length: 21 }, (_, i) => `k${i}`))).toContain("20");
+    expect(keywordProblem(Array.from({ length: 101 }, (_, i) => `k${i}`))).toContain("100");
     expect(keywordProblem(["x".repeat(41)])).toContain("40");
   });
   it("changes only the reply and keeps the bot's conditions", () => {

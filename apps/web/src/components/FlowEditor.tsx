@@ -216,7 +216,9 @@ interface FlowEditorProps {
   triggerSettings?: (args: {
     start: NexaNode | undefined;
     update: (options: Record<string, unknown>) => void;
-    save: () => Promise<void>;
+    /** True when the draft was saved. */
+    save: () => Promise<boolean>;
+    close: () => void;
     dirty: boolean;
     disabled: boolean;
   }) => ReactNode;
@@ -741,7 +743,7 @@ export function FlowEditor({
   const editorRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const connectedAddButtonRef = useRef<HTMLButtonElement | null>(null);
-  const triggerButtonRef = useRef<HTMLButtonElement>(null);
+  const triggerDialogRef = useRef<HTMLDialogElement>(null);
   const paletteSearchRef = useRef<HTMLInputElement>(null);
   const findStepDialogRef = useRef<HTMLDialogElement>(null);
   const findStepInputRef = useRef<HTMLInputElement>(null);
@@ -769,7 +771,11 @@ export function FlowEditor({
     [nexaNodes, selectedId],
   );
   const startNode = nexaNodes.find((node) => node.type === "START" && node.isEntry) ?? nexaNodes.find((node) => node.type === "START");
-  const triggerOpen = showTrigger || Boolean(startNode && selectedId === startNode.id);
+  useEffect(() => {
+    const dialog = triggerDialogRef.current;
+    if (showTrigger && !dialog?.open) dialog?.showModal();
+    else if (!showTrigger && dialog?.open) dialog.close();
+  }, [showTrigger]);
   const selectedNextId = selectedNode ? rfEdges.find((edge) => edge.source === selectedNode.id)?.target ?? "" : "";
   const [paletteGroup, setPaletteGroup] = useState("All");
   const query = paletteQuery.trim().toLowerCase();
@@ -1199,10 +1205,10 @@ export function FlowEditor({
   );
 
   const onNodeClick = useCallback((_: unknown, node: RFNode) => {
-    setShowTrigger(false);
+    setShowTrigger(node.id === startNode?.id);
     setConnectedAdd(null);
     setSelectedId(node.id);
-  }, []);
+  }, [startNode?.id]);
 
   function patchSelectedConfig(patch: Record<string, unknown>) {
     if (!selectedNode) return;
@@ -1375,13 +1381,13 @@ export function FlowEditor({
     if (button?.isConnected) button.focus();
   }
 
-  function closeTriggerSettings() {
-    clearCanvasSelection();
-    triggerButtonRef.current?.focus();
+  function openTriggerSettings() {
+    if (startNode) focusCanvasStep(startNode.id);
+    setShowTrigger(true);
   }
 
-  async function handleSave() {
-    if (savingRef.current) return;
+  async function handleSave(): Promise<boolean> {
+    if (savingRef.current) return false;
     savingRef.current = true;
     const savedRevision = revision.current;
     setSaving(true);
@@ -1390,8 +1396,10 @@ export function FlowEditor({
       const { nodes, edges } = getDefinition();
       await onSave(nodes, edges);
       if (revision.current === savedRevision) setDirty(false);
+      return true;
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : "Save failed");
+      return false;
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -1425,11 +1433,7 @@ export function FlowEditor({
   return (
     <section ref={editorRef} aria-label="Chatbot canvas" className="flex min-h-0 flex-col gap-2 xl:flex-1">
       <div role="group" aria-label="Chatbot builder controls" className="nx-scroll sticky top-0 z-10 flex min-w-0 shrink-0 items-center gap-1 overflow-x-auto overscroll-x-contain rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-1.5 xl:flex-wrap xl:overflow-visible [&>button]:!min-h-8 [&>button]:!px-2 [&>button]:!text-xs">
-        {triggerSettings && <button ref={triggerButtonRef} type="button" aria-expanded={triggerOpen} onClick={() => {
-          if (triggerOpen) clearCanvasSelection();
-          else if (startNode) focusCanvasStep(startNode.id);
-          else setShowTrigger(true);
-        }} className={editorControl}><Play aria-hidden="true" className="h-4 w-4" /> Trigger settings</button>}
+        {triggerSettings && <button type="button" aria-haspopup="dialog" onClick={openTriggerSettings} className={editorControl}><Play aria-hidden="true" className="h-4 w-4" /> Trigger settings</button>}
         <button type="button" onClick={() => { setConnectedAdd(null); setPaletteQuery(""); paletteSearchRef.current?.focus(); }} className={editorControl}>
           <Plus aria-hidden="true" className="h-4 w-4" /> Add step
         </button>
@@ -1803,19 +1807,28 @@ export function FlowEditor({
         </dialog>
       </div>
 
-      {/* Right config panel */}
-      <aside aria-label="Step settings" className="min-h-0 overflow-y-auto rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3">
-        {triggerSettings && triggerOpen && <div className="mb-3 space-y-3 border-b border-[var(--nx-border)] pb-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-[var(--nx-text)]">Trigger settings</h2>
-            <button type="button" aria-label="Close trigger settings" onClick={closeTriggerSettings} className={`${editorControl} w-8 px-0`}><X aria-hidden="true" className="h-4 w-4" /></button>
+      {triggerSettings && <dialog ref={triggerDialogRef} aria-labelledby="trigger-settings-title" onClose={() => setShowTrigger(false)}
+        onClick={(event) => { if (event.target === event.currentTarget) setShowTrigger(false); }}
+        className="m-auto w-[calc(100vw-1.5rem)] max-w-4xl overflow-hidden rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-0 text-[var(--nx-text)] shadow-xl backdrop:bg-black/45">
+        {showTrigger && <div className="flex max-h-[88dvh] flex-col">
+          <div className="flex items-start justify-between gap-3 border-b border-[var(--nx-border)] px-4 py-3 sm:px-5">
+            <div className="min-w-0">
+              <h2 id="trigger-settings-title" className="text-base font-semibold">Trigger</h2>
+              <p className="break-words text-sm text-[var(--nx-muted)]">Starts when: <b className="font-semibold text-[var(--nx-text)]">{triggerSummary ?? "Not chosen"}</b></p>
+            </div>
+            <button type="button" aria-label="Close trigger settings" onClick={() => setShowTrigger(false)} className={`${editorControl} size-9 shrink-0 px-0`}><X aria-hidden="true" className="h-4 w-4" /></button>
           </div>
-          {/* eslint-disable-next-line react-hooks/refs -- save and update run only from the panel's event handlers */}
+          {/* eslint-disable-next-line react-hooks/refs -- save and update run only from the popup's event handlers */}
           {triggerSettings({ start: startNode, update: (options) => {
             if (!startNode) return;
             updateNode({ ...startNode, config: { ...startNode.config, triggerOptions: options } });
-          }, save: handleSave, dirty, disabled: saving })}
+          }, save: handleSave, close: () => setShowTrigger(false), dirty, disabled: saving })}
+          {saveError && <p role="alert" className="border-t border-[var(--nx-border)] px-5 py-2 text-sm text-[var(--nx-warning)]">{saveError}</p>}
         </div>}
+      </dialog>}
+
+      {/* Right config panel */}
+      <aside aria-label="Step settings" className="min-h-0 overflow-y-auto rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-3">
         {selectedNode ? (
           <div className="space-y-3">
             <div className="sticky -top-3 z-10 -mx-3 -mt-3 flex flex-wrap items-start justify-between gap-2 border-b border-[var(--nx-border)] bg-[var(--nx-surface)] px-3 py-2">
@@ -1825,6 +1838,7 @@ export function FlowEditor({
                   {actionCategories.get(selectedNode.type) && <span className={`rounded-full px-2 py-0.5 text-[10px] ${GROUP_TONES[actionCategories.get(selectedNode.type) ?? ""] ?? GROUP_TONES.Data}`}>{actionCategories.get(selectedNode.type)}</span>}
                 </p>
                 {selectedNode.id === startNode?.id && triggerSummary && <p className="text-xs text-[var(--nx-muted)]">{triggerSummary}</p>}
+                {selectedNode.id === startNode?.id && triggerSettings && <button type="button" aria-haspopup="dialog" onClick={() => setShowTrigger(true)} className={`${editorControl} mt-2`}>Edit trigger</button>}
               </div>
               <div className="flex gap-1">
                 <button type="button" aria-label="Duplicate step" title="Duplicate step" disabled={selectedNode.type === "START"}

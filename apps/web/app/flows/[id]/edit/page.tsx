@@ -12,6 +12,7 @@ import { FlowSchedulePanel } from "../../../../src/components/FlowSchedulePanel"
 import { FlowChannelBindings } from "../../../../src/components/FlowChannelBindings";
 import { FlowTranslatePanel } from "../../../../src/components/FlowTranslatePanel";
 import { FlowTriggerPicker, type TriggerGroup } from "../../../../src/components/FlowTriggerPicker";
+import { MAX_TRIGGER_WORDS, TriggerWords } from "../../../../src/components/TriggerWords";
 import { FlowVersionsPanel, type VersionContent } from "../../../../src/components/FlowVersionsPanel";
 import { api, ApiClientError } from "../../../../src/lib/api";
 import {
@@ -140,6 +141,9 @@ export default function FlowEditPage() {
   const [trigger, setTrigger] = useState("keyword");
   const [keywords, setKeywords] = useState("");
   const [changingStatus, setChangingStatus] = useState(false);
+  // What the trigger popup shows right now, so a slow save never closes it over newer edits.
+  const settingsNow = useRef("");
+  useEffect(() => { settingsNow.current = JSON.stringify([trigger, keywords, timeoutMinutes, fallbackMessage]); });
   const [notice, setNotice] = useState<string | null>(null);
   const [canvasRevision, setCanvasRevision] = useState(0);
   const [publishNote, setPublishNote] = useState("");
@@ -437,13 +441,16 @@ export default function FlowEditPage() {
         triggerDirty={settingsDirty}
         cartReminderHref={features?.flows !== false ? "/auto-reminders?recipe=abandoned-cart" : undefined}
         triggerSummary={triggerLabels.get(trigger)}
-        triggerSettings={({ start, update, save, dirty, disabled }) => {
+        triggerSettings={({ start, update, save, close, dirty, disabled }) => {
           const options = start?.config.triggerOptions && typeof start.config.triggerOptions === "object"
             ? start.config.triggerOptions as Record<string, unknown> : {};
           const words = keywords.split(options.keywordMatch === "regex" ? "\n" : ",").map((word) => word.trim()).filter(Boolean);
-          const badWords = words.filter((word) => word.length > 40);
-          const keywordProblem = badWords.length ? `Use up to 40 characters: “${badWords[0].slice(0, 30)}…” is too long.`
-            : words.length > 20 ? "Use up to 20." : trigger === "keyword" && words.length === 0 ? "Add at least one word, or this chatbot never starts." : null;
+          const listsWords = trigger === "keyword" || trigger === "tag_added";
+          const wordsBlocked = listsWords && (words.length > MAX_TRIGGER_WORDS || words.some((word) => word.length > 40));
+          const saveAndClose = async () => {
+            const before = settingsNow.current;
+            if (await save() && settingsNow.current === before) close();
+          };
           const chooseTrigger = (next: string) => {
             if (next === trigger) return;
             const groups = (options.conditions as { groups?: unknown[] } | undefined)?.groups;
@@ -457,12 +464,36 @@ export default function FlowEditPage() {
             else if (next === "no_reply") setKeywords("24");
             else setKeywords("");
           };
-          return <div className="space-y-3">
-            <FlowTriggerPicker groups={TRIGGER_GROUPS} value={trigger} onChoose={chooseTrigger} />
+          return <>
+            <div className="grid min-h-0 flex-1 gap-5 overflow-y-auto p-4 sm:p-5 lg:grid-cols-[19rem_minmax(0,1fr)]">
+            <div className="order-2 lg:order-1"><FlowTriggerPicker groups={TRIGGER_GROUPS} value={trigger} onChoose={chooseTrigger} /></div>
+            <div className="order-1 min-w-0 space-y-4 lg:order-2">
             {templateFirstTriggers.has(trigger) && (
               <p className="rounded-lg border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] px-2.5 py-2 text-xs text-[var(--nx-muted)]">
                 Start with a Template step. WhatsApp allows other messages only within 24 hours of the customer’s last message.
               </p>
+            )}
+            {trigger === "outside_business_hours" && (
+              <p className="max-w-48 self-center text-xs text-[var(--nx-muted)]">
+                {user.role === "BUSINESS_ADMIN" ? (
+                  <>
+                    Enable and set your weekly schedule in{" "}
+                    <Link className="font-medium text-[var(--ag-green-strong)] underline" href="/settings/business-hours">Business Hours</Link>.
+                  </>
+                ) : "This trigger uses the weekly schedule set by your account admin."}
+              </p>
+            )}
+            {trigger === "keyword" && options.keywordMatch === "regex" ? (
+              <label className="block text-xs font-medium text-[var(--nx-text)]">Regex patterns, one per line
+                <textarea rows={3} className={triggerField} value={keywords} onChange={(event) => setKeywords(event.target.value)} placeholder="^book\b" />
+                <span className="mt-1 block text-[var(--nx-muted)]">Up to 100 patterns, 40 characters each. Backreferences and lookaround are unavailable in RE2.</span>
+              </label>
+            ) : listsWords && (
+              <TriggerWords key={trigger} label={trigger === "tag_added" ? "Tags that start this chatbot" : "Words that start this chatbot"}
+                noun={trigger === "tag_added" ? "tag" : "word"} placeholder={trigger === "tag_added" ? "vip" : "Type a word, such as hi"}
+                hint={trigger === "tag_added" ? "Press Enter after each tag. Leave empty to start on any tag."
+                  : words.length === 0 ? "Add at least one word, or this chatbot never starts." : "Press Enter after each word. Capital letters do not matter."}
+                words={words} sets={trigger === "keyword" ? KEYWORD_SETS : undefined} onChange={(next) => setKeywords(next.join(", "))} />
             )}
             {trigger === "keyword" && start && <label className="block text-xs font-medium text-[var(--nx-text)]">
               Keyword match
@@ -481,49 +512,6 @@ export default function FlowEditPage() {
                 <option value="regex">Regex</option>
               </select>
             </label>}
-            {trigger === "outside_business_hours" && (
-              <p className="max-w-48 self-center text-xs text-[var(--nx-muted)]">
-                {user.role === "BUSINESS_ADMIN" ? (
-                  <>
-                    Enable and set your weekly schedule in{" "}
-                    <Link className="font-medium text-[var(--ag-green-strong)] underline" href="/settings/business-hours">Business Hours</Link>.
-                  </>
-                ) : "This trigger uses the weekly schedule set by your account admin."}
-              </p>
-            )}
-            {trigger === "keyword" && options.keywordMatch === "regex" ? (
-              <label className="block text-xs font-medium text-[var(--nx-text)]">Regex patterns, one per line
-                <textarea rows={3} className={triggerField} value={keywords} onChange={(event) => setKeywords(event.target.value)} placeholder="^book\b" />
-                <span className="mt-1 block text-[var(--nx-muted)]">Up to 20 patterns, 40 characters each. Backreferences and lookaround are unavailable in RE2.</span>
-              </label>
-            ) : (trigger === "keyword" || trigger === "tag_added") && (
-              <label className="min-w-[12rem] flex-1 text-xs font-medium text-[var(--nx-muted)]">
-                {trigger === "tag_added" ? "Tags (comma-separated)" : "Keywords (comma-separated)"}
-                <input
-                  value={keywords}
-                  onChange={(e) => setKeywords(e.target.value)}
-                  placeholder={trigger === "tag_added" ? "vip, new lead" : "hi, hello, price"}
-                  className={triggerField}
-                />
-                {keywordProblem ? <span role="alert" className="mt-1 block text-[var(--nx-warning)]">{keywordProblem}</span>
-                  : trigger === "tag_added" && <span className="mt-1 block">Leave blank to start on any tag.</span>}
-              </label>
-            )}
-            {trigger === "keyword" && options.keywordMatch !== "regex" && (
-              <div role="group" aria-label="Add ready-made keywords" className="flex flex-wrap gap-1.5">
-                {KEYWORD_SETS.map((set) => {
-                  const current = keywords.split(",").map((word) => word.trim()).filter(Boolean);
-                  const missing = set.words.filter((word) => !current.some((item) => item.toLowerCase() === word));
-                  return (
-                    <button key={set.label} type="button" disabled={missing.length === 0} title={set.words.join(", ")}
-                      onClick={() => setKeywords([...current, ...missing].join(", "))}
-                      className="min-h-8 rounded-full border border-[var(--nx-border)] px-3 text-xs font-medium text-[var(--nx-text)] hover:border-[var(--ag-green-strong)] disabled:opacity-50">
-                      {missing.length === 0 ? "✓" : "+"} {set.label}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
             {trigger === "contact_date" && (() => {
               const [field = "", offset = "0", time = "10:00", repeat = "yearly"] = keywords.split(",").map((k) => k.trim());
               const write = (next: Partial<{ field: string; offset: string; time: string; repeat: string }>) => {
@@ -604,9 +592,14 @@ export default function FlowEditPage() {
                 className={triggerField}
               />
             </label>
-            <button type="button" onClick={() => void save()} disabled={disabled || (["keyword", "tag_added"].includes(trigger) && (badWords.length > 0 || words.length > 20)) || (!dirty && !settingsDirty)}
-              className="nx-workspace-button nx-workspace-button-primary">Save settings</button>
-          </div>;
+            </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--nx-border)] px-4 py-3 sm:px-5">
+              <p className="text-xs text-[var(--nx-muted)]">Saved changes go live when you publish.</p>
+              <button type="button" onClick={() => void saveAndClose()} disabled={disabled || wordsBlocked || (!dirty && !settingsDirty)}
+                className="nx-workspace-button nx-workspace-button-primary min-h-10">Save settings</button>
+            </div>
+          </>;
         }}
         publishAction={(draftPending, getDefinition) => {
           const unsaved = draftPending || settingsDirty || changingStatus;

@@ -77,7 +77,7 @@ export function normalizeKeywords(raw: unknown): string[] {
   return out;
 }
 
-export const MAX_KEYWORDS = 20;
+export const MAX_KEYWORDS = 100;
 export const MAX_KEYWORD_LENGTH = 40;
 
 /** Why these keywords can't be saved, or null. */

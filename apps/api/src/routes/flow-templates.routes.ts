@@ -1,3 +1,4 @@
+import { MAX_KEYWORDS, MAX_KEYWORD_LENGTH } from "../services/chatbotCore";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
 import { prisma } from "@nexaflow/db";
@@ -49,7 +50,7 @@ router.get("/:slug", async (req: RequestWithAuth, res: Response, next: NextFunct
 
 const starterTriggerSchema = z.object({
   trigger: flowTriggerSchema.optional(),
-  triggerKeywords: z.array(z.string().min(1).max(40)).max(20).optional(),
+  triggerKeywords: z.array(z.string().min(1).max(MAX_KEYWORD_LENGTH)).max(MAX_KEYWORDS).optional(),
 });
 const installSchema = starterTriggerSchema.extend({ name: z.string().min(1).max(120).optional() });
 
