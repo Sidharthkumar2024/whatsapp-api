@@ -549,7 +549,7 @@ test("Channels reads the connected Facebook page from the social accounts endpoi
   }));
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/channels");
-  const facebook = page.getByRole("region", { name: "Facebook Messenger", exact: true });
+  const facebook = page.getByRole("region", { name: "Messenger", exact: true });
   await expect(facebook.getByText("Settings saved", { exact: true })).toBeVisible();
   await expect(facebook.getByText("Bloom Studio", { exact: true })).toBeVisible();
 });

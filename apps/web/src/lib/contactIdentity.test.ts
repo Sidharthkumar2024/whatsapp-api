@@ -4,7 +4,7 @@ import { contactChannel, contactDisplayName, contactIdentityLabel } from "./cont
 describe("contact channel identity", () => {
   it.each([
     ["INSTAGRAM", "instagram:account:sender", "Instagram account"],
-    ["FACEBOOK", "facebook:page:sender", "Facebook Messenger account"],
+    ["FACEBOOK", "facebook:page:sender", "Messenger account"],
     ["WEBCHAT", "webchat:session", "Website visitor"],
     ["TELEGRAM", "telegram:bot:-12345", "Telegram chat"],
   ])("labels %s identifiers as channel identities rather than phone numbers", (channel, phoneNumber, label) => {

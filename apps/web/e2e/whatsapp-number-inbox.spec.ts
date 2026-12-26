@@ -1876,9 +1876,9 @@ test("A Messenger contact Meta has not named yet never shows its raw ID", async 
     json: { success: true, data: [{ ...conversation("facebook-thread", rawId, 1), channel: "FACEBOOK", contact: { id: "contact-raw", name: rawId, phoneNumber: rawId } }] },
   }));
   await page.goto("/inbox");
-  const row = page.getByRole("button", { name: /Facebook Messenger account/ }).first();
+  const row = page.getByRole("button", { name: /Messenger account/ }).first();
   await expect(row).toBeVisible();
   await row.click();
-  await expect(page.getByText("Facebook Messenger account").nth(1)).toBeVisible();
+  await expect(page.getByText("Messenger account").nth(1)).toBeVisible();
   await expect(page.locator("body")).not.toContainText("facebook:1000");
 });

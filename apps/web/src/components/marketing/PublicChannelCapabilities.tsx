@@ -6,13 +6,13 @@ import { Glyph, type GlyphSpec } from "./v3/Glyph";
 const channels: ReadonlyArray<{ name: string; glyph: GlyphSpec; description: string }> = [
   { name: "WhatsApp", glyph: { brand: "whatsapp" }, description: "Connect an eligible number through the official Cloud API. Your plan’s published connected-number allowance applies; Meta setup and messaging charges are separate." },
   { name: "Instagram", glyph: { brand: "instagram" }, description: "Connect the intended professional account and verify provider permissions. Check your account’s channel access before relying on DMs or comment automation." },
-  { name: "Facebook Messenger", glyph: { brand: "messenger" }, description: "Connect an authorized Facebook Page and verify messaging permissions. Saved settings and a successful live reply are separate checks." },
+  { name: "Messenger", glyph: { brand: "messenger" }, description: "Connect an authorized Facebook Page and verify messaging permissions. Saved settings and a successful live reply are separate checks." },
   { name: "Website live chat", glyph: { Icon: Globe, color: "#166534" }, description: "Create a widget in your business account and install it on your website. Test a visitor message to confirm the installation reaches your Inbox." },
 ];
 
 export function PublicChannelCapabilities() {
   const socialPending = isMetaPublicConnectPaused("social");
-  const visibleChannels = channels.filter(channel => !socialPending || !["Instagram", "Facebook Messenger"].includes(channel.name));
+  const visibleChannels = channels.filter(channel => !socialPending || !["Instagram", "Messenger"].includes(channel.name));
   return <section aria-labelledby="plan-channel-heading" className="border-y border-slate-200 bg-slate-50 px-4 py-14 sm:px-6 lg:px-8">
     <div className="mx-auto max-w-7xl">
       <h2 id="plan-channel-heading" className="text-3xl font-semibold tracking-tight text-slate-950">Channels and your plan</h2>

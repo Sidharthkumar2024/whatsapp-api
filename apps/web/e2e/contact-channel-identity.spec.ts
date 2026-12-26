@@ -30,7 +30,7 @@ async function fixture(page: Page, baseURL: string, channel: string, options: { 
   return { contact, sources };
 }
 
-for (const [channel, label] of [["INSTAGRAM", "Instagram account"], ["FACEBOOK", "Facebook Messenger account"], ["WEBCHAT", "Website visitor"], ["TELEGRAM", "Telegram chat"]]) {
+for (const [channel, label] of [["INSTAGRAM", "Instagram account"], ["FACEBOOK", "Messenger account"], ["WEBCHAT", "Website visitor"], ["TELEGRAM", "Telegram chat"]]) {
   test(`Contacts opens the permitted ${channel} conversation in its channel scope`, async ({ page, baseURL }) => {
     const { contact } = await fixture(page, baseURL!, channel);
     await page.goto("/contacts");

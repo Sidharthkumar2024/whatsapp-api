@@ -66,8 +66,8 @@ test("channels show branded saved settings, real setup actions and visible comme
   await showCustomerTools(page, baseURL!);
   await page.goto("/channels");
   await expect(page.getByRole("heading", { name: "Connected channels", exact: true })).toBeVisible();
-  for (const name of ["WhatsApp", "Instagram DMs", "Facebook Messenger"]) await expect(card(page, name).getByText("Settings saved", { exact: true })).toBeVisible();
-  await expect(card(page, "Facebook Messenger").getByText("Bloom Studio", { exact: true })).toBeVisible();
+  for (const name of ["WhatsApp", "Instagram DMs", "Messenger"]) await expect(card(page, name).getByText("Settings saved", { exact: true })).toBeVisible();
+  await expect(card(page, "Messenger").getByText("Bloom Studio", { exact: true })).toBeVisible();
   await expect(card(page, "Instagram DMs").getByText("@studio", { exact: true })).toBeVisible();
   await expect(card(page, "Website live chat").getByText("Installation not checked", { exact: true })).toBeVisible();
   await expect(card(page, "WhatsApp").getByText(/Meta sign-in is configured/)).toBeVisible();
@@ -99,10 +99,10 @@ test("incomplete saved tokens and expired credentials need attention rather than
     return true;
   } });
   await page.goto("/channels");
-  for (const name of ["WhatsApp", "Instagram DMs", "Facebook Messenger"]) await expect(card(page, name).getByText("Needs attention", { exact: true })).toBeVisible();
+  for (const name of ["WhatsApp", "Instagram DMs", "Messenger"]) await expect(card(page, name).getByText("Needs attention", { exact: true })).toBeVisible();
   await expect(card(page, "WhatsApp").getByText(/saved token has expired/)).toBeVisible();
   await expect(card(page, "WhatsApp").getByText(/Meta sign-in needs platform setup/)).toBeVisible();
-  await expect(card(page, "Facebook Messenger").getByText(/need to be connected again/)).toBeVisible();
+  await expect(card(page, "Messenger").getByText(/need to be connected again/)).toBeVisible();
   await expect(page.getByText("Connected", { exact: true })).toHaveCount(0);
 });
 
@@ -120,7 +120,7 @@ test("empty accounts provide actual setup links and do not imply web chat is ins
   await page.goto("/channels");
   await expect(page.getByRole("link", { name: "Set up WhatsApp", exact: true })).toBeVisible();
   await expect(card(page, "Instagram DMs").getByRole("button", { name: "Connect Instagram inbox now", exact: true })).toBeVisible();
-  await expect(card(page, "Facebook Messenger").getByRole("button", { name: "Connect Messenger now", exact: true })).toBeVisible();
+  await expect(card(page, "Messenger").getByRole("button", { name: "Connect Messenger now", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open publishing connections", exact: true })).toHaveCount(1);
   await expect(card(page, "Website live chat").getByText(/cannot confirm whether the script is installed/)).toBeVisible();
   // Nothing on the screen asks for an ID, a token or a webhook address.
@@ -143,7 +143,7 @@ test("independent channel checks survive a slow endpoint, show errors and recove
     }
   } });
   await page.goto("/channels");
-  await expect(card(page, "Facebook Messenger").getByText("Settings saved", { exact: true })).toBeVisible();
+  await expect(card(page, "Messenger").getByText("Settings saved", { exact: true })).toBeVisible();
   await expect(card(page, "WhatsApp").getByText("Checking settings", { exact: true })).toBeVisible();
   await expect(card(page, "Instagram DMs").getByRole("alert")).toContainText("does not mean your account was disconnected");
   await expect(page.getByRole("button", { name: "Checking channels…", exact: true })).toBeDisabled();

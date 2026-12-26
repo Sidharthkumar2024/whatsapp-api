@@ -7,7 +7,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check, ClipboardPaste, Download, FileSpreadsheet, FileUp, Layers, Link2, MessageCircle, Pencil, Plus, Search, Sheet, Trash2, Upload, X } from "lucide-react";
 import { Permissions } from "@nexaflow/shared";
 import { useAuth } from "../../src/hooks/useAuth";
-import { LEAD_SOURCE_LABELS, leadSourceLabel } from "../../src/lib/leadSource";
+import { LEAD_SOURCE_LABELS } from "../../src/lib/leadSource";
+import { LeadSourceChip } from "../../src/components/LeadSourceChip";
 import { DashboardShell } from "../../src/components/DashboardShell";
 import { ListPagination } from "../../src/components/ListPagination";
 import { api, ApiClientError, API_BASE, getBrowserAccessToken } from "../../src/lib/api";
@@ -464,9 +465,7 @@ function ContactsWorkspace({ initialSearch }: { initialSearch: string }) {
                 </td>
                 <td className="min-w-32 px-4 py-3">
                   {c.source ? (
-                    <span className={neutralRowChipClass}>
-                      <span className="min-w-0">{leadSourceLabel(c.source)}</span>
-                    </span>
+                    <LeadSourceChip source={c.source} className={rowChipClass} />
                   ) : (
                     <span className="text-slate-400">—</span>
                   )}

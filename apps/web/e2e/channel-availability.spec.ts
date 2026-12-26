@@ -55,7 +55,7 @@ test("disabled channels disappear from Inbox, header number tools and connection
   await expect(picker.locator("option")).toHaveText(["All channels", "Messenger"]);
   await expect(page.getByRole("button", { name: "WhatsApp numbers", exact: true })).toHaveCount(0);
   await page.goto("/channels");
-  await expect(page.getByRole("heading", { name: "Facebook Messenger", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Messenger", exact: true })).toBeVisible();
   for (const name of ["WhatsApp", "Instagram DMs", "Website live chat"]) await expect(page.getByRole("heading", { name, exact: true })).toHaveCount(0);
   expect(calls).not.toContain("/api/v1/instagram/account");
   expect(calls).not.toContain("/api/v1/whatsapp/config");

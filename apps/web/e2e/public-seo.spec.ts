@@ -118,7 +118,7 @@ test("public Pricing separates configured plan quotas from channel setup require
   await expect(page.getByText("Fixture Solo", { exact: true }).first()).toBeVisible();
   await expect(page.getByText(/1,234/).first()).toBeVisible();
   const channels = page.getByRole("region", { name: "Channels and your plan" });
-  for (const name of ["WhatsApp", "Instagram", "Facebook Messenger", "Website live chat"]) await expect(channels.getByRole("heading", { name, exact: true })).toBeVisible();
+  for (const name of ["WhatsApp", "Instagram", "Messenger", "Website live chat"]) await expect(channels.getByRole("heading", { name, exact: true })).toBeVisible();
   await expect(channels.getByText("Configuration required", { exact: true })).toHaveCount(4);
   await expect(channels.getByRole("heading", { name: "Telegram is unavailable" })).toBeVisible();
   await expect(channels.getByText(/catalog does not publish separate Instagram/)).toBeVisible();

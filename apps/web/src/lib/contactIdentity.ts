@@ -22,7 +22,7 @@ export function phoneLabel(phoneNumber: string | null | undefined, username?: st
 
 const SOCIAL_IDENTITIES = {
   INSTAGRAM: "Instagram account",
-  FACEBOOK: "Facebook Messenger account",
+  FACEBOOK: "Messenger account",
   WEBCHAT: "Website visitor",
   TELEGRAM: "Telegram chat",
 } as const;
