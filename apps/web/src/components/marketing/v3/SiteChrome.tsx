@@ -33,7 +33,7 @@ function FooterColumn({ title, links }: { title: string; links: ReadonlyArray<re
 
 export function SiteFooter() {
   return (
-  <footer className="border-t border-white/[0.06] bg-[#0a0a0b] px-4 pb-8 pt-16 text-white sm:px-6 lg:px-8">
+  <footer className="border-t border-white/[0.06] bg-[#0a0a0b] px-4 pb-24 pt-16 text-white sm:px-6 sm:pb-8 lg:px-8">
     <div className="mx-auto max-w-7xl">
       <div className="mb-9 flex flex-wrap items-center justify-between gap-5 rounded-2xl bg-white p-5 text-sm font-semibold text-[#172920]">
         <span className="text-xs uppercase tracking-widest text-[#456455]">Technology platforms</span>
