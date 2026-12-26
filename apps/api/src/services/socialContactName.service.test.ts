@@ -8,7 +8,7 @@ vi.mock("@nexaflow/db", () => ({
 vi.mock("../lib/tokenCrypto", () => ({ decryptTokenIfNeeded: (value: string) => value }));
 vi.mock("../lib/realtime", () => ({ emitToConversation: mocks.emit }));
 
-import { fillSocialContactName } from "./socialContactName.service";
+import { fillListedSocialContactNames, fillSocialContactName } from "./socialContactName.service";
 
 const input = { tenantId: "t1", channel: "FACEBOOK" as const, accountId: "PAGE", externalId: "USER", contactId: "c1", conversationId: "v1" };
 const reply = (body: unknown, ok = true) => ({ ok, json: async () => body });
@@ -49,5 +49,34 @@ describe("fillSocialContactName", () => {
     expect(await fillSocialContactName(input)).toBe(false);
     expect(await fillSocialContactName(input)).toBe(false);
     expect(mocks.update).not.toHaveBeenCalled();
+  });
+});
+
+describe("fillListedSocialContactNames", () => {
+  const chat = (id: string, name: string, phoneNumber = `instagram:IG:${id}`, channel = "INSTAGRAM") => ({ id: `v-${id}`, channel, contact: { id, name, phoneNumber } });
+  beforeEach(() => {
+    vi.clearAllMocks(); vi.stubGlobal("fetch", mocks.fetch);
+    mocks.contact.mockResolvedValue(null);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("looks up only unnamed Messenger and Instagram contacts, inside the workspace", () => {
+    fillListedSocialContactNames("t1", [
+      chat("a", "instagram:IG:a"), chat("b", "Messenger contact", "facebook:PAGE:b", "FACEBOOK"),
+      chat("c", "Asha"), chat("d", "+911", "+911", "WHATSAPP"), chat("e", "instagram:e", "instagram:e"),
+    ]);
+    expect(mocks.contact.mock.calls.map(([query]) => query.where)).toEqual([{ id: "a", tenantId: "t1" }, { id: "b", tenantId: "t1" }]);
+  });
+  it("waits ten minutes before trying the same contact again", () => {
+    const list = [chat("w", "Instagram contact")];
+    fillListedSocialContactNames("t1", list, 1_000);
+    fillListedSocialContactNames("t1", list, 300_000);
+    expect(mocks.contact).toHaveBeenCalledTimes(1);
+    fillListedSocialContactNames("t1", list, 700_000);
+    expect(mocks.contact).toHaveBeenCalledTimes(2);
+  });
+  it("starts at most five lookups for one list", () => {
+    fillListedSocialContactNames("t1", Array.from({ length: 9 }, (_, i) => chat(`m${i}`, "Instagram contact")));
+    expect(mocks.contact).toHaveBeenCalledTimes(5);
   });
 });

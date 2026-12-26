@@ -3729,6 +3729,14 @@ page while the button sits at the bottom, so nobody saw it.
   connection, no permission, rate limit, no network) stops the run, because every remaining template would fail the same way.
 - One run sends at most 100, Meta's hourly limit for new templates on one WhatsApp account.
 
+## ADR-167: Names for Messenger and Instagram chats saved earlier
+
+ADR-166 asks Meta for a name only when a new message arrives, so chats that
+already existed kept showing "Instagram account" or "Facebook Messenger
+account". Listing the inbox now starts the same lookup for unnamed contacts:
+at most five per request and once per contact in ten minutes for each API
+process. The list never waits for Meta, and a name the team typed is kept.
+
 ## ADR-166: Real names for Messenger and Instagram contacts
 
 **Date**: 2026-12-26

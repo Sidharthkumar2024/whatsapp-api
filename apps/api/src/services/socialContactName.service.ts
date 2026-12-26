@@ -49,3 +49,29 @@ export async function fillSocialContactName(input: SocialContactNameInput): Prom
     return count > 0;
   } catch { return false; }
 }
+
+const RETRY_AFTER_MS = 10 * 60_000;
+const lastTried = new Map<string, number>();
+
+interface ListedConversation { id: string; channel: string; contact: { id: string; name: string; phoneNumber: string } | null }
+
+/**
+ * ADR-167: chats saved before ADR-166, or whose first lookup failed, get their
+ * name when the inbox lists them. A few per request, and each contact at most
+ * once in ten minutes, so an unavailable profile never floods Meta.
+ */
+export function fillListedSocialContactNames(tenantId: string, conversations: ListedConversation[], now = Date.now()): void {
+  if (lastTried.size > 5_000) lastTried.clear();
+  let started = 0;
+  for (const { id, channel, contact } of conversations) {
+    if (started >= 5) return;
+    if (!contact || (channel !== "FACEBOOK" && channel !== "INSTAGRAM")) continue;
+    if (contact.name !== contact.phoneNumber && contact.name !== SOCIAL_CONTACT_LABEL[channel]) continue;
+    const [prefix, accountId, externalId, ...rest] = contact.phoneNumber.split(":");
+    if (prefix.toUpperCase() !== channel || !accountId || !externalId || rest.length) continue;
+    if (now - (lastTried.get(contact.id) ?? -Infinity) < RETRY_AFTER_MS) continue;
+    lastTried.set(contact.id, now);
+    started += 1;
+    void fillSocialContactName({ tenantId, channel, accountId, externalId, contactId: contact.id, conversationId: id });
+  }
+}

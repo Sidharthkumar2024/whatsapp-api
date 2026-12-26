@@ -1,3 +1,4 @@
+import { fillListedSocialContactNames } from "../services/socialContactName.service";
 import { queryBoolean } from "../lib/queryBoolean";
 import { getRedis } from "../lib/redis";
 import { sendWhatsAppReadReceipt } from "../services/whatsappReadReceipt.service";
@@ -415,6 +416,8 @@ router.get(
 
       const hasMore = items.length > q.limit;
       const page = hasMore ? items.slice(0, q.limit) : items;
+      // Not awaited: the inbox refreshes itself when a name arrives (ADR-167).
+      fillListedSocialContactNames(req.tenantId!, page);
       const unreadGroups = page.length
         ? await db.message.groupBy({
             by: ["conversationId"],
