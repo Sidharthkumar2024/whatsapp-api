@@ -15,6 +15,7 @@ import { DashboardShell } from "../../src/components/DashboardShell";
 import Link from "next/link";
 import Image from "next/image";
 import { api, ApiClientError } from "../../src/lib/api";
+import { reportConnected } from "../../src/lib/saveSignal";
 
 interface Connection {
   customerId: string;
@@ -161,6 +162,7 @@ export default function GoogleAdsPage() {
         .then((result) => setOauthReady(result.googleAds))
         .catch(() => setOauthReady(false));
       const outcome = new URLSearchParams(window.location.search).get("oauth");
+      if (outcome === "success") { reportConnected("Google Ads"); window.history.replaceState(null, "", window.location.pathname + window.location.hash); }
       if (outcome === "error") {
         setConnErr("Google authorization was cancelled or could not be completed.");
       }

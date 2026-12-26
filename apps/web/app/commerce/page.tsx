@@ -14,6 +14,7 @@ import { platformActorUiKey } from "../../src/lib/platformNavigation";
 import { CatalogProductViews, type CatalogProduct } from "./CatalogProductViews";
 import { CatalogPreferences } from "./CatalogPreferences";
 import { CommerceTabs } from "./CommerceTabs";
+import { reportConnected } from "../../src/lib/saveSignal";
 
 interface Catalog {
   id: string;
@@ -246,6 +247,7 @@ function CatalogWorkspace({ user, features, products: productAccess, signOut }: 
       setMetaCatalogId("");
       await loadCatalogs();
       setNotice("Meta catalog connected.");
+      reportConnected("Meta catalog");
     } catch (e) {
       setErr(e instanceof ApiClientError ? e.message : "Unable to connect the Meta catalog.");
     } finally {

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { CheckCircle2, AlertCircle, X } from "lucide-react";
-import { onSaveSignal, saveResultFor } from "../lib/saveSignal";
+import { onConnected, onSaveSignal, saveResultFor } from "../lib/saveSignal";
 
 /** A write counts as the result of a button press only when it starts this soon after it. */
 const PRESS_WINDOW_MS = 1500;
@@ -61,10 +61,14 @@ export function SaveToast() {
       }, SETTLE_MS);
     });
 
+    // The connected popup already says it worked; do not show a second message.
+    const stopConnected = onConnected(() => { window.clearTimeout(settle); active = null; setCard(null); });
+
     document.addEventListener("click", onPress, true);
     document.addEventListener("submit", onPress, true);
     return () => {
       stop();
+      stopConnected();
       window.clearTimeout(settle);
       document.removeEventListener("click", onPress, true);
       document.removeEventListener("submit", onPress, true);

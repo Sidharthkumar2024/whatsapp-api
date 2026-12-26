@@ -11,6 +11,7 @@ import { api, ApiClientError, assertBrowserSessionCurrent, captureBrowserSession
 import { launchMetaEmbeddedSignup } from "../../src/lib/metaEmbeddedSignup";
 import { useMetaSignupSetup } from "../../src/hooks/useMetaSignupSetup";
 import styles from "../../src/components/numbers/whatsappSetup.module.css";
+import { reportConnected } from "../../src/lib/saveSignal";
 
 interface WhatsAppConfig {
   wabaId: string | null;
@@ -216,6 +217,7 @@ export default function WhatsAppSettingsPage() {
           ? "WhatsApp account connected. Last step: register the number below. It stays pending at Meta until then."
           : "WhatsApp account connected. Webhook subscription needs a retry. Use Re-subscribe webhook below.");
       }
+      if (saved.webhookSubscribed && registered) reportConnected("WhatsApp", "Your number is ready to receive messages.");
       await loadConfig(attempt.signal);
       if (!attempt.signal.aborted) setConnectionRevision((revision) => revision + 1);
     } catch (error) {

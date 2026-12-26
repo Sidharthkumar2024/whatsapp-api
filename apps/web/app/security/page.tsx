@@ -14,6 +14,7 @@ import { DashboardShell } from "../../src/components/DashboardShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
 import { beginGoogleLink, getGoogleLoginAvailability } from "../../src/lib/googleLogin";
+import { reportConnected } from "../../src/lib/saveSignal";
 
 interface TwoFactorStatus {
   enabled: boolean;
@@ -201,7 +202,10 @@ export default function SecurityPage() {
     const url = new URL(window.location.href);
     const result = url.searchParams.get("google");
     if (!result) return;
-    if (result === "connected") setGoogleNotice("Google is connected. You can use it the next time you sign in.");
+    if (result === "connected") {
+      setGoogleNotice("Google is connected. You can use it the next time you sign in.");
+      reportConnected("Google", "You can use it the next time you sign in.");
+    }
     else if (GOOGLE_LINK_ERRORS[result]) setGoogleError(GOOGLE_LINK_ERRORS[result]);
     url.searchParams.delete("google");
     window.history.replaceState(null, "", url);

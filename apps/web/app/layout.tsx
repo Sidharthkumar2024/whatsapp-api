@@ -2,6 +2,7 @@ import { WorkspaceBoundary } from "../src/components/WorkspaceBoundary";
 import { WhatsAppCalling } from "../src/components/WhatsAppCalling";
 import { AuthRecoveryProvider } from "../src/components/AuthRecoveryProvider";
 import { SaveToast } from "../src/components/SaveToast";
+import { ConnectedPopup } from "../src/components/ConnectedPopup";
 import { HashTarget } from "../src/components/HashTarget";
 import type { Metadata } from "next";
 import "../src/globals.css";
@@ -73,7 +74,7 @@ export default function RootLayout({
       </head>
       <body className="h-full antialiased">
         <HashTarget />
-        <I18nProvider><AuthRecoveryProvider><WorkspaceBoundary>{children}</WorkspaceBoundary><WhatsAppCalling /><SaveToast /></AuthRecoveryProvider></I18nProvider>
+        <I18nProvider><AuthRecoveryProvider><WorkspaceBoundary>{children}</WorkspaceBoundary><WhatsAppCalling /><SaveToast /><ConnectedPopup /></AuthRecoveryProvider></I18nProvider>
       </body>
     </html>
   );

@@ -105,6 +105,11 @@ test("a returned grant requires explicit account selection before saving and ref
   await accountPicker(page).getByRole("button", { name: "Save selected account" }).click();
   await expect(accountPicker(page)).toHaveCount(0);
   await expect(connectRegion(page)).toContainText("Instagram publishing connection saved");
+  const popup = page.getByRole("dialog", { name: "Instagram publishing connected successfully" });
+  await expect(popup).toBeVisible();
+  await expect(page.locator("[data-save-toast] [data-tone]")).toHaveCount(0);
+  await popup.getByRole("button", { name: "Done" }).click();
+  await expect(popup).toHaveCount(0);
   await expect(page.getByRole("article").filter({ hasText: "@shop" })).toBeVisible();
   expect(f.writes).toEqual([{ path: `${endpoint}/attempts/${attemptId}/select`, body: { assetId: "asset-2" } }]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -207,4 +212,26 @@ test("messages connect from the channel card, and only that card continues the s
   await picker.getByRole("combobox").selectOption("asset-2");
   await picker.getByRole("button", { name: "Save selected account" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Instagram is connected" })).toBeVisible();
+});
+
+for (const [name, path, title] of [
+  ["LinkedIn", "/social?linkedin=connected", "LinkedIn connected successfully"],
+  ["YouTube", "/social?youtube=connected", "YouTube connected successfully"],
+] as const) test(`returning from ${name} shows one success popup that a reload does not repeat`, async ({ page, baseURL }) => {
+  await fixture(page, baseURL!);
+  await page.goto(path);
+  const popup = page.getByRole("dialog", { name: title });
+  await expect(popup).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(popup).toHaveCount(0);
+  await page.reload();
+  await expect(connectRegion(page)).toBeVisible();
+  await expect(popup).toHaveCount(0);
+});
+
+test("a failed or cancelled connection never shows the success popup", async ({ page, baseURL }) => {
+  await fixture(page, baseURL!, { status: "ERROR" });
+  await page.goto(`/social?metaConnect=${attemptId}`);
+  await expect(connectRegion(page).getByRole("alert")).toContainText("Meta sign-in was cancelled");
+  await expect(page.locator("[data-connected-popup]")).toHaveCount(0);
 });

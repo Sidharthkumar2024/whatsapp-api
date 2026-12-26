@@ -17,6 +17,7 @@ import { CommerceStarterPack } from "./CommerceStarterPack";
 import { ShiprocketShipmentBindings } from "./ShiprocketShipmentBindings";
 import { ConnectionEvents } from "./ConnectionEvents";
 import { ChairManagePacks } from "./ChairManagePacks";
+import { reportConnected } from "../../../src/lib/saveSignal";
 
 const apiBase = resolveApiBase();
 
@@ -255,9 +256,10 @@ export default function IntegrationsPage() {
     if (user) {
       void refresh();
       const outcome = new URLSearchParams(window.location.search).get("oauth");
+      if (outcome === "success") { reportConnected("Your account", "Open the connector to see its actions and any remaining setup."); window.history.replaceState(null, "", window.location.pathname); }
       if (outcome === "success") setNotice("Connection authorized. Open the connector to see its available actions and any remaining setup.");
       const store = new URLSearchParams(window.location.search).get("success");
-      if (store === "1") setNotice("Store approved. New orders will arrive here by themselves.");
+      if (store === "1") { setNotice("Store approved. New orders will arrive here by themselves."); reportConnected("Your store", "New orders will arrive here by themselves."); }
       if (store === "0") setError("The store did not approve the connection.");
       if (store !== null) window.history.replaceState(null, "", window.location.pathname);
       if (outcome === "error") setError("OAuth connection failed or was cancelled.");
@@ -350,6 +352,8 @@ export default function IntegrationsPage() {
           ? `Connection saved. Paste the signed webhook URL below into your ${connector?.name} admin and send a test delivery.`
           : `Connected "${created.label}".`,
       );
+      // A webhook connector still needs its address pasted at the provider.
+      if (!path && created.status === "CONNECTED") reportConnected(created.label);
       await refresh();
     } catch (e) {
       setError(e instanceof ApiClientError ? e.message : "Unable to connect.");

@@ -12,6 +12,7 @@ import { platformActorUiKey } from "../../src/lib/platformNavigation";
 import { ApiClientError } from "../../src/lib/api";
 import { telegramRequest, telegramError, telegramLocalDay, telegramLocalTime, telegramHistoryQuery, telegramSchedule, telegramStatus,
   type TelegramCapabilities, type TelegramConnections, type TelegramConnection, type TelegramDestination, type TelegramOutbound } from "../../src/lib/telegram";
+import { reportConnected } from "../../src/lib/saveSignal";
 
 const button = "nx-workspace-button min-h-10 px-4 py-2 text-sm";
 const primary = `${button} nx-workspace-button-primary`;
@@ -107,7 +108,7 @@ function TelegramWorkspace() {
     if (!canManage) return;
     const replaceExistingWebhook = replaceWebhookId === row.id;
     if (replaceExistingWebhook && !window.confirm("Replace this bot’s existing webhook with this workspace’s webhook? The other integration will stop receiving new updates.")) return;
-    void mutate<TelegramConnection>(`/connections/${row.id}/setup`, { revision: row.revision, replaceExistingWebhook }, result => { setReplaceWebhookId(null); setNotice(result.status === "ACTIVE" ? "Webhook installation confirmed. Ask a customer to message the bot to create an observed chat." : "Webhook installation was not confirmed. Check its status before retrying."); });
+    void mutate<TelegramConnection>(`/connections/${row.id}/setup`, { revision: row.revision, replaceExistingWebhook }, result => { setReplaceWebhookId(null); if (result.status === "ACTIVE") reportConnected("Telegram bot", "New messages will arrive in your inbox."); setNotice(result.status === "ACTIVE" ? "Webhook installation confirmed. Ask a customer to message the bot to create an observed chat." : "Webhook installation was not confirmed. Check its status before retrying."); });
   }
   function clearComposer() { setEditing(null); setBody(""); setScheduledAt(""); setMode("draft"); setAcknowledgedUnknownId(null); saveIdentity.current = null; }
   function saveMessage(event: FormEvent) {

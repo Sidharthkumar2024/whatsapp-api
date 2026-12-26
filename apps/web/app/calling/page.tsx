@@ -13,6 +13,7 @@ import { api, ApiClientError, AUTH_TOKEN_CHANGED_EVENT, browserSessionIsCurrent,
 import { CallRecords } from "./CallRecords";
 import { ACTIVE_CALL_STATUSES, CALL_STATUSES, callsCsv, filterCalls, type CallRecord } from "./call-log-view";
 import { plainWords } from "../../src/lib/utils";
+import { reportConnected } from "../../src/lib/saveSignal";
 
 const VIEWS = [
   { id: "monitor", label: "Live Monitor", icon: Radio },
@@ -217,6 +218,7 @@ function CallingWorkspace() {
       setTwilioLabel("");
       setTwilioSid("");
       setTwilioToken("");
+      reportConnected("Twilio Voice", "Add the inbound URL shown on this page in Twilio Console.");
       setNotice("Twilio Voice connected. Add the shown inbound URL in Twilio Console.");
       await refresh();
     } catch (e) {

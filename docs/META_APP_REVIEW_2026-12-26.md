@@ -63,7 +63,7 @@ real Meta sign-in; a mock-up is not acceptable.
 1. Super Admin, Platform settings, "Page and Instagram webhooks": Connect now.
 2. Super Admin, the business account, Features: turn on "Messenger and Instagram early access".
 3. The Facebook user who connects must have a role in the Meta app and full control of the Page. The owner is an administrator of both the app and the
-   "Nexadly" Page.
+   "Nexadly Technologies" Page.
 4. An Instagram business or creator account must be linked to that Page.
 5. A second Facebook and Instagram account to write from. It also needs a role in the app until Meta approves.
 

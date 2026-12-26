@@ -13,6 +13,7 @@ import { channelEnabled } from "../../src/lib/channelAvailability";
 import { SocialPublishingCalendar } from "./SocialPublishingCalendar";
 import { SocialPostViews, SocialPlatformPreview, SocialPostPreviewDialog, type SocialPost, type SocialPostDetail } from "./SocialPostViews";
 import { addCalendarDays, localDateKey, scheduledDateKey, scheduleForCalendarDay } from "./social-calendar";
+import { reportConnected } from "../../src/lib/saveSignal";
 
 interface Account {
   id: string;
@@ -293,7 +294,10 @@ function SocialWorkspace({ features, tenantId }: { features: Record<string, bool
     const url = new URL(window.location.href);
     const provider = Object.values(oauthProviders).find(({ path }) => /^(connected|error)$/.test(url.searchParams.get(path) ?? ""));
     if (!provider) return;
-    if (url.searchParams.get(provider.path) === "connected") setNotice(`${provider.label} ${provider.path === "youtube" ? "channel" : "profile"} connected.`);
+    if (url.searchParams.get(provider.path) === "connected") {
+      setNotice(`${provider.label} ${provider.path === "youtube" ? "channel" : "profile"} connected.`);
+      reportConnected(provider.label, "You can now publish and schedule posts.");
+    }
     else setError(`Could not connect ${provider.label}. Try again from Accounts.`);
     url.searchParams.delete(provider.path);
     window.history.replaceState(window.history.state, "", url);

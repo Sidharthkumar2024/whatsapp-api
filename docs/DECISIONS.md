@@ -3729,6 +3729,21 @@ page while the button sits at the bottom, so nobody saw it.
   connection, no permission, rate limit, no network) stops the run, because every remaining template would fail the same way.
 - One run sends at most 100, Meta's hourly limit for new templates on one WhatsApp account.
 
+## ADR-165: One success popup for every connected account
+
+**Date**: 2026-12-26
+
+**Problem.** Connecting Messenger showed only "Saved successfully", and Google Ads showed nothing after sign-in.
+
+**Decision.** `reportConnected(name, detail)` opens one shared popup (`ConnectedPopup`, mounted in the root layout): "Messenger
+connected successfully" with a Done button. Used for Messenger, Instagram, publishing accounts, WhatsApp numbers, Meta Ads,
+Google Ads, LinkedIn, YouTube, Telegram, Google sign-in, Twilio, the Meta catalog and integrations.
+
+**Rules.** Call it only after the connection is confirmed. A WhatsApp number that still needs its PIN, a webhook that must be
+pasted elsewhere, and a cancelled sign-in do not show it. The result is removed from the address, so a reload does not repeat it.
+
+---
+
 ## ADR-164: Early access to Messenger and Instagram for chosen accounts
 
 **Date**: 2026-12-26

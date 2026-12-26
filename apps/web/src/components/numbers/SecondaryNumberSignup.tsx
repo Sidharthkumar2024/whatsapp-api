@@ -5,6 +5,7 @@ import Link from "next/link";
 import { api, assertBrowserSessionCurrent, captureBrowserSession } from "../../lib/api";
 import { launchMetaEmbeddedSignup } from "../../lib/metaEmbeddedSignup";
 import { useMetaSignupSetup } from "../../hooks/useMetaSignupSetup";
+import { reportConnected } from "../../lib/saveSignal";
 
 type SignupResult = { id: string; webhookSubscribed: boolean; onBusinessApp?: boolean; registration?: "registered" | "needs_pin" | "retry"; registrationMessage?: string };
 type PhoneHealth = { status: "available" | "unavailable"; phoneStatus?: string | null };
@@ -51,7 +52,7 @@ export function SecondaryNumberSignup({ numberId, onConnected, disabled = false,
       if (controller.signal.aborted) return;
       // A number that stays in the Business app is already registered.
       const registered = result.onBusinessApp === true || result.registration === "registered" || health?.status === "available" && health.phoneStatus?.toUpperCase() === "CONNECTED";
-      if (numberId || registered) { dialog.current?.close(); onConnected({ ...result, registered }); }
+      if (numberId || registered) { dialog.current?.close(); confirmConnected(result, registered); onConnected({ ...result, registered }); }
       else { setUnregistered(result); setError(result.registrationMessage ?? ""); }
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Meta could not connect this number.");
@@ -62,10 +63,15 @@ export function SecondaryNumberSignup({ numberId, onConnected, disabled = false,
     }
   }
 
+  function confirmConnected(result: SignupResult, registered: boolean) {
+    if (registered && result.webhookSubscribed) reportConnected("WhatsApp number", "This number is ready to receive messages.");
+  }
+
   function finishRegistration(registered: boolean) {
     if (!unregistered) return;
     dialog.current?.close();
     setUnregistered(null); setPin(""); setError("");
+    confirmConnected(unregistered, registered);
     onConnected({ ...unregistered, registered });
   }
 

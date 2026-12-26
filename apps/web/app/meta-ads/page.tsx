@@ -24,6 +24,7 @@ import { api, ApiClientError, browserSessionIsCurrent, captureBrowserSession } f
 import { metaAdsAuthorizationUrl, waitForMetaAdsPopup } from "../../src/lib/metaAdsPopup";
 
 import { isMetaPublicConnectPaused, META_APPROVAL_PENDING_MESSAGE } from "../../src/lib/metaPublicAvailability";
+import { reportConnected } from "../../src/lib/saveSignal";
 
 interface AdAccountChoice { id: string; name: string; currency: string | null }
 interface Connection {
@@ -396,7 +397,7 @@ export default function MetaAdsPage() {
         .then((result) => setOauthReady(result.metaAds))
         .catch(() => setOauthReady(false));
       const outcome = new URLSearchParams(window.location.search).get("oauth");
-      if (outcome === "success") setConnErr(null);
+      if (outcome === "success") { setConnErr(null); reportConnected("Meta Ads"); window.history.replaceState(null, "", window.location.pathname + window.location.hash); }
       if (outcome === "choose") void loadChoices().catch(() => setConnErr("Could not load your ad accounts. Connect again."));
       if (outcome === "no-accounts") setConnErr("Meta returned no ad account for this login.");
       if (outcome === "error") {
@@ -445,6 +446,7 @@ export default function MetaAdsPage() {
       await api.post("/api/v1/ads-oauth/meta/accounts", { adAccountId });
       setChoices([]); setAdAccountId(""); setShowForm(false);
       setOauthNotice("Ad account connected.");
+      reportConnected("Meta Ads");
       await loadConnection();
     } catch (e) {
       setSaveErr(e instanceof ApiClientError ? e.message : "Could not save this ad account. Try again.");

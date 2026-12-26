@@ -38,3 +38,25 @@ export function saveResultFor(label: string): string | null {
   const words = label.replace(/\s+/g, " ").trim();
   return RESULTS.find(([pattern]) => pattern.test(words))?.[1] ?? null;
 }
+
+export interface ConnectedAccount { name: string; detail?: string }
+
+type ConnectedListener = (account: ConnectedAccount) => void;
+const connectedListeners = new Set<ConnectedListener>();
+let waiting: ConnectedAccount | null = null;
+
+/**
+ * Call once an account is really connected, never when a sign-in only started.
+ * A page can report while the app is still mounting after a provider redirect, so the last report waits for its popup.
+ */
+export function reportConnected(name: string, detail?: string): void {
+  const account = { name, detail };
+  if (!connectedListeners.size) { waiting = account; return; }
+  for (const listener of connectedListeners) listener(account);
+}
+
+export function onConnected(listener: ConnectedListener, replay = false): () => void {
+  connectedListeners.add(listener);
+  if (replay && waiting) { const account = waiting; waiting = null; listener(account); }
+  return () => { connectedListeners.delete(listener); };
+}

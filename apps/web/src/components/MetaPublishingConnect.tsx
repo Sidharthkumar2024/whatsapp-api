@@ -7,6 +7,7 @@ import { api, ApiClientError } from "../lib/api";
 import { metaAuthorizationUrl, metaConnectApi, metaPlatformLabel, validMetaAttemptId, type MetaConnectAttempt, type MetaPublishPlatform } from "../lib/metaConnect";
 
 import { isMetaPublicConnectPaused, META_APPROVAL_PENDING_MESSAGE } from "../lib/metaPublicAvailability";
+import { reportConnected } from "../lib/saveSignal";
 
 const button = "nx-workspace-button min-h-10 px-3";
 type Readiness = "loading" | "ready" | "missing" | "unavailable" | "approval_pending";
@@ -30,8 +31,6 @@ export function MetaPublishingConnect({ platforms, returnTo, purpose = "publish"
   const savedNotice = (platform: MetaPublishPlatform) => inbox
     ? `${platform === "FACEBOOK" ? "Messenger" : "Instagram"} is connected. New messages will arrive in your inbox. Send yourself one to check.`
     : `${metaPlatformLabel(platform)} publishing connection saved. Connect messages separately in Connected channels.`;
-  const savedNoticeRef = useRef(savedNotice);
-  useEffect(() => { savedNoticeRef.current = savedNotice; });
   const approvalPending = !preview && isMetaPublicConnectPaused("social");
   const { isCurrent, invalidated } = useScopedUiSession();
   const [readiness, setReadiness] = useState<Readiness>("loading");
@@ -42,6 +41,12 @@ export function MetaPublishingConnect({ platforms, returnTo, purpose = "publish"
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const confirmConnected = (platform: MetaPublishPlatform) => {
+    setNotice(savedNotice(platform));
+    reportConnected(inbox ? nameOf(platform) : `${metaPlatformLabel(platform)} publishing`, inbox ? "New messages will arrive in your inbox." : "You can now publish and schedule posts.");
+  };
+  const confirmConnectedRef = useRef(confirmConnected);
+  useEffect(() => { confirmConnectedRef.current = confirmConnected; });
   const activeRequest = useRef(false);
   const callbackHandled = useRef(false);
   const connectedCallback = useRef(onConnected);
@@ -99,7 +104,7 @@ export function MetaPublishingConnect({ platforms, returnTo, purpose = "publish"
         } else if (result.status === "CONNECTED") {
           setAttemptId(null);
           setAttempt(null);
-          setNotice(savedNoticeRef.current(result.platform));
+          confirmConnectedRef.current(result.platform);
           await connectedCallback.current();
         } else if (result.status === "ERROR") {
           setAttemptId(null);
@@ -144,7 +149,7 @@ export function MetaPublishingConnect({ platforms, returnTo, purpose = "publish"
       await api.post(`${metaConnectApi}/attempts/${encodeURIComponent(attemptId)}/select`, { assetId });
       if (!isCurrent()) return;
       setAttemptId(null); setAttempt(null); setAssetId("");
-      setNotice(savedNotice(attempt.platform));
+      confirmConnected(attempt.platform);
       try { await connectedCallback.current(); }
       catch { if (isCurrent()) setError("Connection saved, but the account list could not refresh. Reload this page to check it."); }
     } catch (cause) {

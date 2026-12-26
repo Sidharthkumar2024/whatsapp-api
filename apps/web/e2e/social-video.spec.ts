@@ -178,6 +178,7 @@ test("OAuth publishers expose only their supported destination and composer fiel
   enabled = true;
   await page.goto("/social?youtube=connected");
   await expect(page.getByRole("status").filter({ hasText: "YouTube channel connected." })).toBeVisible();
+  await page.getByRole("dialog", { name: "YouTube connected successfully" }).getByRole("button", { name: "Done" }).click();
   await connect.click();
   await expect(page.getByRole("alert").filter({ hasText: "Could not open a verified Google sign-in page." })).toBeVisible();
   expect(oauthStarts).toEqual(["POST"]);
