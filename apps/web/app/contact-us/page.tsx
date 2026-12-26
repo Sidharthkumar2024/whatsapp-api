@@ -3,7 +3,7 @@ import { customerPortalHref } from "../../src/lib/portalLinks";
 import { publicPageMetadata } from "../../src/lib/publicSeo";
 import { COMPANY_SUPPORT_PHONE, COMPANY_SUPPORT_PHONE_DISPLAY, COMPANY_SUPPORT_WHATSAPP_URL } from "../../src/lib/brand";
 
-export const metadata = publicPageMetadata("/contact-us", "Contact Nexadly", "Contact Nexadly about Nexadly business messaging, customer accounts, partner plans and implementation requirements.");
+export const metadata = publicPageMetadata("/contact-us", "Contact Nexadly sales and support", "Contact Nexadly about Nexadly business messaging, customer accounts, partner plans and implementation requirements.");
 
 export default function ContactUsPage() {
   return (

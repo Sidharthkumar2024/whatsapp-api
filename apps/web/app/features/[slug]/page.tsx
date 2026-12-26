@@ -20,7 +20,7 @@ import { publicPageMetadata } from "../../../src/lib/publicSeo";
 import { PublicBreadcrumbs } from "../../../src/components/marketing/PublicStructuredData";
 type FeatureSlug=keyof typeof featurePages;
 export function generateStaticParams(){return Object.keys(featurePages).map(slug=>({slug}));}
-export async function generateMetadata({params}:{params:Promise<{slug:string}>}){const{slug}=await params;const f=featurePages[slug as FeatureSlug];return f?publicPageMetadata(`/features/${slug}`,f.title,f.intro):{};}
+export async function generateMetadata({params}:{params:Promise<{slug:string}>}){const{slug}=await params;const f=featurePages[slug as FeatureSlug];return f?publicPageMetadata(`/features/${slug}`,f.title.length<16?`${f.title} for growing businesses`:f.title,f.intro):{};}
 export default async function FeaturePage({params}:{params:Promise<{slug:string}>}){
  const{slug}=await params;const feature=featurePages[slug as FeatureSlug];if(!feature)notFound();if(feature.status==="coming-soon")return <MarketingPageShell light><section className={styles.section}><div className={styles.inner}><p>Coming soon</p><h1 className="text-4xl font-bold">{feature.title}</h1><p className="my-5">{feature.intro}</p>{feature.bullets.map(line=><p key={line} className="mb-3">{line}</p>)}<div className="my-6"><ProductFilmButton label="Watch concept" slug={slug} title={feature.title}/></div><Link href="/features">All features →</Link></div></section><ClosingBand /></MarketingPageShell>;const related=(RELATED_FEATURES[slug]??["inbox","workflows","campaigns"]).filter(key=>key!==slug&&featurePages[key]);
  const screens=FEATURE_SCREENS[slug];

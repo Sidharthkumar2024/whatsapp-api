@@ -22,7 +22,9 @@ export function publicPageUrl(path: string): string {
 
 export function publicPageMetadata(path: string, title: string, description: string): Metadata {
   const url = publicPageUrl(path);
-  const sharedTitle = title.includes(PUBLIC_BRAND) ? title : `${title} · ${PUBLIC_BRAND}`;
+  const branded = title.includes(PUBLIC_BRAND) ? title : `${title} · ${PUBLIC_BRAND}`;
+  // Search results cut long titles, so a long one keeps its own words and drops the brand.
+  const sharedTitle = branded.length > 65 ? title : branded;
   const index = process.env.SITE_INDEXING !== "private";
   const image = publicPageUrl("/demos/nexadly-saas-tour-poster.jpg");
   return {

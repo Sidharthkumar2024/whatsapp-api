@@ -3729,6 +3729,21 @@ page while the button sits at the bottom, so nobody saw it.
   connection, no permission, rate limit, no network) stops the run, because every remaining template would fail the same way.
 - One run sends at most 100, Meta's hourly limit for new templates on one WhatsApp account.
 
+## ADR-169: Search pass over the public site
+
+**Date:** 26 December 2026
+
+- Every page in the sitemap was crawled (391 before). No broken links or repeated titles were found; the weak spot was the 221 template pages.
+- Each template page now has its own English-searchable title, a description made from its message, a facts table, its other languages and six
+  related templates in a circle, so each one is linked from another page (`src/lib/templatePages.ts`).
+- Templates whose wording repeats an earlier one stay open to visitors but are `noindex` and out of the sitemap.
+- A page title over 65 characters drops the brand name. Short guide summaries are completed in the description only.
+- Structured data: breadcrumbs on guides, templates and comparisons; `VideoObject` for films that are on the page; support phone and the
+  official social pages on the organization. No ratings or prices are marked up: we have no published ratings, and prices load from the live catalogue.
+- `/llms.txt` lists the main pages for assistants that read it. Google does not use it.
+- Live loading on a phone-size screen measured 1.7 to 2.4 seconds for the main content from India. Most of the wait is distance to the server,
+  which a CDN would shorten; that belongs to the later improvements plan.
+
 ## ADR-168: The chatbot trigger opens in a popup, one button per word
 
 **Date:** 26 December 2026

@@ -129,3 +129,27 @@ test("public Pricing separates configured plan quotas from channel setup require
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test("template pages describe themselves, link onward and repeat no wording in search", async ({ request }) => {
+  const html = await (await request.get("/template-library/support-case-assigned-hi")).text();
+  expect(html.match(/<title>([^<]+)<\/title>/)?.[1]).toContain("WhatsApp template in Hindi");
+  expect(html).toContain('href="/template-library/support-case-assigned"');
+  expect(html.match(/<h1\b/g)).toHaveLength(1);
+  const repeated = "/template-library/woocommerce-template-cod-confirmation";
+  expect(tagAttribute(await (await request.get(repeated)).text(), "meta", 'name="robots"', "content")).toContain("noindex");
+  expect(await (await request.get("/sitemap.xml")).text()).not.toContain(repeated);
+});
+
+test("films and the AI page list point at files and pages that exist", async ({ request }) => {
+  for (const path of ["/product-tour", "/learn/guide/templates"]) {
+    const html = await (await request.get(path)).text();
+    const video = [...html.matchAll(/<script\b[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)].map(match => JSON.parse(match[1])).find(value => value["@type"] === "VideoObject");
+    expect(video.duration, path).toMatch(/^PT\d+M\d+S$/);
+    for (const url of [video.contentUrl, video.thumbnailUrl[0]]) expect((await request.head(new URL(url).pathname)).status(), url).toBe(200);
+  }
+  const list = await request.get("/llms.txt");
+  expect(list.status()).toBe(200);
+  const paths = [...(await list.text()).matchAll(/\]\((https:[^)]+)\)/g)].map(match => new URL(match[1]).pathname);
+  expect(paths.length).toBeGreaterThan(20);
+  for (const path of paths) expect((await request.get(path)).status(), path).toBe(200);
+});
