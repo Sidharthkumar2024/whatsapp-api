@@ -1,5 +1,5 @@
 import { NEXADLY_ORIGINS } from "@nexaflow/shared";
-import { COMPANY_SUPPORT_PHONE, LEGAL_OPERATOR, PUBLIC_BRAND } from "../../lib/brand";
+import { COMPANY_SALES_PHONE, COMPANY_SUPPORT_PHONE, LEGAL_OPERATOR, PUBLIC_BRAND } from "../../lib/brand";
 import { NEXADLY_PUBLIC_SOCIALS } from "../../lib/publicBrandLinks";
 import { publicPageUrl, publicSiteOrigin } from "../../lib/publicSeo";
 
@@ -10,7 +10,7 @@ function JsonLd({ value }: { value: unknown }) {
 export function PublicSiteStructuredData() {
   const origin = publicSiteOrigin();
   return <JsonLd value={{ "@context": "https://schema.org", "@graph": [
-    { "@type": "Organization", "@id": `${origin}/#organization`, name: LEGAL_OPERATOR, url: NEXADLY_ORIGINS.home, logo: publicPageUrl("/brand/nexadly-mark.png"), alternateName: PUBLIC_BRAND, sameAs: Object.values(NEXADLY_PUBLIC_SOCIALS), contactPoint: { "@type": "ContactPoint", contactType: "customer support", telephone: COMPANY_SUPPORT_PHONE, areaServed: "IN", availableLanguage: ["en", "hi"] } },
+    { "@type": "Organization", "@id": `${origin}/#organization`, name: LEGAL_OPERATOR, url: NEXADLY_ORIGINS.home, logo: publicPageUrl("/brand/nexadly-mark.png"), alternateName: PUBLIC_BRAND, sameAs: Object.values(NEXADLY_PUBLIC_SOCIALS), contactPoint: [["sales", COMPANY_SALES_PHONE], ["customer support", COMPANY_SALES_PHONE], ["customer support", COMPANY_SUPPORT_PHONE]].map(([contactType, telephone]) => ({ "@type": "ContactPoint", contactType, telephone, areaServed: "IN", availableLanguage: ["en", "hi"] })) },
     { "@type": "WebSite", "@id": `${origin}/#website`, name: PUBLIC_BRAND, url: `${origin}/`, publisher: { "@id": `${origin}/#organization` }, inLanguage: "en-IN", description: "WhatsApp inbox, campaigns and configured customer automation for Shopify, WooCommerce and e-commerce teams." },
   ] }} />;
 }

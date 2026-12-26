@@ -10,7 +10,7 @@ import { PUBLIC_PRODUCTS } from "../../../content/products";
 import { COMPARISONS } from "../../../content/comparisons";
 import { PublicAppLinks } from "../PublicAppLinks";
 import { PublicLiveChat } from "../PublicLiveChat";
-import { COMPANY_BRAND, LEGAL_OPERATOR, PRODUCT_NAME } from "../../../lib/brand";
+import { COMPANY_BRAND, LEGAL_OPERATOR, PRODUCT_NAME, COMPANY_SALES_PHONE, COMPANY_SALES_PHONE_DISPLAY, COMPANY_SALES_WHATSAPP_URL, COMPANY_SUPPORT_PHONE, COMPANY_SUPPORT_PHONE_DISPLAY, COMPANY_SUPPORT_WHATSAPP_URL } from "../../../lib/brand";
 import { customerPortalHref, partnerPortalHref } from "../../../lib/portalLinks";
 
 /** The shared header exposes the same existing page inventories everywhere. */
@@ -39,7 +39,7 @@ export function SiteFooter() {
         <span className="text-xs uppercase tracking-widest text-[#456455]">Technology platforms</span>
         {[["integrations/meta","Meta"],["integrations/jio","Jio"],["ai-providers/openai","OpenAI"],["integrations/googlecloud","Google Cloud"],["integrations/shopify","Shopify Partner"]].map(([src,label])=><span className="inline-flex items-center gap-2" key={src}><img src={`/${src}.svg`} alt="" width="26" height="26" className="h-7 w-7 object-contain"/>{label}</span>)}
       </div>
-      <div className="flex flex-col justify-between gap-8 border-b border-white/10 pb-10 lg:flex-row lg:items-end"><div><Link href="/" className="inline-flex items-center gap-3"><PublicBrandLockup dark/></Link><p className="mt-4 max-w-xl text-sm leading-7 text-white/65">WhatsApp marketing, customer conversations and AI-assisted workflows, by {COMPANY_BRAND}.</p><p className="mt-4 text-sm text-white/75">Support: <a href="tel:+919355990081" className="underline underline-offset-4">+91 93559 90081</a> · <a href="https://wa.me/919355990081" className="underline underline-offset-4">WhatsApp</a></p></div><PublicAppLinks/></div>
+      <div className="flex flex-col justify-between gap-8 border-b border-white/10 pb-10 lg:flex-row lg:items-end"><div><Link href="/" className="inline-flex items-center gap-3"><PublicBrandLockup dark/></Link><p className="mt-4 max-w-xl text-sm leading-7 text-white/65">WhatsApp marketing, customer conversations and AI-assisted workflows, by {COMPANY_BRAND}.</p><p className="mt-4 text-sm text-white/75">Sales and support: <a href={`tel:${COMPANY_SALES_PHONE}`} className="font-semibold text-white underline underline-offset-4">{COMPANY_SALES_PHONE_DISPLAY}</a> · <a href={COMPANY_SALES_WHATSAPP_URL} className="underline underline-offset-4">WhatsApp</a></p><p className="mt-2 text-sm text-white/75">Product support: <a href={`tel:${COMPANY_SUPPORT_PHONE}`} className="underline underline-offset-4">{COMPANY_SUPPORT_PHONE_DISPLAY}</a> · <a href={COMPANY_SUPPORT_WHATSAPP_URL} className="underline underline-offset-4">WhatsApp</a></p></div><PublicAppLinks/></div>
       <div className="grid gap-9 pt-10 sm:grid-cols-2 lg:grid-cols-5">
         <FooterColumn title="Products" links={PUBLIC_PRODUCTS.map(p=>[p.title,`/platform-products/${p.slug}`] as const)}/>
         <FooterColumn title="Features" links={[["Shared inbox","/features/inbox"],["Campaigns","/features/campaigns"],["AI agents","/features/ai-agents"],["Chatbot builder","/features/workflows"],["WhatsApp forms","/features/forms"],["Templates","/features/templates"],["Commerce","/features/commerce"],["Calling Beta","/features/calling"],["All platform features","/features"]]}/>
