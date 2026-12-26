@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
@@ -31,6 +30,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { NexadlyLogo } from "./NexadlyLogo";
 import { api } from "../lib/api";
 import { PRODUCT_NAME } from "../lib/brand";
 import { ImpersonationBanner } from "./ImpersonationBanner";
@@ -137,11 +137,9 @@ function PartnerBrand({ logo, name }: { logo: string; name: string }) {
         <span className="nx-brand-orb inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white">
           <MessageCircle aria-hidden="true" className="h-4 w-4" />
         </span>
-      ) : (
-        <Image src="/brand/nexadly-mark.png" alt="" width={36} height={36} className="flex-none" />
-      )}
+      ) : null}
       <span className="flex min-w-0 flex-col leading-tight">
-        <span className="truncate text-[15px] font-extrabold tracking-[-0.03em]">{title}</span>
+        {title === PRODUCT_NAME && !logo ? <NexadlyLogo height={24} /> : <span className="truncate text-[15px] font-extrabold tracking-[-0.03em]">{title}</span>}
         {attribution && <span className="nx-mono truncate text-[8px] font-semibold opacity-75">{attribution}</span>}
       </span>
     </div>

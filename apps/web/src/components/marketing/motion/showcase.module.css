@@ -169,7 +169,7 @@
 }
 @media (max-width: 767px) {
   .galaxy { max-width: 460px; aspect-ratio: 1; }
-  .core { font-size: 0; } .core img { width: 11cqw; height: auto; }
+  .core img { width: 22cqw; height: auto; }
   .stage { border-radius: 26px; }
   .copy { gap: 22px; }
   .film { padding: 44px 16px 0; border-radius: 28px; }

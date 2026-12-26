@@ -3867,3 +3867,11 @@ name only.
 - **Long chats**: A chat opens at its newest message even when its rows are measured in parts. Someone reading older messages keeps their place when a customer writes, and a button shows how many new messages arrived.
 - **Screens**: The welcome steps show small pictures of the app. More holds settings and sign out, so the account menu no longer repeats what the tabs offer. Chats load as chat-shaped placeholders. A finished task shows a short confirmation.
 - **Release**: Version code 13, same package and preview signing key, so it installs over 0.2.11. The file must be in the download folder before the page that links to it goes live.
+
+## ADR-172: One N in the Nexadly logo
+
+- **Date**: 2026-12-26
+- **Status**: Accepted
+- **Context**: The ribbon mark stood beside the full name, so the logo read "N Nexadly", and pale rims showed around it on coloured surfaces.
+- **Decision**: The ribbon N is now the first letter of the name. `NexadlyLogo` serves dark letters on light surfaces and light letters in the dark theme. The mark alone stays for the collapsed sidebar, browser icon and app icon. White-label brands are unchanged.
+- **Consequences**: The Android app keeps its icon and typed name until its next release.

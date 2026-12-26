@@ -7,6 +7,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Building2, FileInput, Plug, Store, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, type CSSProperties } from "react";
+import { NexadlyLogo } from "../../NexadlyLogo";
 import { INTEGRATION_PAGES, integrationLogo } from "../../../content/integrationPages";
 import styles from "./showcase.module.css";
 import { useTurns } from "./useTurns";
@@ -61,7 +62,7 @@ export function IntegrationGalaxy() {
           <Link href={`/integration-library/${item.slug}`} aria-label={item.name}>{logo ? <Image src={logo} width={32} height={32} alt="" /> : <Icon aria-hidden="true" />}<span aria-hidden="true">{item.name}</span></Link>
         </li>;
       })}</ul>
-      <div className={styles.core}><Image src="/brand/nexadly-mark.png" width={48} height={48} alt="" /><span>Nexadly</span></div>
+      <div className={styles.core}><NexadlyLogo tone="dark" height={26} /></div>
     </div>
   </div>;
 }

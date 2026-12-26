@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
@@ -17,6 +16,7 @@ import {
   Target,
   type LucideIcon,
 } from "lucide-react";
+import { NexadlyLogo } from "./NexadlyLogo";
 import { api, browserSessionIsCurrent, captureBrowserSession } from "../lib/api";
 import { PRODUCT_NAME } from "../lib/brand";
 import { platformAppHref } from "../lib/platformOrigins";
@@ -51,9 +51,9 @@ function AgentBrand({ brand }: { brand: PartnerPortalBrand | null }) {
         <img src={logo} alt="" className="h-9 max-w-24 shrink-0 object-contain" />
       ) : brand ? (
         <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-[var(--ag-green-strong)] text-sm font-bold text-white">{brand.name.slice(0, 1).toUpperCase()}</span>
-      ) : <Image src="/brand/nexadly-mark.png" alt="" width={36} height={36} className="flex-none" />}
+      ) : null}
       <span className="flex min-w-0 flex-col leading-tight">
-        <span className="truncate text-[15px] font-extrabold tracking-[-0.03em] text-[var(--nx-text)]">{brand?.name ?? PRODUCT_NAME}</span>
+        {brand ? <span className="truncate text-[15px] font-extrabold tracking-[-0.03em] text-[var(--nx-text)]">{brand.name}</span> : <NexadlyLogo height={24} />}
         <span className="nx-mono truncate text-[8px] font-semibold text-[var(--nx-muted)]">Agent portal</span>
       </span>
     </div>

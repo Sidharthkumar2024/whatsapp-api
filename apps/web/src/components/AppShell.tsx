@@ -2,6 +2,7 @@
 
 import { useContext, type ComponentProps } from "react";
 import { BUSINESS_NAV_GROUPS } from "../lib/businessNavigation";
+import { NexadlyLogo } from "./NexadlyLogo";
 import { WorkspaceIdentity, workspaceIdentity } from "./WorkspaceIdentity";
 
 import Image from "next/image";
@@ -1408,12 +1409,10 @@ export function Sidebar({
         )}
       >
         <Link href={platformAppHref("/dashboard")} aria-label={`${PRODUCT_NAME} dashboard`} className="flex min-w-0 items-center gap-2.5">
-          <Image src="/brand/nexadly-mark.png" alt="" width={workspace ? 30 : 36} height={workspace ? 30 : 36} className="flex-none" />
+          {collapsed && <Image src="/brand/nexadly-mark.png" alt="" width={workspace ? 30 : 36} height={workspace ? 30 : 36} className="flex-none" />}
           {!collapsed && (
             <span className="flex min-w-0 flex-col leading-tight">
-              <span className={cn("truncate text-[15px] font-extrabold tracking-[-0.03em]", workspace ? "text-[#f0f8f3]" : "text-[#182333]")}>
-                {PRODUCT_NAME}
-              </span>
+              <NexadlyLogo height={24} />
               <span className={cn("truncate font-semibold", workspace ? "text-[10px] text-[#9bb8ac]" : "nx-mono text-[8px] text-[#8090a2]")}>
                 {user.role === "SUPER_ADMIN"
                   ? "Super Admin"
@@ -1644,9 +1643,8 @@ export function MobileDrawer({
             onClick={onClose}
             className="flex items-center gap-3"
           >
-            <Image src="/brand/nexadly-mark.png" alt="" width={workspace ? 30 : 36} height={workspace ? 30 : 36} />
             <span className="flex flex-col leading-tight">
-              <span className={cn("text-sm font-black", workspace ? "text-[#eff9f2]" : "text-[var(--nx-text)]")}>{PRODUCT_NAME}</span>
+              <NexadlyLogo height={24} />
               <span className={workspace ? "text-[10px] text-[#9bb8ac]" : "text-xs text-[#526274]"}>WhatsApp workspace</span>
             </span>
           </Link>
