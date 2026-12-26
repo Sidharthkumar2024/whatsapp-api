@@ -36,6 +36,10 @@ export interface CreateFollowUpTaskInput {
   notes?: string | null;
   contactId?: string | null;
   conversationId?: string | null;
+  /** Deal the task belongs to. The task also gets the deal's contact. */
+  leadId?: string | null;
+  /** Agents may only add tasks to deals they own. */
+  onlyLeadOwnerId?: string;
 }
 
 export interface ListFollowUpTaskFilters {
@@ -47,6 +51,7 @@ export interface ListFollowUpTaskFilters {
   /** Optional context filters. */
   contactId?: string;
   conversationId?: string;
+  leadId?: string;
   /**
    * If true and assigneeId is set, return *only* the caller's own
    * tasks regardless of statuses filter (used to scope AGENT-role
@@ -221,6 +226,16 @@ export async function createFollowUpTask(
     conversationId: input.conversationId,
   });
 
+  let contactId = input.contactId ?? null;
+  if (input.leadId) {
+    const deal = await prismaRead.lead.findFirst({
+      where: { id: input.leadId, tenantId: input.tenantId, ...(input.onlyLeadOwnerId ? { assigneeId: input.onlyLeadOwnerId } : {}) },
+      select: { contactId: true },
+    });
+    if (!deal) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Deal not found.");
+    contactId = deal.contactId;
+  }
+
   return prisma.followUpTask.create({
     data: {
       tenantId: input.tenantId,
@@ -229,8 +244,9 @@ export async function createFollowUpTask(
       dueAt,
       assigneeId: input.assigneeId,
       createdById: input.createdById,
-      contactId: input.contactId ?? null,
+      contactId,
       conversationId: input.conversationId ?? null,
+      ...(input.leadId ? { leadId: input.leadId } : {}),
     },
   });
 }
@@ -249,6 +265,7 @@ export async function listFollowUpTasks(
   if (filters.assigneeId) where.assigneeId = filters.assigneeId;
   if (filters.contactId) where.contactId = filters.contactId;
   if (filters.conversationId) where.conversationId = filters.conversationId;
+  if (filters.leadId) where.leadId = filters.leadId;
 
   return prismaRead.followUpTask.findMany({
     where,

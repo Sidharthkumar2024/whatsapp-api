@@ -31,6 +31,7 @@ export interface DealCard {
   stageEnteredAt: string | null;
   contact: { id: string; name: string; phoneNumber: string };
   assignee: { id: string; name: string } | null;
+  company?: { id: string; name: string } | null;
 }
 
 export interface BoardStage extends Stage {

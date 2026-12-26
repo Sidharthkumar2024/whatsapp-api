@@ -13,6 +13,7 @@ import { prisma, Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
+import { conversationAssignmentScope } from "../services/conversationAccess";
 import { requireFeature } from "../services/features.service";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import {
@@ -149,6 +150,7 @@ const dealCardSelect = {
   lostReason: true, createdAt: true, stageEnteredAt: true,
   contact: { select: { id: true, name: true, phoneNumber: true } },
   assignee: { select: { id: true, name: true } },
+  company: { select: { id: true, name: true } },
 } as const;
 
 pipelinesRouter.get("/:id/board", read, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
@@ -215,7 +217,14 @@ const dealBody = {
   dealTags: z.array(z.string().trim().min(1).max(40)).max(20),
   description: z.string().max(2000).nullable(),
   dealFields: z.record(z.string(), z.union([z.string().max(500), z.number(), z.null()])),
+  companyId: z.string().min(1).max(40).nullable(),
 };
+
+async function assertCompany(tenantId: string, companyId: string | null | undefined) {
+  if (!companyId) return;
+  const ok = await prisma.company.findFirst({ where: { id: companyId, tenantId }, select: { id: true } });
+  if (!ok) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Company not found.");
+}
 
 async function validFields(tenantId: string, values: Record<string, unknown> | undefined) {
   if (!values) return undefined;
@@ -239,11 +248,13 @@ dealsRouter.post("/", write, async (req: RequestWithAuth, res: Response, next: N
       ...dealBody,
       value: dealBody.value.optional(), assigneeId: dealBody.assigneeId.optional(), expectedCloseAt: dealBody.expectedCloseAt.optional(),
       dealTags: dealBody.dealTags.default([]), description: dealBody.description.optional(), dealFields: dealBody.dealFields.optional(),
+      companyId: dealBody.companyId.optional(),
       stageId: z.string().min(1).max(128).optional(),
     }).strict().parse(req.body);
     const tenantId = req.tenantId!;
-    const contact = await prisma.contact.findFirst({ where: { id: body.contactId, tenantId }, select: { id: true } });
+    const contact = await prisma.contact.findFirst({ where: { id: body.contactId, tenantId }, select: { id: true, companyId: true } });
     if (!contact) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Contact not found.");
+    await assertCompany(tenantId, body.companyId);
     // Agents own what they create.
     const assigneeId = req.userRole === "AGENT" ? req.userId! : body.assigneeId ?? req.userId!;
     await assertAssignee(tenantId, assigneeId);
@@ -259,6 +270,7 @@ dealsRouter.post("/", write, async (req: RequestWithAuth, res: Response, next: N
       const d = await tx.lead.create({
         data: {
           tenantId, contactId: contact.id, title: body.title, value: body.value ?? null, description: body.description ?? null,
+          companyId: body.companyId === undefined ? contact.companyId : body.companyId,
           assigneeId, pipelineId: stage.pipelineId, stageId: stage.id, stageEnteredAt: now, status: stage.status,
           probability: stage.winPercent / 100, expectedCloseAt: body.expectedCloseAt ? new Date(body.expectedCloseAt) : null,
           dealTags: body.dealTags, dealFields: fields as Prisma.InputJsonValue | undefined,
@@ -283,6 +295,7 @@ dealsRouter.get("/:id", read, async (req: RequestWithAuth, res: Response, next: 
       include: {
         contact: { select: { id: true, name: true, phoneNumber: true } },
         assignee: { select: { id: true, name: true } },
+        company: { select: { id: true, name: true } },
         stage: true,
         activities: { orderBy: { createdAt: "desc" }, take: 100 },
       },
@@ -298,25 +311,75 @@ dealsRouter.get("/:id", read, async (req: RequestWithAuth, res: Response, next: 
   } catch (err) { next(err); }
 });
 
+/**
+ * What surrounds a deal: the contact's latest chat, calls, follow-ups and other
+ * deals. The chat and calls follow the Inbox access rules of the caller.
+ */
+dealsRouter.get("/:id/context", read, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
+  try {
+    const tenantId = req.tenantId!;
+    const deal = await prisma.lead.findFirst({ where: { id: req.params.id, tenantId, ...ownScope(req) }, select: { id: true, contactId: true } });
+    if (!deal) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Deal not found.");
+    const mayReadChats = !req.customRole || req.customRole.permissions.includes(Permissions.CONVERSATION_READ);
+    const [conversation, tasks, otherDeals] = await Promise.all([
+      mayReadChats
+        ? prisma.conversation.findFirst({
+          where: { tenantId, contactId: deal.contactId, ...conversationAssignmentScope(req.userRole, req.userId, req.customRole) },
+          orderBy: { lastMessageAt: { sort: "desc", nulls: "last" } },
+          select: {
+            id: true, channel: true, lastInboundAt: true,
+            messages: {
+              where: { hiddenInInbox: false }, orderBy: { createdAt: "desc" }, take: 20,
+              select: { id: true, direction: true, status: true, content: true, mediaType: true, createdAt: true },
+            },
+          },
+        })
+        : null,
+      prisma.followUpTask.findMany({
+        where: { tenantId, leadId: deal.id, status: { not: "CANCELLED" }, ...(req.userRole === "AGENT" ? { assigneeId: req.userId ?? "" } : {}) },
+        orderBy: [{ status: "asc" }, { dueAt: "asc" }], take: 50,
+        select: { id: true, title: true, status: true, dueAt: true, assignee: { select: { id: true, name: true } } },
+      }),
+      prisma.lead.findMany({
+        where: { tenantId, contactId: deal.contactId, id: { not: deal.id }, ...ownScope(req) },
+        orderBy: { updatedAt: "desc" }, take: 10,
+        select: { id: true, title: true, value: true, stage: { select: { name: true, color: true } } },
+      }),
+    ]);
+    const calls = conversation || (mayReadChats && req.userRole !== "AGENT" && !req.customRole)
+      ? await prisma.callLog.findMany({
+        where: { tenantId, contactId: deal.contactId }, orderBy: { createdAt: "desc" }, take: 10,
+        select: { id: true, direction: true, status: true, durationSeconds: true, aiSummary: true, startedAt: true, createdAt: true },
+      })
+      : [];
+    res.json({ success: true, data: {
+      conversation: conversation && { ...conversation, messages: [...conversation.messages].reverse() },
+      calls, tasks, otherDeals,
+    } });
+  } catch (err) { next(err); }
+});
+
 dealsRouter.patch("/:id", write, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
     const body = z.object({
       title: dealBody.title.optional(), value: dealBody.value.optional(), assigneeId: dealBody.assigneeId.optional(),
       expectedCloseAt: dealBody.expectedCloseAt.optional(), dealTags: dealBody.dealTags.optional(),
       description: dealBody.description.optional(), dealFields: dealBody.dealFields.optional(),
+      companyId: dealBody.companyId.optional(),
     }).strict().parse(req.body);
     const tenantId = req.tenantId!;
     const existing = await prisma.lead.findFirst({ where: { id: req.params.id, tenantId, ...ownScope(req) } });
     if (!existing) throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Deal not found.");
     if (req.userRole === "AGENT" && body.assigneeId !== undefined) throw new ApiError(ErrorCodes.FORBIDDEN, 403, "Agents can't change a deal's owner.");
     if (body.assigneeId) await assertAssignee(tenantId, body.assigneeId);
+    await assertCompany(tenantId, body.companyId);
     const fields = await validFields(tenantId, body.dealFields);
     const updated = await prisma.$transaction(async (tx) => {
       const u = await tx.lead.update({
         where: { id: existing.id },
         data: {
           title: body.title, value: body.value, description: body.description, dealTags: body.dealTags,
-          assigneeId: body.assigneeId,
+          assigneeId: body.assigneeId, companyId: body.companyId,
           expectedCloseAt: body.expectedCloseAt === undefined ? undefined : body.expectedCloseAt ? new Date(body.expectedCloseAt) : null,
           dealFields: fields ? ({ ...((existing.dealFields as object) ?? {}), ...fields } as Prisma.InputJsonValue) : undefined,
         },

@@ -43,6 +43,7 @@ const createSchema = z.object({
   notes: z.string().max(4000).optional().nullable(),
   contactId: z.string().min(1).optional().nullable(),
   conversationId: z.string().min(1).optional().nullable(),
+  leadId: z.string().min(1).optional().nullable(),
 });
 
 const listQuerySchema = z.object({
@@ -63,6 +64,7 @@ const listQuerySchema = z.object({
     }),
   contactId: z.string().min(1).optional(),
   conversationId: z.string().min(1).optional(),
+  leadId: z.string().min(1).optional(),
   limit: z
     .string()
     .optional()
@@ -112,6 +114,8 @@ router.post(
         notes: body.notes ?? null,
         contactId: body.contactId ?? null,
         conversationId: body.conversationId ?? null,
+        leadId: body.leadId ?? null,
+        onlyLeadOwnerId: pin,
       });
 
       const meta = extractRequestMeta(req);
@@ -152,6 +156,7 @@ router.get(
         statuses: query.statuses,
         contactId: query.contactId,
         conversationId: query.conversationId,
+        leadId: query.leadId,
         limit: query.limit,
       });
       res.json({ success: true, data: tasks });

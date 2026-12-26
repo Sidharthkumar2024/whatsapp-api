@@ -24,6 +24,8 @@ export interface FollowUpComposerProps {
   contactId?: string | null;
   /** Preloaded conversation link. */
   conversationId?: string | null;
+  /** Deal the task belongs to; the server links the deal's contact. */
+  leadId?: string | null;
   /** Visible badge for context — e.g. customer name. Optional. */
   contextLabel?: string;
   /** Optional list of agents for the picker (passed by /follow-ups). */
@@ -53,6 +55,7 @@ export function FollowUpComposer(props: FollowUpComposerProps) {
     userName,
     contactId,
     conversationId,
+    leadId,
     contextLabel,
     agents: agentsProp,
   } = props;
@@ -115,6 +118,7 @@ export function FollowUpComposer(props: FollowUpComposerProps) {
       }
       if (contactId) body.contactId = contactId;
       if (conversationId) body.conversationId = conversationId;
+      if (leadId) body.leadId = leadId;
       await api.post("/api/v1/follow-up-tasks", body);
       onCreated?.();
       onClose();

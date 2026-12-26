@@ -25,6 +25,7 @@ export const BUSINESS_NAV_GROUPS = [
       { href: "/dashboard/contacts", label: "Contacts" },
       { href: "/contact-groups", label: "Contact groups" },
       { href: "/pipelines", label: "Sales pipeline" },
+      { href: "/companies", label: "Companies" },
       { href: "/appointments", label: "Appointments" },
       { href: "/follow-ups", label: "Follow-ups" },
       { href: "/cdp", label: "Customer data" },

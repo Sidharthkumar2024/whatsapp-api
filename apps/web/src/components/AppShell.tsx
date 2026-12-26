@@ -638,6 +638,12 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
         roles: BUSINESS_ROLES,
       },
       {
+        href: "/companies",
+        label: "Companies",
+        icon: Building2,
+        roles: BUSINESS_ROLES,
+      },
+      {
         href: "/appointments",
         label: "Appointments",
         icon: CalendarDays,

@@ -5,24 +5,27 @@
 
 import { phoneLabel } from "../../lib/contactIdentity";
 import { useCallback, useEffect, useState } from "react";
-import { MessageSquare, Trash2, X } from "lucide-react";
+import Link from "next/link";
+import { Maximize2, MessageSquare, Trash2, X } from "lucide-react";
 import { api, ApiClientError } from "../../lib/api";
 import { modalProps } from "../../lib/modalProps";
+import { CompanyPicker, type CompanyRef } from "../crm/CompanyPicker";
 import { LOST_REASONS, inr, type DealField, type Member, type Pipeline } from "./types";
 
-interface Activity { id: string; kind: string; fromStageId: string | null; toStageId: string | null; note: string | null; actorType: string; actorUserId: string | null; createdAt: string }
-interface Deal {
+export interface DealActivity { id: string; kind: string; fromStageId: string | null; toStageId: string | null; note: string | null; actorType: string; actorUserId: string | null; createdAt: string }
+export interface DealDetails {
   id: string; title: string; value: number | null; description: string | null; assigneeId: string | null;
   expectedCloseAt: string | null; dealTags: string[]; dealFields: Record<string, string | number | null> | null;
   stageId: string | null; status: string; lostReason: string | null;
   contact: { id: string; name: string; phoneNumber: string };
   assignee: { id: string; name: string } | null;
-  activities: Activity[]; stageNames: Record<string, string>; userNames: Record<string, string>;
+  company: CompanyRef | null;
+  activities: DealActivity[]; stageNames: Record<string, string>; userNames: Record<string, string>;
 }
 
 const input = "nx-workspace-field mt-2 min-h-11 w-full rounded-lg";
 
-function describe(a: Activity, d: Deal): string {
+export function describeActivity(a: DealActivity, d: DealDetails): string {
   const to = a.toStageId ? d.stageNames[a.toStageId] ?? "a stage" : "";
   switch (a.kind) {
     case "created": return `Created in ${to}`;
@@ -37,12 +40,13 @@ function describe(a: Activity, d: Deal): string {
   }
 }
 
-export function DealPanel({ dealId, pipelines, fields, members, canAssign, onClose, onChanged }: {
+export function DealPanel({ dealId, pipelines, fields, members, canAssign, onClose, onChanged, onDeleted, fullPageLink = true }: {
   dealId: string; pipelines: Pipeline[]; fields: DealField[]; members: Member[]; canAssign: boolean;
-  onClose: () => void; onChanged: () => void;
+  onClose: () => void; onChanged: () => void; onDeleted?: () => void; fullPageLink?: boolean;
 }) {
-  const [deal, setDeal] = useState<Deal | null>(null);
+  const [deal, setDeal] = useState<DealDetails | null>(null);
   const [form, setForm] = useState<Record<string, unknown>>({});
+  const [company, setCompany] = useState<CompanyRef | null>(null);
   const [note, setNote] = useState("");
   const [lostFor, setLostFor] = useState<string | null>(null);
   const [lostReason, setLostReason] = useState("");
@@ -51,8 +55,9 @@ export function DealPanel({ dealId, pipelines, fields, members, canAssign, onClo
 
   const load = useCallback(async () => {
     try {
-      const d = await api.get<Deal>(`/api/v1/deals/${dealId}`);
+      const d = await api.get<DealDetails>(`/api/v1/deals/${dealId}`);
       setDeal(d);
+      setCompany(d.company);
       setForm({
         title: d.title, value: d.value ?? "", assigneeId: d.assigneeId ?? "", expectedCloseAt: d.expectedCloseAt?.slice(0, 10) ?? "",
         dealTags: d.dealTags.join(", "), description: d.description ?? "", ...Object.fromEntries(fields.map((f) => [`f_${f.key}`, d.dealFields?.[f.key] ?? ""])),
@@ -73,6 +78,7 @@ export function DealPanel({ dealId, pipelines, fields, members, canAssign, onClo
         expectedCloseAt: form.expectedCloseAt ? String(form.expectedCloseAt) : null,
         dealTags: String(form.dealTags).split(",").map((t) => t.trim()).filter(Boolean),
         description: String(form.description).trim() || null,
+        companyId: company?.id ?? null,
         ...(fields.length ? { dealFields: Object.fromEntries(fields.map((f) => [f.key, form[`f_${f.key}`] === "" ? null : form[`f_${f.key}`] as string])) } : {}),
       });
       await load(); onChanged();
@@ -109,6 +115,7 @@ export function DealPanel({ dealId, pipelines, fields, members, canAssign, onClo
     setErr(null);
     try {
       await api.delete(`/api/v1/deals/${dealId}`);
+      if (onDeleted) { onDeleted(); return; }
       onChanged();
       onClose();
     } catch (error) {
@@ -172,6 +179,7 @@ export function DealPanel({ dealId, pipelines, fields, members, canAssign, onClo
                 </select>
               </label>
             )}
+            <div className="col-span-2 text-xs font-semibold text-[var(--nx-muted)]">Company<CompanyPicker value={company} onChange={setCompany} disabled={busy} /></div>
             <label className="col-span-2 block text-xs font-semibold text-[var(--nx-muted)]">Tags (comma)<input value={String(form.dealTags ?? "")} onChange={(e) => set("dealTags", e.target.value)} className={input} /></label>
             {fields.map((f) => (
               <label key={f.key} className="block text-xs font-semibold text-[var(--nx-muted)]">{f.label}
@@ -197,7 +205,7 @@ export function DealPanel({ dealId, pipelines, fields, members, canAssign, onClo
             <ol className="mt-3 space-y-2">
               {deal.activities.map((a) => (
                 <li key={a.id} className="text-sm">
-                  <p className="text-[var(--nx-text)]">{describe(a, deal)}</p>
+                  <p className="text-[var(--nx-text)]">{describeActivity(a, deal)}</p>
                   <p className="text-xs text-[var(--nx-muted)]">
                     {new Date(a.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })} ·{" "}
                     {a.actorType === "user" ? (a.actorUserId ? deal.userNames[a.actorUserId] ?? "Team" : "Team") : a.actorType === "api" ? "API" : "Automation"}
@@ -211,6 +219,7 @@ export function DealPanel({ dealId, pipelines, fields, members, canAssign, onClo
       )}
       {deal && <footer className="flex flex-wrap items-center gap-2 border-t border-[var(--nx-border)] p-4">
         <a href={`/dashboard/inbox?contact=${deal.contact.id}`} className="nx-workspace-button min-h-10"><MessageSquare size={16} aria-hidden="true" /> Open chat</a>
+        {fullPageLink && <Link href={`/deals/${deal.id}`} className="nx-workspace-button min-h-10"><Maximize2 size={16} aria-hidden="true" /> Full page</Link>}
         {canAssign && <button type="button" disabled={busy} onClick={() => void remove()} className="nx-workspace-button nx-action-danger min-h-10"><Trash2 size={16} aria-hidden="true" /> Delete</button>}
         <button type="button" onClick={onClose} className="nx-workspace-button ms-auto min-h-10">Close</button>
         <button type="button" disabled={busy} onClick={() => void save()} className="nx-workspace-button nx-workspace-button-primary min-h-10">{busy ? "Saving…" : "Save"}</button>

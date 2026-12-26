@@ -334,7 +334,7 @@ function DealCardView({ deal, onOpen, onDrag }: { deal: DealCard; onOpen: () => 
       className="cursor-grab rounded-xl border border-[var(--nx-border)] bg-[var(--nx-surface)] p-2.5 shadow-sm active:cursor-grabbing">
       <button type="button" onClick={onOpen} className="block w-full text-left">
         <p className="text-sm font-semibold text-[var(--nx-text)]">{deal.title}</p>
-        <p className="text-xs text-[var(--nx-muted)]">{deal.contact.name}</p>
+        <p className="text-xs text-[var(--nx-muted)]">{deal.contact.name}{deal.company ? ` · ${deal.company.name}` : ""}</p>
         <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-[var(--nx-muted)]">
           <span className="font-medium text-[var(--nx-text)]">{inr(deal.value)}</span>
           {deal.expectedCloseAt && <span className={overdue ? "font-semibold text-red-700" : ""}>{shortDate(deal.expectedCloseAt)}</span>}

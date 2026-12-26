@@ -908,12 +908,12 @@ export function WhatsAppInbox({
     }
   }
 
-  const [dealNotice, setDealNotice] = useState<{ conversationId: string; text: string } | null>(null);
+  const [dealNotice, setDealNotice] = useState<{ conversationId: string; text: string; dealId?: string } | null>(null);
   async function createDealFromChat(conversationId: string, contact: { id: string; name: string }) {
     setChatbotUpdateId(conversationId);
     try {
-      await api.post("/api/v1/deals", { title: contact.name || "New deal", contactId: contact.id });
-      setDealNotice({ conversationId, text: "Deal created in your sales pipeline." });
+      const deal = await api.post<{ id: string }>("/api/v1/deals", { title: contact.name || "New deal", contactId: contact.id });
+      setDealNotice({ conversationId, text: "Deal created in your sales pipeline.", dealId: deal.id });
     } catch (cause) {
       setDealNotice({ conversationId, text: cause instanceof Error ? cause.message : "Could not create the deal." });
     } finally {
@@ -2718,7 +2718,7 @@ export function WhatsAppInbox({
               )}
               {thread && dealNotice?.conversationId === thread.id && (
                 <p role="status" className="flex flex-wrap items-center gap-2 text-xs text-[#54656f] dark:text-[#8696a0]">
-                  {dealNotice.text} <a href="/pipelines" className={INBOX_ACTION_BUTTON}>Open pipeline</a>
+                  {dealNotice.text} <a href={dealNotice.dealId ? `/deals/${dealNotice.dealId}` : "/pipelines"} className={INBOX_ACTION_BUTTON}>{dealNotice.dealId ? "Open deal" : "Open pipeline"}</a>
                 </p>
               )}
             </div>

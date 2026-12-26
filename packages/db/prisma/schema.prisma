@@ -301,6 +301,7 @@ model Tenant {
   branding                        Branding?
   partnerSmtpConfig               PartnerSmtpConfig?    @relation("PartnerSmtpConfig")
   pipelines                       Pipeline[]
+  companies                       Company[]
   demoTenant                      DemoTenant?
   createdDemos                    DemoTenant[]                     @relation("DemoCreatedBy")
   supportTickets                  SupportTicket[]
@@ -1805,6 +1806,8 @@ model Contact {
   // Relations
   conversations   Conversation[]
   leads           Lead[]
+  companyId       String?
+  company         Company?       @relation(fields: [companyId], references: [id], onDelete: SetNull)
   appointments    Appointment[]
   dripEnrollments DripEnrollment[]
   retentionScores ContactRetentionScore[]
@@ -1823,6 +1826,7 @@ model Contact {
   @@index([source])
   @@index([tenantId, channel])
   @@index([tenantId, mergedIntoId])
+  @@index([tenantId, companyId])
 }
 
 // NPS survey responses (Phase C). One row per captured 0–10 score. The
@@ -1914,11 +1918,15 @@ model Lead {
   /// Values for the tenant's DealField definitions, keyed by DealField.key.
   dealFields      Json?
   activities      LeadActivity[]
+  companyId       String?
+  company         Company?       @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  followUpTasks   FollowUpTask[]
 
   @@unique([tenantId, metaLeadId])
   @@index([tenantId])
   @@index([contactId])
   @@index([tenantId, pipelineId, stageId])
+  @@index([tenantId, companyId])
   @@index([status])
   @@index([assigneeId])
   @@index([followUpStatus])
@@ -1976,6 +1984,28 @@ model DealField {
 }
 
 /// Deal timeline: created, stage moves, won/lost/reopened, owner changes, notes.
+/// A business the team sells to. Its people are Contacts, its deals are Leads.
+model Company {
+  id          String   @id @default(cuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name        String
+  phoneNumber String?
+  email       String?
+  website     String?
+  industry    String?
+  address     String?
+  gstin       String?
+  notes       String?
+  contacts    Contact[]
+  leads       Lead[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId, name])
+  @@index([tenantId, updatedAt])
+}
+
 model LeadActivity {
   id          String   @id @default(cuid())
   tenantId    String
@@ -2033,6 +2063,9 @@ model FollowUpTask {
   conversationId String?
   conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
 
+  leadId         String?
+  lead           Lead?         @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
   completedAt DateTime?
   cancelledAt DateTime?
 
@@ -2043,6 +2076,7 @@ model FollowUpTask {
   @@index([assigneeId, status, dueAt])
   @@index([contactId])
   @@index([conversationId])
+  @@index([leadId])
 }
 
 // ============================================================================
