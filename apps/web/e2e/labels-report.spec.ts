@@ -44,7 +44,7 @@ test("Labels report preserves configured colors, readable mobile chips and recov
   expect(await page.locator("body").evaluate((body) => body.scrollWidth)).toBeLessThanOrEqual(320);
 
   await page.getByRole("button", { name: "Open menu", exact: true }).click();
-  await page.getByRole("button", { name: "Light", exact: true }).click();
+  await page.getByRole("switch", { name: "Dark mode", exact: true }).filter({ visible: true }).last().setChecked(false);
   await page.getByRole("button", { name: "Close menu", exact: true }).click();
   await expect(chip).toHaveCSS("background-color", "rgb(250, 250, 250)");
   await expect(swatch).toHaveCSS("background-color", "rgb(255, 221, 0)");

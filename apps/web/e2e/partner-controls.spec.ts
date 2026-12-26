@@ -264,8 +264,7 @@ test("purchase and domain alerts remain readable in light and dark appearances",
     await page.goto("/partner/plan");
     for (const appearance of ["Light", "Dark"]) {
       await test.step(`${appearance} · domain ${asleep ? "paused" : "pause warning"}`, async () => {
-        await page.getByRole("button", { name: "Appearance", exact: true }).click();
-        await page.getByRole("button", { name: appearance, exact: true }).click();
+        await page.getByRole("switch", { name: "Dark mode", exact: true }).setChecked(appearance === "Dark");
         await expect(page.locator(".nx-partner-shell")).toHaveAttribute("data-portal-appearance", appearance.toLowerCase());
         const fee = page.getByRole("region", { name: "Tier fee · ₹200 per 12 months" });
         await expectReadableHeading(fee.getByRole("heading"));

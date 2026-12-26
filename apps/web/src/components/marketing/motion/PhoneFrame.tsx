@@ -3,8 +3,8 @@ import { Camera, Mic, Paperclip, Smile } from "lucide-react";
 import type { ReactNode } from "react";
 import styles from "./showcase.module.css";
 
-export function PhoneFrame({ name, status, children }: { name: string; status: string; children: ReactNode }) {
-  return <div className={styles.phone}>
+export function PhoneFrame({ name, status, look, children }: { name: string; status: string; look?: string; children: ReactNode }) {
+  return <div className={styles.phone} data-look={look}>
     <div className={styles.screen}>
       <div className={styles.island} aria-hidden="true" />
       <div className={styles.phoneHead}><i aria-hidden="true">{name.slice(0, 1)}</i><span>{name}<small>{status}</small></span></div>

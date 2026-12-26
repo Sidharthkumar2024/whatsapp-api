@@ -187,7 +187,7 @@ test("mobile channel actions remain readable on hover and keyboard focus in both
   await expect(button).toBeVisible();
   for (const appearance of ["Light", "Dark"]) {
     await page.getByRole("button", { name: "Open menu", exact: true }).click();
-    await page.getByRole("button", { name: appearance, exact: true }).click();
+    await page.getByRole("switch", { name: "Dark mode", exact: true }).filter({ visible: true }).last().setChecked(appearance === "Dark");
     await page.getByRole("button", { name: "Close menu", exact: true }).click();
     await expect(page.locator(".nx-console")).toHaveAttribute("data-portal-appearance", appearance.toLowerCase());
     await readable(page.getByRole("heading", { name: "Connected channels", exact: true }));

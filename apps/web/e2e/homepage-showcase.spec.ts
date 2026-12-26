@@ -51,12 +51,14 @@ test("a visitor can pick a channel and stop the examples", async ({ page }) => {
   await sections(page);
   const channels = page.getByRole("region", { name: /They choose the channel/ });
   await channels.scrollIntoViewIfNeeded();
-  await channels.getByRole("button", { name: "Email" }).click();
-  await expect(channels.getByText("Sample chat · Email")).toBeVisible();
-  await expect(channels.getByRole("button", { name: "Email" })).toHaveAttribute("aria-pressed", "true");
+  await channels.getByRole("button", { name: "Website chat" }).click();
+  await expect(channels.getByText("Sample chat · Website chat")).toBeVisible();
+  await expect(channels.getByRole("button", { name: "Website chat" })).toHaveAttribute("aria-pressed", "true");
+  await expect(channels.getByRole("list", { name: "What happens next on Website chat" }).getByRole("listitem")).toHaveCount(3);
+  await expect(channels.getByRole("button", { name: /^(Email|SMS)$/ })).toHaveCount(0);
   await expect(channels.getByRole("button", { name: /^(Pause|Play) / })).toHaveCount(0);
-  await page.waitForTimeout(4600);
-  await expect(channels.getByText("Sample chat · Email")).toBeVisible();
+  await page.waitForTimeout(7400);
+  await expect(channels.getByText("Sample chat · Website chat")).toBeVisible();
 });
 
 test("message types work with a click and with the keyboard", async ({ page }) => {
@@ -105,7 +107,7 @@ test("the homepage stays still for people who prefer less motion", async ({ page
   await expect(page.getByRole("button", { name: /(Pause|Play) (channel|message) examples/ })).toHaveCount(0);
   const running = await page.evaluate(() => document.getAnimations().filter((item) => {
     const target = (item.effect as KeyframeEffect | null)?.target;
-    return item.playState === "running" && Boolean(target?.closest('[aria-labelledby="channels-title"],[aria-labelledby="film-title"],[aria-labelledby="tools-title"],[aria-labelledby="connect-title"],[aria-labelledby="industries-title"],[aria-labelledby="proof-title"]'));
+    return item.playState === "running" && Boolean(target?.closest('[aria-labelledby="channels-title"],[aria-labelledby="crm-title"],[aria-labelledby="film-title"],[aria-labelledby="tools-title"],[aria-labelledby="connect-title"],[aria-labelledby="industries-title"],[aria-labelledby="proof-title"]'));
   }).length);
   expect(running).toBe(0);
 });

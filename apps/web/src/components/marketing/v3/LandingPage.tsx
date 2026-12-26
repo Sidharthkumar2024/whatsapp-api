@@ -12,6 +12,7 @@ import { PublicPricingCatalog } from "../PublicPricingCatalog";
 import { FeatureDemo } from "../experience/FeatureDemo";
 import { CommentDemo } from "../motion/CommentDemo";
 import { ChannelHub } from "../motion/ChannelHub";
+import { CrmStage } from "../motion/CrmStage";
 import { FanOut } from "../motion/FanOut";
 import fan from "../motion/fan.module.css";
 import { FilmStage } from "../motion/FilmStage";
@@ -135,7 +136,7 @@ export function LandingPage() {
         </section>
 
         <section id="chatbot" aria-labelledby="chatbot-title" className={`${stage.section} scroll-mt-20`}>
-          <div className={stage.inner}><div className={stage.head}><h2 id="chatbot-title" style={{ color: "#fff" }}>Build a chatbot <em style={{ color: "#86efac" }}>without writing code</em></h2><p style={{ color: "#d3e3d9" }}>Connect the steps, test the chat, then publish. A teammate can take over at any time.</p></div>
+          <div className={stage.inner}><div className={stage.head}><h2 id="chatbot-title" style={{ color: "#fff" }}>Build a chatbot <em style={{ color: "#86efac" }}>without writing code</em></h2><p style={{ color: "#d3e3d9" }}>Connect the steps, test the chat, then publish it on WhatsApp, Instagram, Messenger or your website. A teammate can take over at any time.</p></div>
             <ChatbotStage />
             <div className="mt-12 flex flex-wrap justify-center gap-3"><a href={START} className={stage.start}>Build a chatbot free<ArrowRight size={18} aria-hidden="true" /></a><ProductFilmButton at={CHATBOT_AT} label="Watch it in the tour" /><Link href="/features/workflows" className={stage.second}>See every chatbot step</Link></div></div>
         </section>
@@ -160,6 +161,11 @@ export function LandingPage() {
 
         <section aria-labelledby="journey-title" className={`${stage.section} ${stage.tint}`}>
           <div className={stage.inner}><div className={stage.head}><h2 id="journey-title">From first question to <em>next order</em></h2><p>Scroll to follow one customer through a single WhatsApp chat.</p></div><ScrollStory steps={JOURNEY} label="Customer journey" business="SIDHITA studio" /></div>
+        </section>
+
+        <section id="crm" aria-labelledby="crm-title" className={`${stage.section} scroll-mt-20`}>
+          <div className={stage.inner}><div className={stage.head}><h2 id="crm-title">The chat ends. <em className="inline-block">The work carries on.</em></h2><p>A CRM built into your inbox: follow the deal, send the price and give each job to the right person.</p></div><CrmStage />
+            <p className="mt-10 text-center"><Link href="/solutions/sales" className={stage.second}>See how sales teams use it<ArrowRight size={16} aria-hidden="true" /></Link></p></div>
         </section>
 
         {!isMetaPublicConnectPaused("social") && <section aria-labelledby="comment-title" className={stage.section}>

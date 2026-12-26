@@ -6,6 +6,17 @@
 .phoneHead i { display: grid; width: 36px; height: 36px; flex: none; place-items: center; border-radius: 50%; background: #15803d; color: #fff; font-style: normal; }
 .phoneHead small { display: block; color: #4b5563; font-size: 12.5px; font-weight: 500; }
 .phoneBody { position: relative; min-height: 0; flex: 1; padding: 16px 14px; overflow: hidden; }
+/* Each channel's phone looks like that app. */
+.phone[data-look="whatsapp"] .phoneHead { background: #075e54; color: #fff; } .phone[data-look="whatsapp"] .phoneHead small { color: #d7f0ea; }
+.phone[data-look="whatsapp"] .phoneBody { background: #efe7dd; }
+.phone[data-look="instagram"] .phoneHead i { background: linear-gradient(45deg, #f58529, #dd2a7b 55%, #8134af); }
+.phone[data-look="instagram"] .phoneBody { --in: #efefef; --out: linear-gradient(120deg, #8a2be2, #4f46e5); --outText: #fff; background: #fff; }
+.phone[data-look="messenger"] .phoneHead i { background: linear-gradient(200deg, #00a3ff, #5b3df5); }
+.phone[data-look="messenger"] .phoneBody { --in: #f0f2f5; --out: #0a66d8; --outText: #fff; background: #fff; }
+.phone[data-look="website"] .phoneHead { background: linear-gradient(120deg, #4f46e5, #4338ca); color: #fff; } .phone[data-look="website"] .phoneHead small { color: #e0e7ff; } .phone[data-look="website"] .phoneHead i { background: #fff; color: #4338ca; }
+.phone[data-look="website"] .phoneBody { --out: #4f46e5; --outText: #fff; background: #eef2ff; }
+.phone[data-look="email"] .phoneHead i { background: #b45309; } .phone[data-look="email"] .phoneBody { --out: #fdebd0; background: #fffaf3; }
+.phone[data-look="sms"] .phoneHead i { background: #475569; } .phone[data-look="sms"] .phoneBody { --in: #e9ecf0; --out: #1f7a3d; --outText: #fff; background: #fff; }
 .typing { display: flex; align-items: center; gap: 7px; padding: 10px 12px 16px; }
 .typing span { display: flex; flex: 1; align-items: center; gap: 9px; padding: 10px 13px; border-radius: 22px; background: #fff; color: #5b6660; font-size: 13.5px; }
 .typing span svg:nth-of-type(2) { margin-inline-start: auto; }
@@ -17,30 +28,9 @@
 .lines > [data-side="out"] { align-self: flex-end; background: #c9f0d3; }
 .lines > [data-side="card"] { max-width: 100%; align-self: center; padding: 7px 13px; border-radius: 10px; background: #fff; box-shadow: inset 0 0 0 1px #bfe3ca; color: #14532d; font-size: 13px; font-weight: 600; }
 @keyframes arrive { from { opacity: 0; transform: translateY(12px) scale(.97); } }
-.channels button:focus-visible, .tabs button:focus-visible, .scene a:focus-visible, .shots button:focus-visible, .galaxy a:focus-visible, .drift a:focus-visible, .press a:focus-visible { outline: 3px solid #0f766e; outline-offset: 3px; }
+.tabs button:focus-visible, .scene a:focus-visible, .shots button:focus-visible, .galaxy a:focus-visible, .drift a:focus-visible, .press a:focus-visible { outline: 3px solid #0f766e; outline-offset: 3px; }
 
 /* ---- Channels ---- */
-.channels { position: relative; max-width: 1160px; margin: 0 auto; }
-.channels .screen { height: clamp(440px, calc(100svh - 360px), 560px); }
-.channelPhone { position: relative; z-index: 1; width: 310px; max-width: 100%; margin: 0 auto; }
-.channels ul { position: absolute; inset: 0; }
-.channels li button { position: absolute; z-index: 2; top: var(--y); left: calc(var(--in) + 20px); display: grid; width: 128px; justify-items: center; gap: 9px; border-radius: 16px; color: #374151; font-size: 14px; font-weight: 600; line-height: 1.25; transform: translateY(-38px); }
-.channels li[data-side="right"] button { right: calc(var(--in) + 20px); left: auto; }
-.channels b { display: grid; width: 68px; height: 68px; place-items: center; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px #e2e9e4, 0 10px 26px #14532d17; transition: box-shadow .35s, transform .35s; }
-.channels li button:hover b { transform: scale(1.05); }
-.channels li[data-active="true"] button { color: #0a0a0b; }
-.channels li[data-active="true"] b { transform: scale(1.08); box-shadow: 0 0 0 2px var(--tint), 0 0 0 11px color-mix(in srgb, var(--tint) 14%, transparent), 0 14px 34px color-mix(in srgb, var(--tint) 30%, transparent); }
-.trail { position: absolute; top: calc(var(--y) - 4px); right: calc(50% + 160px); left: calc(var(--in) + 134px); height: 2px; background: repeating-linear-gradient(90deg, #cbd9d0 0 5px, transparent 5px 12px); }
-.channels li[data-side="right"] .trail { right: calc(var(--in) + 134px); left: calc(50% + 160px); }
-.channels li[data-active="true"] .trail { background: linear-gradient(90deg, transparent, var(--tint)); }
-.channels li[data-side="right"][data-active="true"] .trail { background: linear-gradient(270deg, transparent, var(--tint)); }
-.trail i { position: absolute; top: -9px; left: 0; width: 100%; height: 19px; opacity: 0; }
-.trail i::after { position: absolute; left: 0; width: 26px; height: 19px; border-radius: 9px 9px 9px 2px; background: var(--tint); content: ""; }
-.channels li[data-side="right"] .trail i::after { right: 0; left: auto; border-radius: 9px 9px 2px 9px; }
-.channels[data-playing="true"] li[data-active="true"] .trail i { animation: travel 1.4s ease-in infinite; }
-.channels[data-playing="true"] li[data-side="right"][data-active="true"] .trail i { animation-direction: normal; animation-name: travelBack; }
-@keyframes travel { 0% { opacity: 0; transform: none; } 20%, 75% { opacity: 1; } 100% { opacity: 0; transform: translateX(calc(100% - 26px)); } }
-@keyframes travelBack { 0% { opacity: 0; transform: none; } 20%, 75% { opacity: 1; } 100% { opacity: 0; transform: translateX(calc(26px - 100%)); } }
 
 
 /* ---- Message types ---- */
@@ -157,12 +147,6 @@
 
 @media (max-width: 1240px) { .floatA { right: 0; } .floatB { left: 0; } .floatC { right: 0; } }
 @media (max-width: 1023px) {
-  .channels .screen { height: clamp(400px, calc(100svh - 470px), 520px); }
-  .channels ul { position: static; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 6px; margin-bottom: 34px; }
-  .channels li button, .channels li[data-side="right"] button { position: static; width: 100%; transform: none; font-size: 13px; }
-  .channels b { width: 54px; height: 54px; }
-  .channels li[data-active="true"] b { box-shadow: 0 0 0 2px var(--tint), 0 0 0 7px color-mix(in srgb, var(--tint) 14%, transparent); }
-  .channels .trail { display: none; }
   .scene { grid-template-columns: minmax(0, 1fr); gap: 30px; padding: 74px 20px 30px; }
   .proof { grid-template-columns: minmax(0, 1fr); }
   .lead a { margin-top: 24px; }

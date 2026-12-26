@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { platformAppHref } from "../lib/platformOrigins";
 import { ANDROID_PREVIEW_APK_URL } from "../lib/portalLinks";
+import { HEADER_ACTION_NAME, HEADER_NAMED_ACTION } from "./HeaderAccountActions";
 import type { InboxNumberOption } from "./WhatsAppInbox";
 import { QUALITY } from "./numbers/labels";
 
@@ -63,12 +64,10 @@ function WhatsAppNumberMenu({ className, destination }: { className?: string; de
 
   return (
     <Popover.Root open={open} onOpenChange={changeOpen}>
-      <Popover.Trigger type="button" className={`${className ?? ""}${onOverview ? " xl:w-auto xl:gap-1.5 xl:px-2.5" : ""}`} aria-label="WhatsApp numbers" title="WhatsApp numbers">
+      <Popover.Trigger type="button" className={`${className ?? ""} ${HEADER_NAMED_ACTION}`} aria-label="WhatsApp numbers" title="WhatsApp numbers">
         <Smartphone aria-hidden="true" className="h-4 w-4" />
-        {onOverview && <>
-          <span className="hidden text-xs font-medium xl:inline">Numbers</span>
-          <ChevronDown aria-hidden="true" strokeWidth={2.25} className={`hidden size-4 shrink-0 transition-transform motion-reduce:transition-none xl:inline${open ? " rotate-180" : ""}`} />
-        </>}
+        <span className={HEADER_ACTION_NAME}>Numbers</span>
+        <ChevronDown aria-hidden="true" strokeWidth={2.25} className={`hidden size-4 shrink-0 transition-transform motion-reduce:transition-none xl:inline${open ? " rotate-180" : ""}`} />
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content data-portal-appearance-overlay align="end" sideOffset={8} collisionPadding={12} aria-label="WhatsApp numbers"

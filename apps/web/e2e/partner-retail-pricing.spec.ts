@@ -44,8 +44,7 @@ test("White-label owner publishes a distinct retail price and can reload it with
   await expect(price).toHaveValue("1999.50");
   await expect(page.getByRole("textbox", { name: "Customer-facing name for Growth (year)", exact: true })).toHaveValue("Agency Growth");
   await expect(page.getByText("Published", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Appearance", exact: true }).click();
-  await page.getByRole("button", { name: "Dark", exact: true }).click();
+  await page.getByRole("switch", { name: "Dark mode", exact: true }).setChecked(true);
   const heading = page.getByRole("heading", { name: "Customer pricing", exact: true });
   await expect.poll(() => heading.evaluate(element => {
     const foreground = getComputedStyle(element).color;

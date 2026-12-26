@@ -4,7 +4,7 @@
 
 import type { LucideIcon } from "lucide-react";
 import {
-  BarChart3, Bell, CalendarCheck, Code2, CreditCard, FileText, Gauge, Globe, KeyRound, Mail, Megaphone,
+  BarChart3, Bell, CalendarCheck, Code2, CreditCard, FileText, Gauge, Globe, KeyRound, Megaphone,
   QrCode, ShieldCheck, Smartphone, Target, Users, Webhook,
 } from "lucide-react";
 import type { SceneName } from "./pixel/scenes";
@@ -73,8 +73,6 @@ export const CHANNEL_STRIP: ReadonlyArray<{ label: string; glyph: GlyphSpec }> =
   { label: "Messenger", glyph: { brand: "messenger" } },
   { label: "Facebook", glyph: { brand: "facebook" } },
   { label: "Website chat", glyph: { Icon: Globe, color: "#0f766e" } },
-  { label: "Email", glyph: { Icon: Mail, color: "#b45309" } },
-  { label: "SMS", glyph: { Icon: Smartphone, color: "#52525b" } },
   { label: "Click-to-WhatsApp ads", glyph: { Icon: Target, color: "#7c3aed" } },
 ] satisfies Array<{ label: string; glyph: GlyphSpec }>).filter(channel => !(socialPending && ["Instagram", "Messenger", "Facebook"].includes(channel.label)) && !(adsPending && channel.label === "Click-to-WhatsApp ads"));
 

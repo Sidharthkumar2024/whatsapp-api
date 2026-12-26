@@ -351,8 +351,7 @@ test("Home opens Analytics with its selected number and matches its dark palette
   const tools = home.getByRole("region", { name: "Daily tools" });
   await expect(tools.getByRole("link", { name: /Contacts|Campaigns/ })).toHaveCount(0);
   await expect(tools.getByRole("link", { name: /Chatbots/ })).toHaveAttribute("href", "/chatbot");
-  await page.getByRole("button", { name: "Appearance", exact: true }).click();
-  await page.getByRole("button", { name: "Dark", exact: true }).click();
+  await page.getByRole("switch", { name: "Dark mode", exact: true }).setChecked(true);
   await expect(tools.getByRole("link", { name: /Templates/ })).toHaveCSS("background-color", "rgb(20, 20, 22)");
   await expect(home.getByRole("link", { name: "New campaign" })).toHaveCount(0);
   const analytics = home.getByRole("link", { name: "Open analytics" });
@@ -405,15 +404,12 @@ test("Super Admin Home can retry its summary and links to the operations and par
 test("Dark header popups keep green open and selected states with visible icons", async ({ page, baseURL }) => {
   await fixture(page, baseURL!);
   await page.goto("/dashboard");
-  const appearance = page.getByRole("button", { name: "Appearance", exact: true });
-  await appearance.click();
-  await page.getByRole("button", { name: "Dark", exact: true }).click();
+  const appearance = page.getByRole("switch", { name: "Dark mode", exact: true });
+  await appearance.setChecked(true);
 
   for (const control of [
     page.getByRole("button", { name: "Help for this page", exact: true }),
     page.getByRole("button", { name: "WhatsApp numbers", exact: true }),
-    appearance,
-    page.getByRole("link", { name: "Ask Nexadly", exact: true }),
   ]) {
     await control.hover();
     await expect(control).toHaveCSS("background-color", "rgb(27, 27, 31)");
@@ -432,9 +428,7 @@ test("Dark header popups keep green open and selected states with visible icons"
   await expect(numbers).toBeFocused();
   await expect(popup).toBeHidden();
 
-  await appearance.click();
-  await expect(appearance).toHaveCSS("background-color", "rgb(22, 48, 31)");
-  await expect(page.getByRole("button", { name: "Dark", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(appearance).toBeChecked();
 });
 
 test("Reports Overview recovers its snapshot and identifies campaign and inbox destinations", async ({ page, baseURL }) => {

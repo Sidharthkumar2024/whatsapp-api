@@ -74,8 +74,7 @@ test("Partner dashboard uses real fixture totals and readable theme controls", a
   expect(periods).toContain("7d");
 
   await page.screenshot({ path: test.info().outputPath("nexa-partner-dashboard-light.png"), fullPage: true, animations: "disabled" });
-  await page.getByRole("button", { name: "Appearance", exact: true }).click();
-  await page.getByRole("button", { name: "Dark", exact: true }).click();
+  await page.getByRole("switch", { name: "Dark mode", exact: true }).setChecked(true);
   await expect(page.locator(".nx-partner-shell")).toHaveAttribute("data-portal-appearance", "dark");
   await expect(page.locator(".nx-partner-shell")).toHaveCSS("background-color", "rgb(10, 10, 11)");
   await expect(page.locator(".nx-surface").first()).toHaveCSS("border-top-color", "rgb(38, 38, 43)");

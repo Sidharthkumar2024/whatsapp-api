@@ -10,6 +10,10 @@ import { platformAppHref } from "../lib/platformOrigins";
 
 export const HEADER_ICON_ACTION = "nx-header-action inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#dce6e1] bg-white text-[#456458] transition-colors hover:bg-[#edf6f1]";
 
+/** Shows the name beside the icon where the header has room for it. */
+export const HEADER_NAMED_ACTION = "xl:w-auto xl:gap-1.5 xl:px-2.5";
+export const HEADER_ACTION_NAME = "hidden text-xs font-medium xl:inline";
+
 const NOTIFICATIONS_CHANGED = "nexa:notifications-changed";
 const INBOX_CHANGED = "nexa:inbox-changed";
 
@@ -65,8 +69,9 @@ export function HeaderInbox({ user, href, className = HEADER_ICON_ACTION }: { us
   const unread = useHeaderUnreadCount(user, "/api/v1/conversations/unread-count", INBOX_CHANGED);
   const description = unread > 0 ? `${unread} unread ${unread === 1 ? "chat" : "chats"}` : undefined;
   return (
-    <Link href={platformAppHref(href)} aria-label="Open Inbox" aria-description={description} title={description ?? "Open Inbox"} className={`relative ${className}`}>
+    <Link href={platformAppHref(href)} aria-label="Open Inbox" aria-description={description} title={description ?? "Open Inbox"} className={`relative ${className} ${HEADER_NAMED_ACTION}`}>
       <Inbox aria-hidden="true" className="h-4 w-4" />
+      <span className={HEADER_ACTION_NAME}>Inbox</span>
       <UnreadBadge unread={unread} max={999} />
     </Link>
   );

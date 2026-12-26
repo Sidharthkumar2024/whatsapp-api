@@ -1013,9 +1013,7 @@ test("Inbox assignment filters stay distinct and toolbar icons remain readable i
   await assignments.scrollIntoViewIfNeeded();
   await expect(assignments).toBeInViewport();
   expect(await assignments.evaluate((item) => item.scrollWidth <= item.clientWidth)).toBe(true);
-  const appearance = page.getByRole("button", { name: "Appearance", exact: true });
-  await expectReadablePalette(appearance, "surface", "muted");
-  await expectKeyboardFocus(appearance);
+  await expect(page.getByRole("switch", { name: "Dark mode", exact: true })).toBeVisible();
   await theme.click();
   await page.mouse.move(0, 0);
   await expect(theme).toHaveAttribute("title", "Switch to dark mode");

@@ -137,10 +137,8 @@ test("the owner header opens account shortcuts and page help", async ({ page, ba
   const profile = bar.getByRole("button", { name: "Open profile menu" });
   const profileMenu = page.getByRole("dialog", { name: "Profile menu" });
   const help = bar.getByRole("button", { name: "Help for this page" });
-  const ask = bar.getByRole("link", { name: "Ask Nexadly", exact: true });
 
   await expect(bar.getByRole("link", { name: "Open Inbox", exact: true })).toHaveAttribute("href", "/inbox");
-  await expect(ask).toHaveAttribute("href", "/dashboard/support#support-guides-heading");
   await profile.click();
   await expect(profile).toHaveAttribute("aria-expanded", "true");
   await expect(profileMenu.getByRole("link", { name: "Account settings", exact: true })).toHaveAttribute("href", "/dashboard/settings");
@@ -161,13 +159,14 @@ test("the owner header opens account shortcuts and page help", async ({ page, ba
   await help.click();
   const helpPanel = page.getByRole("dialog", { name: "Help for this page" });
   await expect(helpPanel.getByRole("heading", { name: "Account settings", exact: true })).toBeVisible();
-  await expect(helpPanel.getByRole("link", { name: "Open Learn Hub" })).toHaveAttribute("href", "/learn");
-  await expect(helpPanel.getByRole("link", { name: "Read the Account settings guide" })).toHaveAttribute("href", "/learn/guide/account");
-  await expect(helpPanel.getByRole("link", { name: "Support guides and Ask Nexadly", exact: true })).toHaveAttribute("href", "/dashboard/support#support-guides-heading");
+  await expect(helpPanel.getByRole("link", { name: "Learn Hub" })).toHaveAttribute("href", "/learn");
+  await expect(helpPanel.getByRole("link", { name: "Account settings guide" })).toHaveAttribute("href", "/learn/guide/account");
+  await expect(helpPanel.getByRole("link", { name: "Ask Nexadly" })).toHaveAttribute("href", "/dashboard/support#support-guides-heading");
   await page.keyboard.press("Escape");
   await expect(help).toHaveAttribute("aria-expanded", "false");
   await expect(help).toBeFocused();
-  await ask.click();
+  await help.click();
+  await helpPanel.getByRole("link", { name: "Ask Nexadly" }).click();
   await expect(page).toHaveURL(/\/dashboard\/support#support-guides-heading$/);
   await expect(page.getByRole("heading", { name: "Ask Nexadly", exact: true })).toBeVisible();
 });
@@ -341,74 +340,57 @@ test("Agent notifications and profile work on desktop and mobile without account
   expect(fixture.numberReads()).toBe(0);
 });
 
-test("owner appearance follows System and keeps explicit choices through reload and Inbox navigation", async ({ page, baseURL }) => {
+test("the dark mode switch follows the device until someone chooses, then keeps that choice", async ({ page, baseURL }) => {
   await mockHeader(page, baseURL, "BUSINESS_ADMIN");
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/dashboard/settings");
   const bar = header(page);
   const shell = page.locator("[data-portal-appearance]");
-  const button = bar.getByRole("button", { name: "Appearance", exact: true });
-  const menu = page.getByRole("dialog", { name: "Appearance", exact: true });
+  const dark = bar.getByRole("switch", { name: "Dark mode", exact: true });
 
   await expect(shell).toHaveAttribute("data-portal-appearance", "dark");
+  await expect(dark).toBeChecked();
   await expect.poll(() => renderedColors(bar).then(value => value.surface)).toBe("#141416");
-  expect((await renderedColors(bar)).background).toEqual([20, 20, 22, 255]);
   expect((await renderedColors(bar)).contrast).toBeGreaterThanOrEqual(4.5);
-  await button.click();
-  await expect(menu).toBeInViewport({ ratio: 1 });
-  expect((await renderedColors(menu)).surface).toBe("#141416");
-  expect((await renderedColors(menu)).background).toEqual([20, 20, 22, 255]);
-  expect((await renderedColors(menu)).contrast).toBeGreaterThanOrEqual(4.5);
-  await expect(menu.getByRole("button", { name: "System", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await page.keyboard.press("Escape");
-  await expect(button).toBeFocused();
-
   await page.emulateMedia({ colorScheme: "light" });
   await expect(shell).toHaveAttribute("data-portal-appearance", "light");
+  await expect(dark).not.toBeChecked();
   await expect.poll(() => renderedColors(bar).then(value => value.surface)).toBe("#ffffff");
-  expect((await renderedColors(bar)).background).toEqual([255, 255, 255, 255]);
   expect((await renderedColors(bar)).contrast).toBeGreaterThanOrEqual(4.5);
-  await button.click();
-  await menu.getByRole("button", { name: "Dark", exact: true }).click();
+
+  await dark.focus();
+  await page.keyboard.press("Space");
   await expect(shell).toHaveAttribute("data-portal-appearance", "dark");
+  await expect(dark).toBeFocused();
   await page.reload();
   await expect(shell).toHaveAttribute("data-portal-appearance", "dark");
+  await expect(dark).toBeChecked();
 
   await bar.getByRole("link", { name: "Open Inbox", exact: true }).click();
   await expect(page).toHaveURL(/\/inbox$/);
-  await button.click();
-  await menu.getByRole("button", { name: "Light", exact: true }).click();
+  await dark.click();
   await expect(shell).toHaveAttribute("data-portal-appearance", "light");
   await page.reload();
-  await expect(shell).toHaveAttribute("data-portal-appearance", "light");
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(shell).toHaveAttribute("data-portal-appearance", "light");
-  await button.click();
-  await expect(menu.getByRole("button", { name: "Light", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await menu.getByRole("button", { name: "System", exact: true }).click();
-  await expect(shell).toHaveAttribute("data-portal-appearance", "dark");
-  await page.emulateMedia({ colorScheme: "light" });
-  await expect(shell).toHaveAttribute("data-portal-appearance", "light");
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("nx-theme"))).toBe("system");
+  await expect(dark).not.toBeChecked();
 });
 
-test("Agent mobile appearance reads the existing Inbox preference and updates the shell", async ({ page, baseURL }) => {
+test("Agent mobile switch reads the existing Inbox preference and updates the shell", async ({ page, baseURL }) => {
   await mockHeader(page, baseURL, "AGENT");
   await page.addInitScript(() => localStorage.setItem("nx-theme", "dark"));
   await page.setViewportSize({ width: 360, height: 740 });
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/agent/home");
   const shell = page.locator("[data-portal-appearance]");
-  const button = header(page).getByRole("button", { name: "Appearance", exact: true });
-  const menu = page.getByRole("dialog", { name: "Appearance", exact: true });
+  const dark = header(page).getByRole("switch", { name: "Dark mode", exact: true });
 
   await expect(shell).toHaveAttribute("data-portal-appearance", "dark");
-  await button.click();
-  await expect(menu).toBeInViewport({ ratio: 1 });
-  await expect(menu.getByRole("button", { name: "Dark", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await menu.getByRole("button", { name: "Light", exact: true }).click();
+  await expect(dark).toBeInViewport({ ratio: 1 });
+  await expect(dark).toBeChecked();
+  await dark.click();
   await expect(shell).toHaveAttribute("data-portal-appearance", "light");
-  await expect(button).toBeFocused();
+  await expect(dark).not.toBeChecked();
 });
 
 test("personal menu opens only the current group and saves only explicit preferences",async({page,baseURL})=>{

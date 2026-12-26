@@ -61,8 +61,7 @@ test("ad accounts distinguish unknown status from a confirmed disconnection in b
   await expect(disconnected).toHaveCount(0);
   await warning.getByRole("button", { name: "Retry connection check" }).click();
   await expect(disconnected).toHaveCSS("color", "rgb(252, 165, 165)");
-  await page.getByRole("button", { name: "Appearance", exact: true }).click();
-  await page.getByRole("button", { name: "Light", exact: true }).click();
+  await page.getByRole("switch", { name: "Dark mode", exact: true }).setChecked(false);
   await expect(disconnected).toHaveCSS("color", "rgb(185, 28, 28)");
   await page.getByRole("link", { name: "Plan an ad", exact: true }).click();
   await expect(page.getByRole("button", { name: "Google Ads", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -283,7 +282,7 @@ test("Google drafts retain their own fields and read-only/disabled accounts cann
   await expect(page.getByRole("button", { name: "Save draft", exact: true })).toBeDisabled();
   for (const theme of ["Light", "Dark"]) {
     await page.getByRole("button", { name: "Open menu", exact: true }).click();
-    await page.getByRole("button", { name: theme, exact: true }).click();
+    await page.getByRole("switch", { name: "Dark mode", exact: true }).filter({ visible: true }).last().setChecked(theme === "Dark");
     await page.getByRole("button", { name: "Close menu", exact: true }).click();
     await expect(page.locator(".nx-console")).toHaveAttribute("data-portal-appearance", theme.toLowerCase());
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

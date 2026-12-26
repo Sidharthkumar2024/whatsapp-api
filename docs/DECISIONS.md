@@ -3876,7 +3876,23 @@ name only.
 - **Decision**: The ribbon N is now the first letter of the name. `NexadlyLogo` serves dark letters on light surfaces and light letters in the dark theme. The mark alone stays for the collapsed sidebar, browser icon and app icon. White-label brands are unchanged.
 - **Consequences**: The Android app keeps its icon and typed name until its next release.
 
-### ADR-173, part 2: shared work, quotations and role limits (2026-12-26)
+### ADR-174 — Named header buttons, one theme switch, and only working chat channels on the landing page
+
+**Accepted, 26 December 2026.** People did not understand the icon-only header.
+On wide screens Numbers, Inbox and Help now carry their names; Learn Hub, Ask
+Nexadly and Contact support sit in Help with one line each. The three-way theme
+menu is a sun and moon switch: it follows the device until someone chooses.
+
+The landing page showed Email and SMS as chats in the shared inbox. The product
+only sends email and SMS, so both leave that section, and pricing now says "SMS
+campaigns" instead of "SMS replies in the inbox". WhatsApp, Instagram, Messenger
+and website chat stay, with a note about Meta access while the social switch is
+paused. A new section shows the CRM (ADR-173) with sample data.
+
+An inbound message Meta marks "unsupported" arrives without content. The inbox
+now says so plainly instead of "Message unavailable". Nothing can recover it.
+
+## ADR-173, part 2: shared work, quotations and role limits (2026-12-26)
 
 - **Work types** (`WorkType`) say which team gets a kind of work, whether it is shared out
   automatically and how long it may take. The choice is available people first, then the fewest

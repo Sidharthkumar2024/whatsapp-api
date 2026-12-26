@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveSendKind, previewText } from "./inboxFormat";
+import { inboxMessageText, resolveSendKind, previewText } from "./inboxFormat";
 
 describe("resolveSendKind", () => {
   it("accepts the server-supported image/video/document MIME types", () => {
@@ -54,7 +54,9 @@ describe("previewText", () => {
   });
 
   it("shows a readable notice for provider placeholders on inbound messages", () => {
-    expect(previewText({ content: "[unsupported]", direction: "INBOUND" })).toBe("Message unavailable");
+    expect(previewText({ content: "[unsupported]", direction: "INBOUND" })).toBe("Message type not supported");
+    expect(inboxMessageText({ content: "[unsupported]", direction: "INBOUND" })).toContain("WhatsApp did not share");
+    expect(inboxMessageText({ content: "[unsupported]", direction: "OUTBOUND" })).toBe("[unsupported]");
     expect(previewText({ content: "[unknown]", direction: "OUTBOUND" })).toBe("[unknown]");
   });
 });

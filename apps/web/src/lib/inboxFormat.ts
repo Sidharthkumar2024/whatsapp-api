@@ -31,9 +31,14 @@ export function resolveSendKind(
 // Chat-list preview: show a media label like WhatsApp ("📷 Photo") instead of
 // an empty/placeholder body when the last message is a media attachment, and
 // collapse a location message to its label line (not the raw maps URL).
+/** WhatsApp told us a message arrived but did not pass on what it says. */
+export function isUnreadableInbound(message: { content: string; direction?: string }): boolean {
+  return message.direction === "INBOUND" && /^\[(?:unsupported|unknown)\]$/i.test(message.content.trim());
+}
+
 export function inboxMessageText(message: { content: string; direction?: string }): string {
-  if (message.direction === "INBOUND" && /^\[(?:unsupported|unknown)\]$/i.test(message.content.trim())) {
-    return "Message unavailable";
+  if (isUnreadableInbound(message)) {
+    return "WhatsApp did not share what this message says. Ask them to send it again as text or a photo.";
   }
   return message.content;
 }
@@ -45,5 +50,6 @@ export function previewText(m: { content: string; mediaType?: string | null; dir
   if (m.mediaType === "audio") return cap ? `🎤 ${cap}` : "🎤 Voice message";
   if (m.mediaType === "document") return cap ? `📄 ${cap}` : "📄 Document";
   if (cap?.startsWith("📍")) return cap.split("\n")[0];
+  if (isUnreadableInbound(m)) return "Message type not supported";
   return inboxMessageText(m);
 }

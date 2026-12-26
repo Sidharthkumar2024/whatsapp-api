@@ -1,21 +1,15 @@
 "use client";
 
-import * as Popover from "@radix-ui/react-popover";
 import { platformOriginsFor } from "@nexaflow/shared";
-import { Monitor, Moon, Sun } from "lucide-react";
+import { Moon, Sun } from "lucide-react";
 import { useEffect, useSyncExternalStore } from "react";
 import { cn } from "../lib/utils";
 
 const preferenceKey = "nx-theme";
 const preferenceChanged = "nx-theme-changed";
 const darkQuery = "(prefers-color-scheme: dark)";
-const choices = [
-  { value: "system", label: "System", icon: Monitor },
-  { value: "light", label: "Light", icon: Sun },
-  { value: "dark", label: "Dark", icon: Moon },
-] as const;
 
-type Preference = (typeof choices)[number]["value"];
+type Preference = "system" | "light" | "dark";
 type Appearance = Preference | "system-dark";
 let sessionPreference: Preference | undefined;
 
@@ -89,61 +83,22 @@ export function lastPortalTheme() {
   return shellTheme;
 }
 
+/** A sun and moon switch. It follows the device until someone chooses a side. */
 export function PortalAppearance({ className }: { className?: string }) {
-  const { preference, setPreference } = usePortalAppearance();
-  const Icon = choices.find(({ value }) => value === preference)?.icon ?? Monitor;
+  const { dark, setPreference } = usePortalAppearance();
   return (
-    <Popover.Root>
-      <Popover.Trigger asChild>
-        <button type="button" aria-label="Appearance" title="Appearance" className={cn("nx-portal-appearance-trigger", className)}>
-          <Icon aria-hidden="true" className="h-4 w-4" />
-        </button>
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          data-portal-appearance-overlay
-          aria-label="Appearance"
-          align="end"
-          sideOffset={8}
-          collisionPadding={12}
-          className="nx-portal-appearance-menu z-50 w-40 rounded-xl border p-1.5 shadow-lg"
-        >
-          {choices.map(({ value, label, icon: ChoiceIcon }) => (
-            <Popover.Close asChild key={value}>
-              <button
-                type="button"
-                aria-pressed={preference === value}
-                onClick={() => setPreference(value)}
-                className="nx-portal-appearance-option flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm"
-              >
-                <ChoiceIcon aria-hidden="true" className="h-4 w-4" />
-                {label}
-              </button>
-            </Popover.Close>
-          ))}
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
-  );
-}
-
-/** The same choice laid out in place, for the phone menu where a popover cannot open. */
-export function PortalAppearanceChoices() {
-  const { preference, setPreference } = usePortalAppearance();
-  return (
-    <div role="group" aria-label="Appearance" className="flex gap-1">
-      {choices.map(({ value, label, icon: ChoiceIcon }) => (
-        <button
-          key={value}
-          type="button"
-          aria-label={label}
-          aria-pressed={preference === value}
-          onClick={() => setPreference(value)}
-          className="nx-portal-appearance-option grid size-10 place-items-center rounded-md"
-        >
-          <ChoiceIcon aria-hidden="true" className="h-4 w-4" />
-        </button>
-      ))}
-    </div>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={dark}
+      aria-label="Dark mode"
+      title={dark ? "Dark mode is on. Click for light mode." : "Light mode is on. Click for dark mode."}
+      onClick={() => setPreference(dark ? "light" : "dark")}
+      className={cn("nx-theme-switch", className)}
+    >
+      <span aria-hidden="true" className="nx-theme-switch-knob" />
+      <Sun aria-hidden="true" className="nx-theme-switch-sun" />
+      <Moon aria-hidden="true" className="nx-theme-switch-moon" />
+    </button>
   );
 }

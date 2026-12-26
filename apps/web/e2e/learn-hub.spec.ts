@@ -76,8 +76,7 @@ test("Calling guide exposes current availability, original UI examples and usefu
   await expect.poll(() => policy.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBe(896);
   await expect(page.locator("#step-3")).toContainText("up to 20 local closed dates");
   await expect(page.locator("#step-3")).toContainText("simulated Meta responses");
-  await page.getByRole("button", { name: "Appearance", exact: true }).click();
-  await page.getByRole("button", { name: "Dark", exact: true }).click();
+  await page.getByRole("switch", { name: "Dark mode", exact: true }).setChecked(true);
   await expect(page.getByRole("heading", { name: "Step 2", exact: true })).toHaveCSS("color", "rgb(141, 217, 183)");
   await page.screenshot({ path: test.info().outputPath("nexa-learn-calling-desktop-dark.png"), animations: "disabled" });
   await page.setViewportSize({ width: 390, height: 844 });

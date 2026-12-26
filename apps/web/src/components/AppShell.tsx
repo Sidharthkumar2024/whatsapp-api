@@ -107,7 +107,7 @@ import { useI18n } from "../i18n/I18nProvider";
 import { HEADER_ICON_ACTION, HeaderInbox, HeaderNotifications, UserMenu } from "./HeaderAccountActions";
 import { HeaderPageHelp } from "./HeaderPageHelp";
 import { HeaderWhatsAppNumbers } from "./HeaderWhatsAppNumbers";
-import { PortalAppearance, usePortalAppearance, useRememberPortalTheme, PortalAppearanceChoices } from "./PortalAppearance";
+import { PortalAppearance, usePortalAppearance, useRememberPortalTheme } from "./PortalAppearance";
 import { AiCommandBar } from "./AiCommandBar";
 import { WorkspaceAssistant } from "./WorkspaceAssistant";
 import { NavigationPendingIcon } from "./NavigationPendingIcon";
@@ -1708,8 +1708,8 @@ export function MobileDrawer({
         <div className={cn("border-t p-4", workspace ? "border-[#25382f]" : "border-[#e3eaf2]")}>
           {INBOX_ROLES.includes(user.role) && (
             <div className={preferenceRow}>
-              <span className="text-xs font-semibold">Appearance</span>
-              <PortalAppearanceChoices />
+              <span className="text-xs font-semibold">Light or dark</span>
+              <PortalAppearance />
             </div>
           )}
           <div className={preferenceRow}>
@@ -1874,12 +1874,6 @@ export function Topbar({
           <HeaderInbox key={`inbox:${user.tenantId}:${user.id}`} user={user} href={inbox} className={cn(WORKSPACE_TOPBAR_ACTION, "max-md:hidden")} />
         )}
         {workspace && inbox && !whatsAppEnabled && <Link href={platformAppHref(inbox)} aria-label="Open Inbox" className={WORKSPACE_TOPBAR_ACTION}><Inbox aria-hidden="true" className="h-4 w-4" /></Link>}
-
-        {canOpenSupport && (
-          <Link href={platformAppHref("/dashboard/support#support-guides-heading")} aria-label="Ask Nexadly" title="Ask Nexadly" className={cn(WORKSPACE_TOPBAR_ACTION, "max-md:hidden")}>
-            <Sparkles aria-hidden="true" className="h-4 w-4" />
-          </Link>
-        )}
 
         {/* On a phone the page name needs this room; both stay one tap away in the menu. */}
         <div className="flex items-center gap-2 max-md:hidden">

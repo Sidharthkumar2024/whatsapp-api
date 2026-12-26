@@ -150,8 +150,7 @@ test("Partner customer cards keep provisioning, filtering and status actions usa
   await connection.getByRole("button", { name: "Close WhatsApp connection" }).click();
   await expect(connection).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Appearance", exact: true }).click();
-  await page.getByRole("button", { name: "Dark", exact: true }).click();
+  await page.getByRole("switch", { name: "Dark mode", exact: true }).setChecked(true);
   await expect(page.locator(".nx-partner-shell")).toHaveAttribute("data-portal-appearance", "dark");
   await expectThemeToken(page.locator(".nx-partner-shell"), "backgroundColor", "--nx-canvas");
   await expectThemeToken(page.locator(".nx-surface").first(), "borderTopColor", "--nx-border");
