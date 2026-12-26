@@ -51,9 +51,16 @@ export function SiteFooter() {
       <div className="mt-8 border-t border-white/10 pt-7"><h3 className="text-[11px] font-bold uppercase tracking-widest text-white/55">Solutions by industry</h3><div className="mt-4 flex flex-wrap gap-x-6 gap-y-3">{INDUSTRIES.map(i=><Link key={i.slug} href={`/industries/${i.slug}`} className="text-sm text-white/70 hover:text-white">{i.name}</Link>)}</div></div>
       <div className="mt-8 flex flex-wrap gap-x-6 gap-y-3 border-t border-white/10 pt-7 text-xs text-white/65"><Link href="/privacy-policy">Privacy policy</Link><a href="https://whatsapp.nexadly.com/terms-and-conditions">Terms & conditions</a><a href="https://whatsapp.nexadly.com/refund-cancellation">Refund & cancellation</a><a href="https://whatsapp.nexadly.com/data-deletion">Data deletion</a><span>WhatsApp Cloud API connection · role-based workspace access</span></div>
     </div>
-    <p className="mx-auto mt-14 max-w-7xl border-t border-white/[0.06] pt-6 text-xs text-white/60">
-      © {new Date().getFullYear()} {LEGAL_OPERATOR}. WhatsApp, Instagram and Messenger are trademarks of Meta Platforms, Inc.
-    </p>
+    <div className="mx-auto mt-14 max-w-7xl border-t border-white/[0.06] pt-6">
+      <p className="text-base text-white/85">
+        Proudly made with{" "}
+        <svg role="img" aria-label="love" viewBox="0 0 24 24" className="mx-0.5 inline-block h-[1.15em] w-[1.15em] align-[-0.2em] text-[#e5484d]" fill="currentColor"><path d="M12 21.2 10.5 19.8C5.2 15 2 12.1 2 8.5 2 5.6 4.3 3.3 7.2 3.3c1.8 0 3.6.9 4.8 2.3 1.2-1.4 3-2.3 4.8-2.3 2.9 0 5.2 2.3 5.2 5.2 0 3.6-3.2 6.5-8.5 11.3L12 21.2Z"/></svg>{" "}
+        in India
+      </p>
+      <p className="mt-3 text-xs text-white/60">
+        © {new Date().getFullYear()} {LEGAL_OPERATOR}. WhatsApp, Instagram and Messenger are trademarks of Meta Platforms, Inc.
+      </p>
+    </div>
   </footer>
   );
 }

@@ -34,6 +34,8 @@ test.describe("public pages render without auth", () => {
     await expect(page.locator("header").getByRole("link", { name: "Nexadly home", exact: true })).toHaveAttribute("href", "/");
     await expect(page.getByRole("main").getByRole("link", { name: "Start free", exact: true }).first()).toHaveAttribute("href", /\/signup$/);
     await expect(page.locator("footer").getByRole("link", { name: "Android app", exact: true })).toHaveAttribute("href", "/mobile");
+    await expect(page.locator("footer").getByText("Proudly made with")).toHaveText(/Proudly made with\s+in India/);
+    await expect(page.locator("footer").getByRole("img", { name: "love" })).toBeVisible();
   });
 
   test("desktop landing menus open and close by pointer and keyboard", async ({ page }) => {
