@@ -85,7 +85,7 @@ describe("companies", () => {
     db.contact.findMany.mockResolvedValue([]);
     db.lead.findMany.mockResolvedValue([]);
     expect((await call("GET", "/companies/c1", undefined, "AGENT")).status).toBe(200);
-    expect(db.lead.findMany.mock.calls[0][0].where).toEqual({ tenantId: "tenant-a", companyId: "c1", assigneeId: "user-a" });
+    expect(db.lead.findMany.mock.calls[0][0].where).toEqual({ tenantId: "tenant-a", companyId: "c1", AND: [{ assigneeId: "user-a" }] });
     expect((await call("DELETE", "/companies/c1", undefined, "AGENT")).status).toBe(403);
   });
 });
@@ -99,7 +99,7 @@ describe("deal context", () => {
     const res = await call("GET", "/deals/d1/context", undefined, "AGENT");
     expect(res.status).toBe(200);
     expect((await res.json()).data).toEqual({ conversation: null, calls: [], tasks: [], otherDeals: [] });
-    expect(db.lead.findFirst.mock.calls[0][0].where).toEqual({ id: "d1", tenantId: "tenant-a", assigneeId: "user-a" });
+    expect(db.lead.findFirst.mock.calls[0][0].where).toEqual({ id: "d1", tenantId: "tenant-a", AND: [{ assigneeId: "user-a" }] });
     expect(db.conversation.findFirst.mock.calls[0][0].where).toMatchObject({ tenantId: "tenant-a", contactId: "p1", agentId: "user-a" });
     expect(db.callLog.findMany).not.toHaveBeenCalled();
   });

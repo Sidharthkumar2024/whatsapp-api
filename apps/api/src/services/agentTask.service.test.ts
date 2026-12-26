@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn(),
   userFindMany: vi.fn(),
   userFindFirst: vi.fn(),
+  conversationFindFirst: vi.fn(),
+  workTypeFindFirst: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", () => ({
@@ -19,13 +21,17 @@ vi.mock("@nexaflow/db", () => ({
       update: mocks.update,
       delete: mocks.remove,
     },
+    conversation: { findFirst: mocks.conversationFindFirst },
+    workType: { findFirst: mocks.workTypeFindFirst },
     user: { findMany: mocks.userFindMany, findFirst: mocks.userFindFirst },
   },
 }));
 
 import {
+  chooseAssignee,
   completedAtFor,
   createTask,
+  createTaskFromRule,
   getTask,
   listTasks,
   normalizePriority,
@@ -59,14 +65,15 @@ beforeEach(() => {
 
 describe("setStatus", () => {
   it("requires the agent to still own the task at the write", async () => {
+    mocks.findFirst.mockResolvedValueOnce(dbTask());
     mocks.update.mockRejectedValueOnce({ code: "P2025" });
-    await expect(setStatus("ten1", "t1", "DONE", "u1")).rejects.toMatchObject({
+    await expect(setStatus("ten1", "t1", "DONE", { userId: "u1" })).rejects.toMatchObject({
       statusCode: 404,
     });
-    expect(mocks.update).toHaveBeenCalledWith({
-      where: { id: "t1", tenantId: "ten1", assigneeId: "u1" },
+    expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "t1", tenantId: "ten1", OR: [{ assigneeId: "u1" }, { createdById: "u1" }] },
       data: { status: "DONE", completedAt: expect.any(Date) },
-    });
+    }));
     expect(mocks.userFindMany).not.toHaveBeenCalled();
   });
 });
@@ -122,7 +129,28 @@ describe("listTasks / getTask", () => {
   });
 
   it("hides another agent's task from an agent viewer", async () => {
-    mocks.findFirst.mockResolvedValue(dbTask({ assigneeId: "u2" }));
-    await expect(getTask("ten1", "t1", "u1")).rejects.toThrow(/not found/i);
+    mocks.findFirst.mockResolvedValue(null);
+    await expect(getTask("ten1", "t1", { userId: "u1" })).rejects.toThrow(/not found/i);
+    expect(mocks.findFirst.mock.lastCall?.[0].where).toEqual({ id: "t1", tenantId: "ten1", OR: [{ assigneeId: "u1" }, { createdById: "u1" }] });
+  });
+});
+
+describe("sharing out work", () => {
+  it("picks someone available with the least open work, then who waited longest", () => {
+    const base = { available: true, open: 1, lastAt: new Date(1000) };
+    expect(chooseAssignee([])).toBeNull();
+    expect(chooseAssignee([{ ...base, id: "away", available: false, open: 0 }, { ...base, id: "here" }])).toBe("here");
+    expect(chooseAssignee([{ ...base, id: "busy", open: 3 }, { ...base, id: "free" }])).toBe("free");
+    expect(chooseAssignee([{ ...base, id: "recent", lastAt: new Date(2000) }, { ...base, id: "waited" }])).toBe("waited");
+    expect(chooseAssignee([{ ...base, id: "away", available: false }])).toBe("away");
+  });
+  it("makes one open task per chat and kind of work", async () => {
+    mocks.conversationFindFirst.mockResolvedValue({ contactId: "c1", contact: { name: "Asha" }, messages: [] });
+    mocks.workTypeFindFirst.mockResolvedValue({ id: "w1", name: "Bug" });
+    mocks.findFirst.mockResolvedValue({ id: "already-open" });
+    mocks.create.mockClear();
+    expect(await createTaskFromRule("ten1", "chat1", "w1")).toBeNull();
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(mocks.workTypeFindFirst.mock.calls[0][0].where).toEqual({ id: "w1", tenantId: "ten1" });
   });
 });

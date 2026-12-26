@@ -10,6 +10,8 @@ import { DashboardShell } from "../../src/components/DashboardShell";
 import { AgentShell } from "../../src/components/AgentShell";
 import { api, ApiClientError } from "../../src/lib/api";
 import { Permissions } from "@nexaflow/shared";
+import { TaskDetail, type TeamTask } from "../../src/components/crm/TaskDetail";
+import type { WorkType } from "../../src/components/crm/TaskComposer";
 
 const STATUSES = ["TODO", "IN_PROGRESS", "DONE"] as const;
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH"] as const;
@@ -21,10 +23,7 @@ const PRIORITY_STYLE: Record<Priority, string> = {
 };
 const field = "nx-workspace-field min-h-11 w-full min-w-0";
 const endpoint = "/api/v1/agent-tasks";
-interface Task {
-  id: string; title: string; description: string | null; assigneeId: string | null;
-  assigneeName: string | null; status: Status; priority: Priority; dueAt: string | null;
-}
+type Task = TeamTask;
 interface Member { id: string; name: string; email?: string; role: string; status: string }
 const failure = (error: unknown, fallback: string) => error instanceof ApiClientError ? error.message : fallback;
 
@@ -50,6 +49,10 @@ export default function AgentTasksPage() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [assigneeId, setAssigneeId] = useState("");
+  const [workTypes, setWorkTypes] = useState<WorkType[]>([]);
+  const [workTypeId, setWorkTypeId] = useState("");
+  const [typeFilter, setTypeFilter] = useState("");
+  const [openTask, setOpenTask] = useState<string | null>(null);
   const [priority, setPriority] = useState<Priority>("MEDIUM");
   const [dueAt, setDueAt] = useState("");
   const userId = user?.id;
@@ -68,6 +71,13 @@ export default function AgentTasksPage() {
     }).finally(() => { if (!controller.signal.aborted) setListLoading(false); });
     return () => controller.abort();
   }, [userId, tenantId, filter, revision]);
+
+  useEffect(() => {
+    if (!userId || !tenantId) return;
+    // Notifications link to one task.
+    setOpenTask(new URLSearchParams(window.location.search).get("task"));
+    api.get<WorkType[]>("/api/v1/crm/work-types").then(setWorkTypes).catch(() => setWorkTypes([]));
+  }, [userId, tenantId]);
 
   useEffect(() => {
     if (!userId || !tenantId || !canManage) return;
@@ -98,10 +108,12 @@ export default function AgentTasksPage() {
     try {
       const saved = await api.post<Task>(endpoint, {
         title: title.trim(), description: description.trim() || undefined,
+        workTypeId: workTypeId || undefined,
+        // No person named: the kind of work decides, if it has one.
         assigneeId: assigneeId || undefined, priority, dueAt: date?.toISOString(),
       });
-      setTitle(""); setDescription(""); setAssigneeId(""); setPriority("MEDIUM"); setDueAt("");
-      setNotice(filter === "ALL" || filter === saved.status ? "Task created." : `Task created. Choose ${STATUS_LABEL[saved.status]} to view it.`);
+      setTitle(""); setDescription(""); setAssigneeId(""); setWorkTypeId(""); setPriority("MEDIUM"); setDueAt("");
+      setNotice(filter === "ALL" || filter === saved.status ? saved.assigneeName ? `Task created for ${saved.assigneeName}.` : "Task created. Nobody has it yet." : `Task created. Choose ${STATUS_LABEL[saved.status]} to view it.`);
       refresh();
     } catch (error) { setActionError(failure(error, "Unable to create the task.")); }
     finally { createLock.current = false; setCreating(false); }
@@ -138,14 +150,14 @@ export default function AgentTasksPage() {
 
   if (loading || !user) return <PortalLoading label="Loading tasks…" />;
   const query = search.trim().toLowerCase();
-  const visibleTasks = tasks.filter(task => [task.title, task.description, task.assigneeName].some(value => value?.toLowerCase().includes(query)));
+  const visibleTasks = tasks.filter(task => (!typeFilter || task.workTypeId === typeFilter) && [task.title, task.description, task.assigneeName, task.contactName, task.workTypeName].some(value => value?.toLowerCase().includes(query)));
   const content = (
     <div className="min-w-0 space-y-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
           <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[var(--nx-live-soft)] text-[var(--ag-green-strong)]"><ClipboardList aria-hidden="true" className="size-5" /></span>
           <div className="min-w-0"><h1 className="text-2xl font-semibold text-[var(--nx-text)]">Team tasks</h1>
-            <p className="mt-1 text-sm text-[var(--nx-muted)]">{canManage ? "Assign and track work for your support team." : "Track and complete the tasks assigned to you."}</p></div>
+            <p className="mt-1 text-sm text-[var(--nx-muted)]">{canManage ? "Give work to the right person and follow it to the end." : "Your work, and what you asked others to do."}</p></div>
         </div>
         <button type="button" onClick={refresh} disabled={listLoading} className="nx-workspace-button min-h-10 gap-2 disabled:opacity-60"><RefreshCw aria-hidden="true" className={`size-4 ${listLoading ? "motion-safe:animate-spin" : ""}`} />{listLoading ? "Refreshing…" : "Refresh tasks"}</button>
       </header>
@@ -156,8 +168,12 @@ export default function AgentTasksPage() {
         <fieldset disabled={creating} className="grid min-w-0 gap-4 sm:grid-cols-2">
           <label className="grid min-w-0 gap-1.5 text-sm font-medium sm:col-span-2">Task title<input required maxLength={200} value={title} onChange={event => setTitle(event.target.value)} className={field} placeholder="What needs to be done?" /></label>
           <label className="grid min-w-0 gap-1.5 text-sm font-medium sm:col-span-2">Description (optional)<textarea maxLength={2000} rows={2} value={description} onChange={event => setDescription(event.target.value)} className={`${field} py-2.5`} /></label>
+          <label className="grid min-w-0 gap-1.5 text-sm font-medium">Kind of work<select value={workTypeId} onChange={event => setWorkTypeId(event.target.value)} className={`${field} nx-workspace-select`}>
+            <option value="">Not set</option>
+            {workTypes.map(row => <option key={row.id} value={row.id}>{row.name}{row.team ? ` · ${row.team.name}` : ""}</option>)}
+          </select></label>
           <label className="grid min-w-0 gap-1.5 text-sm font-medium">Assignee<select value={assigneeId} disabled={membersLoading || creating} onChange={event => setAssigneeId(event.target.value)} className={field} aria-describedby="task-assignee-help">
-            <option value="">{membersLoading ? "Loading team…" : "Unassigned"}</option>
+            <option value="">{membersLoading ? "Loading team…" : workTypes.find(row => row.id === workTypeId)?.autoAssign ? "Automatic: least busy person" : "Unassigned"}</option>
             {agents.map(agent => <option key={agent.id} value={agent.id}>{agent.name || agent.email || "Team member"}</option>)}
           </select></label>
           <label className="grid min-w-0 gap-1.5 text-sm font-medium">Priority<select value={priority} onChange={event => setPriority(event.target.value as Priority)} className={field}>{PRIORITIES.map(value => <option key={value} value={value}>{value[0]}{value.slice(1).toLowerCase()}</option>)}</select></label>
@@ -171,7 +187,8 @@ export default function AgentTasksPage() {
       <section aria-label="Task filters" className="flex min-w-0 flex-wrap items-end gap-3">
         <label className="grid min-w-0 flex-1 basis-60 gap-1.5 text-sm font-medium">Search tasks<span className="relative block"><Search aria-hidden="true" className="pointer-events-none absolute left-3 top-3.5 size-4 text-[var(--nx-muted)]" /><input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Title, description or assignee" className={`${field} pl-9`} /></span></label>
         <label className="grid min-w-0 gap-1.5 text-sm font-medium">Status<select value={filter} aria-label="Filter tasks by status" onChange={event => setFilter(event.target.value as "ALL" | Status)} className={`${field} min-w-40`}><option value="ALL">All statuses</option>{STATUSES.map(value => <option key={value} value={value}>{STATUS_LABEL[value]}</option>)}</select></label>
-        {(search || filter !== "ALL") && <button type="button" onClick={() => { setSearch(""); setFilter("ALL"); }} className="nx-workspace-button min-h-10">Clear filters</button>}
+        {workTypes.length > 0 && <label className="grid min-w-0 gap-1.5 text-sm font-medium">Kind of work<select value={typeFilter} aria-label="Filter tasks by kind of work" onChange={event => setTypeFilter(event.target.value)} className={`${field} nx-workspace-select`}><option value="">All</option>{workTypes.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>}
+        {(search || typeFilter || filter !== "ALL") && <button type="button" onClick={() => { setSearch(""); setFilter("ALL"); setTypeFilter(""); }} className="nx-workspace-button min-h-10">Clear filters</button>}
       </section>
       {listError && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--nx-danger-border)] bg-[var(--nx-danger-surface)] p-4 text-sm text-[var(--nx-danger-text)]"><p>{listError}</p><button type="button" onClick={refresh} className="nx-workspace-button min-h-10">Retry tasks</button></div>}
       <section aria-label="Team task list" aria-busy={listLoading} className="nx-card min-w-0 overflow-hidden">
@@ -180,9 +197,9 @@ export default function AgentTasksPage() {
           <ul className="divide-y divide-[var(--nx-border)]">
             {visibleTasks.map(task => <li key={task.id} className="flex min-w-0 flex-wrap items-start justify-between gap-4 p-4">
               <div className="min-w-0 flex-1 basis-48">
-                <div className="flex flex-wrap items-start gap-2"><h2 className={`min-w-0 break-words font-semibold text-[var(--nx-text)] ${task.status === "DONE" ? "line-through" : ""}`}>{task.title}</h2><span className={`shrink-0 rounded-full px-2 py-1 text-[11px] font-medium ${PRIORITY_STYLE[task.priority]}`}>{task.priority[0]}{task.priority.slice(1).toLowerCase()}</span></div>
+                <div className="flex flex-wrap items-start gap-2"><h2 className={`min-w-0 break-words font-semibold text-[var(--nx-text)] ${task.status === "DONE" ? "line-through" : ""}`}><button type="button" onClick={() => setOpenTask(task.id)} className="text-start underline-offset-4 hover:underline">{task.title}</button></h2>{task.workTypeName && <span className="rounded-full border border-[var(--nx-border)] px-2 py-0.5 text-xs text-[var(--nx-muted)]">{task.workTypeName}</span>}<span className={`shrink-0 rounded-full px-2 py-1 text-[11px] font-medium ${PRIORITY_STYLE[task.priority]}`}>{task.priority[0]}{task.priority.slice(1).toLowerCase()}</span></div>
                 {task.description && <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] text-sm text-[var(--nx-muted)]">{task.description}</p>}
-                <p className="mt-2 text-xs text-[var(--nx-muted)]">{task.assigneeName ? `Assigned to ${task.assigneeName}` : "Unassigned"}{task.dueAt && <> · Due <time dateTime={task.dueAt}>{new Date(task.dueAt).toLocaleDateString(undefined, { timeZone: "UTC" })}</time></>}</p>
+                <p className="mt-2 text-xs text-[var(--nx-muted)]">{task.assigneeName ? `Assigned to ${task.assigneeName}` : "Unassigned"}{task.contactName && <> · {task.contactName}</>}{task.dueAt && <> · Due <time dateTime={task.dueAt}>{new Date(task.dueAt).toLocaleDateString(undefined, { timeZone: "UTC" })}</time></>}</p>
               </div>
               <div className="flex max-w-full flex-wrap items-end gap-2">
                 <label className="grid min-w-0 gap-1 text-xs font-medium text-[var(--nx-muted)]">Status<select aria-label={`Status for ${task.title}`} value={task.status} disabled={Boolean(pending[task.id])} onChange={event => void changeStatus(task, event.target.value as Status)} className={`${field} w-44 text-sm`}>{STATUSES.map(value => <option key={value} value={value}>{STATUS_LABEL[value]}</option>)}</select></label>
@@ -194,6 +211,7 @@ export default function AgentTasksPage() {
           {visibleTasks.length === 0 && !listError && <p className="p-8 text-center text-sm text-[var(--nx-muted)]">{query || filter !== "ALL" ? "No tasks match these filters." : canManage ? "No tasks yet. Create a task to get started." : "No tasks are assigned to you."}</p>}
         </>}
       </section>
+      {openTask && <TaskDetail id={openTask} members={agents} canManage={canManage} onClose={() => setOpenTask(null)} onChanged={refresh} />}
     </div>
   );
   return user.role === "AGENT" ? <AgentShell user={user} features={features} signOut={signOut}>{content}</AgentShell> : <DashboardShell user={user} features={features} signOut={signOut}>{content}</DashboardShell>;

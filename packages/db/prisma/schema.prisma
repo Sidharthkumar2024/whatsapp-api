@@ -302,6 +302,10 @@ model Tenant {
   partnerSmtpConfig               PartnerSmtpConfig?    @relation("PartnerSmtpConfig")
   pipelines                       Pipeline[]
   companies                       Company[]
+  workTypes                       WorkType[]
+  quotations                      Quotation[]
+  quotationSettings               QuotationSettings?
+  crmViews                        CrmView[]
   demoTenant                      DemoTenant?
   createdDemos                    DemoTenant[]                     @relation("DemoCreatedBy")
   supportTickets                  SupportTicket[]
@@ -484,6 +488,8 @@ model CustomRole {
   numberIds   String[] @default([])
   /// ADR-087: put the member's name above their inbox replies.
   signReplies Boolean  @default(false)
+  /// ADR-173: deals members see: all | team | own | none; null = usual for the base role.
+  crmScope     String?
   /// ADR-087: sign in again after this many hours; null = normal sessions.
   sessionHours Int?
   users       User[]
@@ -1698,6 +1704,7 @@ model Team {
   agents        User[]
   conversations Conversation[]
   leads         Lead[]
+  workTypes     WorkType[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1806,6 +1813,7 @@ model Contact {
   // Relations
   conversations   Conversation[]
   leads           Lead[]
+  quotations      Quotation[]
   companyId       String?
   company         Company?       @relation(fields: [companyId], references: [id], onDelete: SetNull)
   appointments    Appointment[]
@@ -1921,6 +1929,7 @@ model Lead {
   companyId       String?
   company         Company?       @relation(fields: [companyId], references: [id], onDelete: SetNull)
   followUpTasks   FollowUpTask[]
+  quotations      Quotation[]
 
   @@unique([tenantId, metaLeadId])
   @@index([tenantId])
@@ -1999,6 +2008,7 @@ model Company {
   notes       String?
   contacts    Contact[]
   leads       Lead[]
+  quotations  Quotation[]
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -7097,11 +7107,118 @@ model AgentTask {
   dueAt       DateTime?
   completedAt DateTime?
   createdById String?
+  assignedAt     DateTime?
+  /// What sort of work it is; decides who gets it automatically (ADR-173).
+  workTypeId     String?
+  workType       WorkType?          @relation(fields: [workTypeId], references: [id], onDelete: SetNull)
+  /// Where the task came from. Loose ids: the task outlives the chat or deal.
+  contactId      String?
+  conversationId String?
+  leadId         String?
+  comments       AgentTaskComment[]
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
   @@index([tenantId, status])
   @@index([assigneeId])
+  @@index([tenantId, leadId])
+  @@index([tenantId, conversationId])
+}
+
+/// A note on a team task, seen by the people who can see the task.
+model AgentTaskComment {
+  id        String    @id @default(cuid())
+  tenantId  String
+  taskId    String
+  task      AgentTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  authorId  String?
+  body      String
+  createdAt DateTime  @default(now())
+
+  @@index([tenantId, taskId, createdAt])
+}
+
+/// Kinds of team work ("Bug", "Billing") and the team that handles each one.
+model WorkType {
+  id         String      @id @default(cuid())
+  tenantId   String
+  tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name       String
+  teamId     String?
+  team       Team?       @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  autoAssign Boolean     @default(true)
+  /// Default due time, in hours after the task is made.
+  dueHours   Int?
+  sortOrder  Int         @default(0)
+  tasks      AgentTask[]
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  @@unique([tenantId, name])
+}
+
+/// Seller details and numbering for quotations. One row per business.
+model QuotationSettings {
+  tenantId   String   @id
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sellerName String?
+  address    String?
+  gstin      String?
+  terms      String?
+  prefix     String   @default("Q-")
+  lastNumber Int      @default(0)
+  updatedAt  DateTime @updatedAt
+}
+
+/// A price offer to a customer. All money is in paise.
+model Quotation {
+  id            String    @id @default(cuid())
+  tenantId      String
+  tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  number        String
+  contactId     String
+  contact       Contact   @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  leadId        String?
+  lead          Lead?     @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  companyId     String?
+  company       Company?  @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  ownerId       String?
+  status        String    @default("DRAFT") // DRAFT | SENT | ACCEPTED | DECLINED
+  items         Json
+  discountPaise Int       @default(0)
+  subtotalPaise Int
+  taxPaise      Int
+  totalPaise    Int
+  validUntil    DateTime?
+  notes         String?
+  terms         String?
+  /// Seller details as they were when it was sent.
+  seller        Json?
+  shareToken    String    @unique
+  sentAt        DateTime?
+  respondedAt   DateTime?
+  responseNote  String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([tenantId, number])
+  @@index([tenantId, status, updatedAt])
+  @@index([tenantId, leadId])
+}
+
+/// A saved set of pipeline filters, private or shared with the team.
+model CrmView {
+  id         String   @id @default(cuid())
+  tenantId   String
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId     String
+  name       String
+  pipelineId String?
+  filters    Json
+  shared     Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@unique([tenantId, userId, name])
 }
 
 // Instagram connection (per tenant) for the DM bot + comment automation.

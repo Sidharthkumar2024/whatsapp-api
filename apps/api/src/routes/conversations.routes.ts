@@ -37,6 +37,7 @@ import {
 } from "../services/paymentInChat.service";
 import { setWhatsAppBlocked } from "../services/whatsappBlock.service";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
+import { dealScope } from "../services/crmAccess.service";
 import {
   summarizeConversation,
   suggestReplies,
@@ -286,7 +287,7 @@ router.get(
           select: { id: true, status: true, scheduledAt: true, service: { select: { name: true } } },
         }),
         prisma.lead.findMany({
-          where,
+          where: { ...where, ...dealScope(req) },
           take: 3,
           orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
           select: { id: true, title: true, status: true },

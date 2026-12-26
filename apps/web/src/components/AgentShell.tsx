@@ -7,11 +7,15 @@ import type { AuthUserPublic } from "@nexaflow/shared";
 import {
   Activity,
   AlertTriangle,
+  Building2,
   CalendarDays,
   CheckCircle2,
   ClipboardCheck,
+  FileText,
   Inbox,
+  KanbanSquare,
   LayoutDashboard,
+  LayoutGrid,
   LogOut,
   Target,
   type LucideIcon,
@@ -34,6 +38,14 @@ const NAV: Array<{ href: string; label: string; icon: LucideIcon }> = [
   { href: "/agent/tasks", label: "Tasks", icon: ClipboardCheck },
   { href: "/agent/leads", label: "My leads", icon: Target },
   { href: "/agent/appointments", label: "Schedule", icon: CalendarDays },
+];
+
+/** CRM pages an agent can open. On a phone they are tabs above the page. */
+const CRM_NAV: Array<{ href: string; label: string; icon: LucideIcon }> = [
+  { href: "/crm", label: "CRM home", icon: LayoutGrid },
+  { href: "/pipelines", label: "Deals", icon: KanbanSquare },
+  { href: "/companies", label: "Companies", icon: Building2 },
+  { href: "/quotations", label: "Quotations", icon: FileText },
 ];
 
 interface AgentPresence {
@@ -73,6 +85,8 @@ export function AgentShell({
   features?: Record<string, boolean> | null;
 }) {
   const pathname = usePathname() ?? "/";
+  const crmNav = features?.crm === false ? [] : CRM_NAV;
+  const crmActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`) || (href === "/pipelines" && pathname.startsWith("/deals/"));
   const inboxLayout = pathname === "/agent/inbox";
   const appearance = usePortalAppearance();
   useRememberPortalTheme(appearance.dark ? "dark" : "light");
@@ -152,6 +166,26 @@ export function AgentShell({
               </Link>
             );
           })}
+          {crmNav.length > 0 && <p className="nx-mono px-3 pb-2 pt-4 text-[8.5px] font-semibold text-[var(--nx-muted)]">CRM</p>}
+          {crmNav.map((item) => {
+            const active = crmActive(item.href);
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.href}
+                href={platformAppHref(item.href)}
+                aria-current={active ? "page" : undefined}
+                className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium ${
+                  active
+                    ? "bg-[var(--nx-control-selected)] text-[var(--ag-green-strong)] shadow-[inset_3px_0_0_var(--ag-green-strong)]"
+                    : "text-[var(--nx-muted)] hover:bg-[var(--nx-surface-raised)] hover:text-[var(--nx-text)]"
+                }`}
+              >
+                <Icon className="h-4 w-4" aria-hidden="true" />
+                {item.label}
+              </Link>
+            );
+          })}
         </nav>
         <div className="border-t border-[var(--nx-border)] p-3">
           <div role="region" aria-label="Agent account" className="rounded-2xl border border-[var(--nx-border)] bg-[var(--nx-surface-raised)] p-3.5 text-[var(--nx-text)]">
@@ -204,6 +238,13 @@ export function AgentShell({
         <main id="portal-main" tabIndex={-1} className={`nx-portal-content ${inboxLayout ? "flex min-h-0 flex-1 flex-col" : "overflow-auto bg-[var(--nx-canvas)] p-4 pb-24 md:p-6 md:pb-6"}`}>
           {!inboxLayout && <GlobalAnnouncement siteNotice={false} />}
           {!inboxLayout && features?.aiAssistant !== false && <div className="mb-3 flex justify-end"><WorkspaceAssistant canDraft={false} /></div>}
+          {crmNav.some((item) => crmActive(item.href)) && (
+            <nav aria-label="CRM" className="mb-4 flex gap-2 overflow-x-auto pb-1 md:hidden">
+              {crmNav.map((item) => <Link key={item.href} href={platformAppHref(item.href)} aria-current={crmActive(item.href) ? "page" : undefined}
+                className={`inline-flex min-h-10 shrink-0 items-center rounded-full border border-[var(--nx-border)] px-4 text-sm ${crmActive(item.href) ? "bg-[var(--nx-control-selected)] font-semibold text-[var(--ag-green-strong)]" : "text-[var(--nx-muted)]"}`}>{item.label}</Link>)}
+            </nav>
+          )}
+          {pathname.startsWith("/agent/leads") && crmNav.length > 0 && <Link href={platformAppHref("/crm")} className="nx-workspace-button mb-4 min-h-10 md:hidden">Open CRM</Link>}
           {children}
         </main>
         <nav

@@ -60,11 +60,13 @@ export interface CustomRoleInput {
   signReplies?: boolean;
   /** Sign in again after this many hours (1–720); null = normal sessions. */
   sessionHours?: number | null;
+  /** ADR-173: deals members see; null = usual for the base role. */
+  crmScope?: "all" | "team" | "own" | "none" | null;
 }
 
 const select = {
   id: true, name: true, baseRole: true, permissions: true, chatScope: true, maskPhone: true, allowExport: true,
-  numberIds: true, signReplies: true, sessionHours: true,
+  numberIds: true, signReplies: true, sessionHours: true, crmScope: true,
   createdAt: true, updatedAt: true, _count: { select: { users: true } },
 } as const;
 
@@ -82,6 +84,7 @@ function normalise(input: CustomRoleInput) {
     numberIds: [...new Set(input.numberIds ?? [])],
     signReplies: input.signReplies ?? false,
     sessionHours: input.sessionHours ?? null,
+    crmScope: input.baseRole === UserRole.AGENT && input.crmScope !== "none" ? null : input.crmScope ?? null,
   };
 }
 

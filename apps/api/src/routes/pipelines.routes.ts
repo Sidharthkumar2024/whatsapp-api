@@ -14,6 +14,7 @@ import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
 import { conversationAssignmentScope } from "../services/conversationAccess";
+import { dealScope, requireCrmAccess } from "../services/crmAccess.service";
 import { requireFeature } from "../services/features.service";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import {
@@ -25,8 +26,8 @@ const read = requirePermission(Permissions.CONTACT_READ);
 const write = requirePermission(Permissions.LEAD_UPDATE);
 const settings = requirePermission(Permissions.TEAM_MANAGE);
 
-/** Agents see their own deals only. */
-const ownScope = (req: RequestWithAuth): Prisma.LeadWhereInput => (req.userRole === "AGENT" ? { assigneeId: req.userId ?? "" } : {});
+/** Which deals the caller sees (ADR-173). */
+const ownScope = dealScope;
 
 async function assertAssignee(tenantId: string, assigneeId: string | null | undefined) {
   if (!assigneeId) return;
@@ -36,7 +37,7 @@ async function assertAssignee(tenantId: string, assigneeId: string | null | unde
 
 // ---------------------------------------------------------------- pipelines
 export const pipelinesRouter = Router();
-pipelinesRouter.use(requireAuth, requireTenantScope, requireFeature("crm"));
+pipelinesRouter.use(requireAuth, requireTenantScope, requireFeature("crm"), requireCrmAccess);
 
 pipelinesRouter.get("/", read, async (req: RequestWithAuth, res: Response, next: NextFunction) => {
   try {
@@ -133,8 +134,8 @@ const boardQuery = z.object({
 
 function dealFilter(req: RequestWithAuth, pipelineId: string, q: z.infer<typeof boardQuery>): Prisma.LeadWhereInput {
   return {
-    tenantId: req.tenantId!, pipelineId, ...ownScope(req),
-    ...(q.ownerId ? { AND: [{ assigneeId: q.ownerId === "none" ? null : q.ownerId }] } : {}),
+    tenantId: req.tenantId!, pipelineId,
+    AND: [...(ownScope(req).AND ?? []), ...(q.ownerId ? [{ assigneeId: q.ownerId === "none" ? null : q.ownerId }] : [])],
     ...(q.status ? { stage: { kind: q.status === "open" ? "OPEN" : q.status === "won" ? "WON" : "LOST" } } : {}),
     ...(q.tag ? { dealTags: { has: q.tag } } : {}),
     ...(q.search ? { OR: [
@@ -206,7 +207,7 @@ pipelinesRouter.get("/:id/reports", read, async (req: RequestWithAuth, res: Resp
 
 // -------------------------------------------------------------------- deals
 export const dealsRouter = Router();
-dealsRouter.use(requireAuth, requireTenantScope, requireFeature("crm"));
+dealsRouter.use(requireAuth, requireTenantScope, requireFeature("crm"), requireCrmAccess);
 
 const dealBody = {
   title: z.string().trim().min(1).max(200),
@@ -403,6 +404,9 @@ dealsRouter.post("/:id/move", write, async (req: RequestWithAuth, res: Response,
     const { stageId, lostReason } = z.object({
       stageId: z.string().min(1).max(128), lostReason: z.string().trim().max(200).nullable().optional(),
     }).strict().parse(req.body);
+    if (!(await prisma.lead.findFirst({ where: { id: req.params.id, tenantId: req.tenantId!, ...ownScope(req) }, select: { id: true } }))) {
+      throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Deal not found.");
+    }
     const deal = await moveDeal(req.tenantId!, req.params.id, stageId, { type: "user", userId: req.userId }, {
       lostReason, onlyAssigneeId: req.userRole === "AGENT" ? req.userId : undefined,
     });

@@ -418,7 +418,7 @@ test("personal menu opens only the current group and saves only explicit prefere
   await page.getByRole("button",{name:"Choose my menu"}).click();
   const dialog=page.getByRole("dialog",{name:"Customise menu"});
   await dialog.getByRole("button",{name:"Sales",exact:true}).click();
-  await expect(dialog.locator("section").first()).toContainText("Audience & CRM");
+  await expect(dialog.locator("section").first()).toContainText("CRM home");
   await dialog.getByText("Reset to default").click();
   await dialog.getByLabel("Show frequently used pages first").check();
   await dialog.getByRole("checkbox",{name:"Needs attention",exact:true}).uncheck();

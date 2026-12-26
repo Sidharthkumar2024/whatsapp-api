@@ -3875,3 +3875,20 @@ name only.
 - **Context**: The ribbon mark stood beside the full name, so the logo read "N Nexadly", and pale rims showed around it on coloured surfaces.
 - **Decision**: The ribbon N is now the first letter of the name. `NexadlyLogo` serves dark letters on light surfaces and light letters in the dark theme. The mark alone stays for the collapsed sidebar, browser icon and app icon. White-label brands are unchanged.
 - **Consequences**: The Android app keeps its icon and typed name until its next release.
+
+### ADR-173, part 2: shared work, quotations and role limits (2026-12-26)
+
+- **Work types** (`WorkType`) say which team gets a kind of work, whether it is shared out
+  automatically and how long it may take. The choice is available people first, then the fewest
+  open tasks, then who has waited longest. Anyone may raise a task from a chat or deal they can
+  open; only managers name the person. An automation rule can raise one too (`CREATE_TASK`), with
+  one open task per chat and work type so repeated messages add nothing.
+- **Access** is one function, `crmAccess.service`. Custom roles gained `crmScope`
+  (all / team / own / none); it narrows a base role and never widens it. Every place that reads
+  deals uses it, and `/auth/me` reports the `crm` feature as off for "none" so menus follow.
+- **Quotations** are whole paise and the server works out totals. A sent quotation is never
+  edited: it is copied into a new draft. The customer link is a 192-bit token, shows only sent
+  quotations, is rate limited and takes one answer. Sending goes through the normal chat send, so
+  the 24-hour window, opt-out and wallet rules still apply. A quotation is an offer, not a tax
+  invoice, and moves no wallet money.
+- **Saved views** hold pipeline filters per person; leads and admins may share them.

@@ -8,7 +8,7 @@ import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, MessageSquare, Pencil, Trash2, UserPlus, X } from "lucide-react";
 import { CompanyForm } from "../../../src/components/crm/CompanyForm";
 import type { CompanyFull } from "../../../src/components/crm/types";
-import { DashboardShell } from "../../../src/components/DashboardShell";
+import { CrmShell } from "../../../src/components/crm/CrmShell";
 import { inr, shortDate } from "../../../src/components/pipeline/types";
 import { PortalLoading } from "../../../src/components/PortalLoading";
 import { useAuth } from "../../../src/hooks/useAuth";
@@ -77,7 +77,7 @@ export default function CompanyPage() {
   ] : [];
 
   return (
-    <DashboardShell user={user} features={features} signOut={signOut}>
+    <CrmShell user={user} features={features} signOut={signOut}>
       <Link href="/companies" className="mb-3 inline-flex min-h-10 items-center gap-2 text-sm font-medium text-[var(--nx-muted)]"><ArrowLeft size={16} aria-hidden="true" /> Companies</Link>
       {err && <p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{err}</p>}
       {!company ? !err && <p role="status" className="text-sm text-[var(--nx-muted)]">Loading company…</p> : (
@@ -155,6 +155,6 @@ export default function CompanyPage() {
           {editing && <CompanyForm company={company} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); void load(); }} />}
         </>
       )}
-    </DashboardShell>
+    </CrmShell>
   );
 }

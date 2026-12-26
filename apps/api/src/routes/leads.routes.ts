@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
-import { prisma } from "@nexaflow/db";
+import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, LeadStatus, Permissions } from "@nexaflow/shared";
 import {
   requireAuth,
@@ -11,13 +11,14 @@ import { requirePermission } from "../middleware/rbac";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
 import { emitWebhookEvent } from "../services/webhook.service";
 import { dispatchFlowTriggers, dispatchLeadStageChange } from "../services/flow/flowTrigger.service";
+import { dealScope, requireCrmAccess } from "../services/crmAccess.service";
 import { requireFeature } from "../services/features.service";
 import { syncStageFromStatus } from "../services/pipeline.service";
 import { recommendLeadFollowUp } from "../services/ai.service";
 import { sendLeadFollowUp } from "../services/leadFollowUp.service";
 
 const router = Router();
-router.use(requireAuth, requireTenantScope, requireFeature("crm"));
+router.use(requireAuth, requireTenantScope, requireFeature("crm"), requireCrmAccess);
 
 const createSchema = z.object({
   contactId: z.string().cuid(),
@@ -81,6 +82,9 @@ async function assertAssignableLeadMember(
   }
 }
 
+/** Limits set by a team lead's custom role; agents are checked by assertAgentOwnsLead. */
+const leadScope = (req: RequestWithAuth) => (req.userRole === "AGENT" ? {} : dealScope(req));
+
 function assertAgentOwnsLead(
   req: RequestWithAuth,
   lead: { assigneeId: string | null },
@@ -97,7 +101,7 @@ function assertAgentOwnsLead(
 // GET /leads — Kanban view, grouped by status
 router.get("/", requirePermission(Permissions.CONTACT_READ), async (req: RequestWithAuth, res, next) => {
   try {
-    const where: { tenantId: string; assigneeId?: string } = { tenantId: req.tenantId! };
+    const where: Prisma.LeadWhereInput = { tenantId: req.tenantId!, ...leadScope(req) };
     if (req.userRole === "AGENT") {
       where.assigneeId = req.userId!;
     }
@@ -132,7 +136,7 @@ router.get(
   async (req: RequestWithAuth, res, next) => {
     try {
       const lead = await prisma.lead.findFirst({
-        where: { id: req.params.id, tenantId: req.tenantId },
+        where: { id: req.params.id, tenantId: req.tenantId, ...leadScope(req) },
         include: {
           contact: true,
           assignee: { select: { id: true, name: true } },
@@ -223,7 +227,7 @@ router.post(
     try {
       const body = recommendFollowUpSchema.parse(req.body);
       const lead = await prisma.lead.findFirst({
-        where: { id: req.params.id, tenantId: req.tenantId },
+        where: { id: req.params.id, tenantId: req.tenantId, ...leadScope(req) },
         include: {
           contact: true,
           assignee: { select: { id: true, name: true } },
@@ -330,7 +334,7 @@ router.patch(
     try {
       const body = updateFollowUpSchema.parse(req.body);
       const lead = await prisma.lead.findFirst({
-        where: { id: req.params.id, tenantId: req.tenantId },
+        where: { id: req.params.id, tenantId: req.tenantId, ...leadScope(req) },
       });
       if (!lead) {
         throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Lead not found.");
@@ -395,7 +399,7 @@ router.post(
   async (req: RequestWithAuth, res, next) => {
     try {
       const lead = await prisma.lead.findFirst({
-        where: { id: req.params.id, tenantId: req.tenantId },
+        where: { id: req.params.id, tenantId: req.tenantId, ...leadScope(req) },
         select: { assigneeId: true },
       });
       if (!lead) {
@@ -424,7 +428,7 @@ router.patch("/:id", requirePermission(Permissions.LEAD_UPDATE), async (req: Req
   try {
     const body = updateSchema.parse(req.body);
     const existing = await prisma.lead.findFirst({
-      where: { id: req.params.id, tenantId: req.tenantId },
+      where: { id: req.params.id, tenantId: req.tenantId, ...leadScope(req) },
     });
     if (!existing) {
       throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Lead not found.");

@@ -1,4 +1,4 @@
-import { prisma } from "@nexaflow/db";
+import { prisma, type Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes } from "@nexaflow/shared";
 
 // =====================================================================
@@ -41,6 +41,8 @@ export async function getContactTimeline(
   tenantId: string,
   contactId: string,
   limit = 50,
+  /** Which deals the caller sees (crmAccess.service). */
+  deals: Prisma.LeadWhereInput = {},
 ): Promise<{ contactId: string; events: TimelineEvent[] }> {
   const contact = await prisma.contact.findFirst({
     where: { id: contactId, tenantId },
@@ -70,7 +72,7 @@ export async function getContactTimeline(
       take: 50,
     }),
     prisma.lead.findMany({
-      where: { tenantId, contactId },
+      where: { ...deals, tenantId, contactId },
       select: { id: true, title: true, status: true, value: true, createdAt: true },
       orderBy: { createdAt: "desc" },
       take: 50,

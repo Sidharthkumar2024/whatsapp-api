@@ -8,6 +8,7 @@ import {
   type AutomationContext,
   type ConversationState,
 } from "./automationEngine";
+import { createTaskFromRule } from "./agentTask.service";
 import { findChatAssignee } from "./conversationAccess";
 import { sendConversationReply } from "./conversationSend.service";
 import { emitToConversation } from "../lib/realtime";
@@ -192,6 +193,19 @@ async function executeSnooze(
   }
 }
 
+/** Make the team tasks a rule asks for. One open task per chat and work type. */
+async function executeTasks(tenantId: string, conversationId: string, tasks: MacroAction[]): Promise<number> {
+  let made = 0;
+  for (const workTypeId of new Set(tasks.map((task) => task.value))) {
+    try {
+      if (await createTaskFromRule(tenantId, conversationId, workTypeId)) made += 1;
+    } catch (err) {
+      console.error("[automation] task creation failed", err);
+    }
+  }
+  return made;
+}
+
 export interface TestRuleResult {
   matched: boolean;
   conversationUpdated: boolean;
@@ -202,6 +216,8 @@ export interface TestRuleResult {
   notesAdded: number;
   snooze: MacroAction[];
   snoozedUntil: Date | null;
+  tasks: MacroAction[];
+  tasksCreated: number;
   skipped: MacroAction[];
 }
 
@@ -232,6 +248,8 @@ export async function testRule(
       notesAdded: 0,
       snooze: [],
       snoozedUntil: null,
+      tasks: [],
+      tasksCreated: 0,
       skipped: [],
     };
   }
@@ -249,6 +267,7 @@ export async function testRule(
     : 0;
   const notesAdded = apply ? await executeNotes(tenantId, convo.id, computed.notes) : 0;
   const snoozedUntil = apply ? await executeSnooze(convo.id, computed.snooze) : null;
+  const tasksCreated = apply ? await executeTasks(tenantId, convo.id, computed.tasks) : 0;
   return {
     matched: true,
     conversationUpdated: updated,
@@ -259,6 +278,8 @@ export async function testRule(
     notesAdded,
     snooze: computed.snooze,
     snoozedUntil,
+    tasks: computed.tasks,
+    tasksCreated,
     skipped: computed.skipped,
   };
 }
@@ -274,6 +295,8 @@ export interface RunResult {
   notesAdded: number;
   snooze: MacroAction[];
   snoozedUntil: Date | null;
+  tasks: MacroAction[];
+  tasksCreated: number;
   skipped: MacroAction[];
 }
 
@@ -322,6 +345,7 @@ export async function runAutomationRules(params: {
       : 0;
   const snoozedUntil =
     apply && matched.length > 0 ? await executeSnooze(convo.id, computed.snooze) : null;
+  const tasksCreated = apply && matched.length > 0 ? await executeTasks(params.tenantId, convo.id, computed.tasks) : 0;
   return {
     event: params.eventType,
     matchedRules: matched.map((r) => ({ id: r.id, name: r.name })),
@@ -333,6 +357,8 @@ export async function runAutomationRules(params: {
     notesAdded,
     snooze: computed.snooze,
     snoozedUntil,
+    tasks: computed.tasks,
+    tasksCreated,
     skipped: computed.skipped,
   };
 }

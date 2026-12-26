@@ -87,6 +87,8 @@ export interface ComputedUpdate {
   notes: MacroAction[];
   /** SNOOZE actions — runner stamps Conversation.snoozedUntil from the hours value. */
   snooze: MacroAction[];
+  /** CREATE_TASK actions: the runner makes a team task; value is the work type id. */
+  tasks: MacroAction[];
   skipped: MacroAction[];
 }
 
@@ -108,6 +110,7 @@ export function computeConversationUpdate(
   const messaging: MacroAction[] = [];
   const notes: MacroAction[] = [];
   const snooze: MacroAction[] = [];
+  const tasks: MacroAction[] = [];
   const skipped: MacroAction[] = [];
 
   for (const a of actions) {
@@ -165,11 +168,15 @@ export function computeConversationUpdate(
         if (a.value) snooze.push(a);
         else skipped.push(a);
         break;
+      case "CREATE_TASK":
+        if (a.value) tasks.push(a);
+        else skipped.push(a);
+        break;
       default:
         skipped.push(a);
     }
   }
 
   if (labelsTouched) data.labels = labels;
-  return { data, applied, messaging, notes, snooze, skipped };
+  return { data, applied, messaging, notes, snooze, tasks, skipped };
 }

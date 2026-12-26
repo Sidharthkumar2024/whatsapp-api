@@ -8,13 +8,16 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, Check, MessageSquare, Pencil, Phone, Plus, Send } from "lucide-react";
-import { DashboardShell } from "../../../src/components/DashboardShell";
+import { CrmShell } from "../../../src/components/crm/CrmShell";
+import { TaskComposer } from "../../../src/components/crm/TaskComposer";
+import type { TeamTask } from "../../../src/components/crm/TaskDetail";
 import { FollowUpComposer } from "../../../src/components/FollowUpComposer";
 import { DealPanel, describeActivity, type DealDetails } from "../../../src/components/pipeline/DealPanel";
 import { LOST_REASONS, inr, shortDate, type DealField, type Member, type Pipeline } from "../../../src/components/pipeline/types";
 import { PortalLoading } from "../../../src/components/PortalLoading";
 import { useAuth } from "../../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../../src/lib/api";
+import { paise, QUOTATION_STATUS, type QuotationStatus } from "../../../src/lib/quotation";
 import { phoneLabel } from "../../../src/lib/contactIdentity";
 import { modalProps } from "../../../src/lib/modalProps";
 import { replyWindowOpen } from "../../../src/lib/replyWindow";
@@ -43,6 +46,9 @@ export default function DealPage() {
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [addingTask, setAddingTask] = useState(false);
+  const [addingWork, setAddingWork] = useState(false);
+  const [work, setWork] = useState<TeamTask[]>([]);
+  const [quotes, setQuotes] = useState<Array<{ id: string; number: string; status: QuotationStatus; totalPaise: number }>>([]);
   const [lostFor, setLostFor] = useState<string | null>(null);
   const [lostReason, setLostReason] = useState("");
   const [note, setNote] = useState("");
@@ -60,14 +66,23 @@ export default function DealPage() {
     catch { setContext((current) => current ?? { conversation: null, calls: [], tasks: [], otherDeals: [] }); }
   }, [id]);
 
+  const loadWork = useCallback(async () => {
+    const [tasks, quotations] = await Promise.all([
+      api.get<TeamTask[]>(`/api/v1/agent-tasks?leadId=${encodeURIComponent(id)}`).catch(() => []),
+      api.get<{ items: typeof quotes }>(`/api/v1/quotations?leadId=${encodeURIComponent(id)}`).then((r) => r.items).catch(() => []),
+    ]);
+    setWork(tasks); setQuotes(quotations);
+  }, [id]);
+
   useEffect(() => {
     if (!signedIn) return;
     setErr(null);
+    void loadWork();
     void loadDeal();
     void loadContext();
     const timer = setInterval(() => { if (!document.hidden) void loadContext(); }, CHAT_REFRESH_MS);
     return () => clearInterval(timer);
-  }, [signedIn, loadDeal, loadContext]);
+  }, [signedIn, loadDeal, loadContext, loadWork]);
   useEffect(() => {
     if (!signedIn) return;
     api.get<Pipeline[]>("/api/v1/pipelines").then(setPipelines).catch(() => setPipelines([]));
@@ -113,7 +128,7 @@ export default function DealPage() {
   const canReply = conversation && replyWindowOpen(conversation.channel, conversation.lastInboundAt);
 
   return (
-    <DashboardShell user={user} features={features} signOut={signOut}>
+    <CrmShell user={user} features={features} signOut={signOut}>
       <Link href="/pipelines" className="mb-3 inline-flex min-h-10 items-center gap-2 text-sm font-medium text-[var(--nx-muted)]"><ArrowLeft size={16} aria-hidden="true" /> Sales pipeline</Link>
       {err && <p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">{err}</p>}
       {!deal ? !err && <p role="status" className="text-sm text-[var(--nx-muted)]">Loading deal…</p> : (
@@ -221,6 +236,38 @@ export default function DealPage() {
                 </ul>
               </section>
 
+              <section aria-labelledby="deal-quotes" className={card}>
+                <div className="flex items-center justify-between gap-3">
+                  <h2 id="deal-quotes" className={heading}>Quotations</h2>
+                  <Link href={`/quotations/new?deal=${id}`} className="nx-workspace-button min-h-10"><Plus size={16} aria-hidden="true" /> New</Link>
+                </div>
+                {quotes.length === 0 && <p className="mt-2 text-sm text-[var(--nx-muted)]">No quotation for this deal yet.</p>}
+                <ul className="mt-2 divide-y divide-[var(--nx-border)]">
+                  {quotes.map((quote) => (
+                    <li key={quote.id}><Link href={`/quotations/${quote.id}`} className="flex min-h-12 items-center justify-between gap-3 py-2 text-sm">
+                      <span className="min-w-0"><span className="block font-medium text-[var(--nx-text)]">{quote.number}</span><span className={muted}>{QUOTATION_STATUS[quote.status].label}</span></span>
+                      <span className="shrink-0 tabular-nums text-[var(--nx-text)]">{paise(quote.totalPaise)}</span>
+                    </Link></li>
+                  ))}
+                </ul>
+              </section>
+
+              <section aria-labelledby="deal-work" className={card}>
+                <div className="flex items-center justify-between gap-3">
+                  <h2 id="deal-work" className={heading}>Team tasks</h2>
+                  <button type="button" onClick={() => setAddingWork(true)} className="nx-workspace-button min-h-10"><Plus size={16} aria-hidden="true" /> Add</button>
+                </div>
+                {work.length === 0 && <p className="mt-2 text-sm text-[var(--nx-muted)]">Need help from someone else? Give them a task here.</p>}
+                <ul className="mt-2 divide-y divide-[var(--nx-border)]">
+                  {work.map((task) => (
+                    <li key={task.id}><Link href={`/agent-tasks?task=${task.id}`} className="block py-2.5 text-sm">
+                      <span className="block break-words font-medium text-[var(--nx-text)]">{task.title}</span>
+                      <span className={muted}>{task.status === "DONE" ? "Done" : task.status === "IN_PROGRESS" ? "In progress" : "To do"} · {task.assigneeName ?? "Nobody yet"}</span>
+                    </Link></li>
+                  ))}
+                </ul>
+              </section>
+
               <section aria-labelledby="deal-details" className={card}>
                 <h2 id="deal-details" className={heading}>Details</h2>
                 <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
@@ -287,10 +334,11 @@ export default function DealPage() {
           )}
           {editing && <DealPanel dealId={id} pipelines={pipelines} fields={fields} members={members} canAssign={canManage} fullPageLink={false}
             onClose={() => setEditing(false)} onChanged={() => { void loadDeal(); void loadContext(); }} onDeleted={() => router.push("/pipelines")} />}
+          {addingWork && <TaskComposer leadId={id} about={deal.title} onClose={() => setAddingWork(false)} onCreated={() => { setAddingWork(false); void loadWork(); }} />}
           {addingTask && <FollowUpComposer leadId={id} contextLabel={deal.title} userRole={user.role} userName={user.name}
             onClose={() => setAddingTask(false)} onCreated={() => { setAddingTask(false); void loadContext(); }} />}
         </>
       )}
-    </DashboardShell>
+    </CrmShell>
   );
 }

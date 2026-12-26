@@ -13,7 +13,8 @@ import { api, ApiClientError } from "../../../src/lib/api";
 
 type Base = "TEAM_LEAD" | "AGENT";
 type ChatScope = "all" | "team" | "assigned";
-interface Extras { numberIds: string[]; signReplies: boolean; sessionHours: number | null }
+type CrmScope = "all" | "team" | "own" | "none";
+interface Extras { crmScope: CrmScope; numberIds: string[]; signReplies: boolean; sessionHours: number | null }
 interface Role extends Extras {
   id: string; name: string; baseRole: Base; permissions: string[]; chatScope: ChatScope;
   maskPhone: boolean; allowExport: boolean; memberCount: number;
@@ -21,9 +22,12 @@ interface Role extends Extras {
 interface BaseInfo { role: Base; permissions: Array<{ key: string; group: string; label: string }> }
 interface WaNumber { id: string; label: string | null; displayPhoneNumber: string | null; isPrimary: boolean }
 interface Draft extends Extras { id?: string; name: string; baseRole: Base; permissions: string[]; chatScope: ChatScope; maskPhone: boolean; allowExport: boolean }
-const NO_EXTRAS: Extras = { numberIds: [], signReplies: false, sessionHours: null };
+const NO_EXTRAS: Extras = { crmScope: "all", numberIds: [], signReplies: false, sessionHours: null };
 const SCOPE_LABEL: Record<ChatScope, string> = {
   all: "Sees all chats", team: "Sees their own and their team's chats", assigned: "Sees only chats assigned to them",
+};
+const CRM_LABEL: Record<CrmScope, string> = {
+  all: "Sees all deals", team: "Sees their own and their team's deals", own: "Sees only their own deals", none: "No CRM, tasks only",
 };
 const numberName = (n: WaNumber) => `${n.label || n.displayPhoneNumber || "WhatsApp number"}${n.isPrimary ? " (main)" : ""}`;
 
@@ -35,6 +39,7 @@ const STARTERS: Array<{ label: string; draft: StarterDraft }> = [
   { label: "Team lead without campaigns", draft: { name: "Support lead", baseRole: "TEAM_LEAD", permissions: "all", chatScope: "all", maskPhone: false, allowExport: true } },
   { label: "Team lead for their own team", draft: { name: "Team supervisor", baseRole: "TEAM_LEAD", permissions: "all", chatScope: "team", maskPhone: false, allowExport: true } },
   { label: "Agent who signs replies", draft: { name: "Named agent", baseRole: "AGENT", permissions: "all", chatScope: "assigned", maskPhone: false, allowExport: false, signReplies: true } },
+  { label: "Developer: tasks only, no deals", draft: { name: "Developer", baseRole: "AGENT", permissions: ["conversation:read"], chatScope: "assigned", maskPhone: true, allowExport: false, crmScope: "none" } },
 ];
 
 export default function CustomRolesPage() {
@@ -80,7 +85,7 @@ export default function CustomRolesPage() {
     setBusy(true); setErr(null); setNotice(null);
     const body = {
       name: draft.name, permissions: draft.permissions, chatScope: draft.chatScope, maskPhone: draft.maskPhone, allowExport: draft.allowExport,
-      numberIds: draft.numberIds, signReplies: draft.signReplies, sessionHours: draft.sessionHours,
+      crmScope: draft.crmScope, numberIds: draft.numberIds, signReplies: draft.signReplies, sessionHours: draft.sessionHours,
     };
     try {
       if (draft.id) await api.put(`/api/v1/custom-roles/${draft.id}`, body);
@@ -137,7 +142,7 @@ export default function CustomRolesPage() {
               <select value={draft.baseRole} disabled={!!draft.id}
                 onChange={(e) => {
                   const b = e.target.value as Base;
-                  setDraft({ ...draft, baseRole: b, permissions: bases.find((x) => x.role === b)?.permissions.map((p) => p.key) ?? [], chatScope: b === "AGENT" ? "assigned" : draft.chatScope });
+                  setDraft({ ...draft, baseRole: b, permissions: bases.find((x) => x.role === b)?.permissions.map((p) => p.key) ?? [], chatScope: b === "AGENT" ? "assigned" : draft.chatScope, crmScope: b === "AGENT" && draft.crmScope !== "none" ? "own" : draft.crmScope });
                 }}
                 className="nx-workspace-field nx-workspace-select mt-1.5 min-h-10 w-full text-base disabled:opacity-60">
                 <option value="AGENT">Agent</option><option value="TEAM_LEAD">Team lead</option>
@@ -173,6 +178,14 @@ export default function CustomRolesPage() {
               </select>
               {draft.chatScope === "team" && <span className="block text-xs text-slate-500">Team comes from each member&apos;s team on the Team page. Without a team they see only their own chats.</span>}
               {draft.baseRole === "AGENT" && <span className="block text-xs text-slate-500">Agents always see only chats assigned to them.</span>}
+            </label>
+            <label className="block text-sm text-slate-800">Deals and quotations they can see
+              <select value={draft.baseRole === "AGENT" && draft.crmScope !== "none" ? "own" : draft.crmScope} onChange={(e) => setDraft({ ...draft, crmScope: e.target.value as CrmScope })}
+                className="nx-workspace-field nx-workspace-select mt-1.5 block min-h-10 w-full max-w-md text-base">
+                {draft.baseRole !== "AGENT" && <><option value="all">All deals</option><option value="team">Their own and their team&apos;s deals</option></>}
+                <option value="own">Only their own deals</option>
+                <option value="none">None: they only get tasks</option>
+              </select>
             </label>
             <label className="flex items-center gap-2 text-sm text-slate-800">
               <input type="checkbox" checked={draft.maskPhone} onChange={(e) => setDraft({ ...draft, maskPhone: e.target.checked, allowExport: e.target.checked ? false : draft.allowExport })} />
@@ -244,6 +257,7 @@ export default function CustomRolesPage() {
                     <ul className="mt-2 space-y-0.5 text-sm text-slate-700">
                       <li>{removed.length === 0 ? `Everything a ${BASE_LABEL[r.baseRole].toLowerCase()} can do` : `Can't: ${removed.map((p) => labelFor(p.key).toLowerCase()).join(", ")}`}</li>
                       <li>{SCOPE_LABEL[r.chatScope] ?? SCOPE_LABEL.all}</li>
+                      <li>{CRM_LABEL[r.baseRole === "AGENT" && r.crmScope !== "none" ? "own" : r.crmScope ?? "all"]}</li>
                       {r.numberIds?.length > 0 && <li>Only chats on {numbers.filter((n) => r.numberIds.includes(n.id)).map(numberName).join(", ") || "removed numbers"}</li>}
                       {r.signReplies && <li>Name shown above replies</li>}
                       {r.sessionHours && <li>Signed out after {r.sessionHours} hours</li>}
@@ -251,7 +265,7 @@ export default function CustomRolesPage() {
                       {!r.allowExport && <li>No exports</li>}
                     </ul>
                     <div className="mt-3 flex gap-2">
-                      <button type="button" onClick={() => { setDraft({ id: r.id, name: r.name, baseRole: r.baseRole, permissions: r.permissions, chatScope: r.chatScope, maskPhone: r.maskPhone, allowExport: r.allowExport, numberIds: r.numberIds ?? [], signReplies: r.signReplies ?? false, sessionHours: r.sessionHours ?? null }); setErr(null); setNotice(null); }}
+                      <button type="button" onClick={() => { setDraft({ id: r.id, name: r.name, baseRole: r.baseRole, permissions: r.permissions, chatScope: r.chatScope, maskPhone: r.maskPhone, allowExport: r.allowExport, crmScope: r.crmScope ?? "all", numberIds: r.numberIds ?? [], signReplies: r.signReplies ?? false, sessionHours: r.sessionHours ?? null }); setErr(null); setNotice(null); }}
                         className="nx-workspace-button min-h-10 rounded-xl px-4">Edit</button>
                       <button type="button" onClick={() => startFrom({ ...r, name: `${r.name} (copy)` })} className="nx-workspace-button min-h-10 rounded-xl px-4">Copy</button>
                       <button type="button" disabled={busy || r.memberCount > 0} title={r.memberCount > 0 ? "Give its members another role first" : undefined} onClick={() => void remove(r)}

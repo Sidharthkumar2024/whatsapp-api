@@ -6,6 +6,7 @@ import { UserRole } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
 import { requireRole } from "../middleware/rbac";
 import { createCustomRole, deleteCustomRole, listCustomRoles, updateCustomRole } from "../services/customRole.service";
+import { CRM_SCOPES } from "../services/crmAccess.service";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 
 const router = Router();
@@ -21,6 +22,7 @@ const rules = {
   numberIds: z.array(z.string().trim().min(1).max(40)).max(50).default([]),
   signReplies: z.boolean().default(false),
   sessionHours: z.number().int().min(1).max(720).nullable().default(null),
+  crmScope: z.enum(CRM_SCOPES).nullable().default(null),
 };
 const createSchema = z.object({ ...rules, baseRole: z.enum([UserRole.TEAM_LEAD, UserRole.AGENT]) });
 const updateSchema = z.object(rules);

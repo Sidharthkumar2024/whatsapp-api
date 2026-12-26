@@ -42,7 +42,7 @@ describe("createCustomRole", () => {
     expect(m.create).toHaveBeenCalledWith(expect.objectContaining({
       data: {
         tenantId: "t1", baseRole: "AGENT", name: "Agent X", permissions: [Permissions.CONVERSATION_READ], chatScope: "assigned", maskPhone: true, allowExport: false,
-        numberIds: [], signReplies: false, sessionHours: null,
+        numberIds: [], signReplies: false, sessionHours: null, crmScope: null,
       },
     }));
     expect(m.numberCount).not.toHaveBeenCalled();

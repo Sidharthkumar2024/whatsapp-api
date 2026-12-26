@@ -14,6 +14,7 @@ import { renderQuickReply } from "../lib/quickReplyVariables";
 import { useInbox } from "../hooks/useInbox";
 import { platformAppHref } from "../lib/platformOrigins";
 import { FollowUpComposer } from "./FollowUpComposer";
+import { TaskComposer } from "./crm/TaskComposer";
 import { BrowserPushSettings } from "./BrowserPushSettings";
 import { useInboxDesktopAlerts } from "../hooks/useInboxDesktopAlerts";
 import { InboxAssignment } from "./InboxAssignment";
@@ -909,6 +910,8 @@ export function WhatsAppInbox({
   }
 
   const [dealNotice, setDealNotice] = useState<{ conversationId: string; text: string; dealId?: string } | null>(null);
+  const [taskFor, setTaskFor] = useState<{ conversationId: string; name: string } | null>(null);
+  const [taskNotice, setTaskNotice] = useState<{ conversationId: string; id: string; text: string } | null>(null);
   async function createDealFromChat(conversationId: string, contact: { id: string; name: string }) {
     setChatbotUpdateId(conversationId);
     try {
@@ -2692,6 +2695,14 @@ export function WhatsAppInbox({
                   Create deal
                 </button>
               )}
+              {thread?.id === selectedId && thread && (
+                <button type="button" disabled={channelReadOnly}
+                  title="Give this to the right person, such as a developer"
+                  onClick={() => setTaskFor({ conversationId: thread.id, name: thread.contact.name || "this customer" })}
+                  className="nx-workspace-button min-h-8 rounded-lg px-3 text-xs">
+                  Create task
+                </button>
+              )}
               {callsEnabled && isWhatsApp && thread?.id === selectedId && thread && !thread.contact.whatsappBlockedAt && (
                 <button type="button" disabled={channelReadOnly}
                   title="Meta needs the customer's permission before you can call"
@@ -2719,6 +2730,11 @@ export function WhatsAppInbox({
               {thread && dealNotice?.conversationId === thread.id && (
                 <p role="status" className="flex flex-wrap items-center gap-2 text-xs text-[#54656f] dark:text-[#8696a0]">
                   {dealNotice.text} <a href={dealNotice.dealId ? `/deals/${dealNotice.dealId}` : "/pipelines"} className={INBOX_ACTION_BUTTON}>{dealNotice.dealId ? "Open deal" : "Open pipeline"}</a>
+                </p>
+              )}
+              {thread && taskNotice?.conversationId === thread.id && (
+                <p role="status" className="flex flex-wrap items-center gap-2 text-xs text-[#54656f] dark:text-[#8696a0]">
+                  {taskNotice.text} <a href={`/agent-tasks?task=${taskNotice.id}`} className={INBOX_ACTION_BUTTON}>Open task</a>
                 </p>
               )}
             </div>
@@ -2947,6 +2963,10 @@ export function WhatsAppInbox({
         </>
       )}
 
+      {taskFor && (
+        <TaskComposer conversationId={taskFor.conversationId} about={`the chat with ${taskFor.name}`} onClose={() => setTaskFor(null)}
+          onCreated={(task) => { setTaskNotice({ conversationId: taskFor.conversationId, id: task.id, text: task.assigneeName ? `Task given to ${task.assigneeName}.` : "Task created. Nobody has it yet." }); setTaskFor(null); }} />
+      )}
       {showFollowUp && selectedConvo && (
         <FollowUpComposer
           userRole={user.role}

@@ -632,16 +632,39 @@ export const APP_NAV_SECTIONS: AppNavSection[] = [
     label: "More",
     items: [
       {
+        href: "/crm",
+        label: "CRM home",
+        icon: LayoutGrid,
+        roles: BUSINESS_ROLES,
+        feature: "crm",
+      },
+      {
         href: "/pipelines",
         label: "Sales pipeline",
         icon: KanbanSquare,
         roles: BUSINESS_ROLES,
+        feature: "crm",
+        activeRoutes: ["/deals"],
       },
       {
         href: "/companies",
         label: "Companies",
         icon: Building2,
         roles: BUSINESS_ROLES,
+        feature: "crm",
+      },
+      {
+        href: "/quotations",
+        label: "Quotations",
+        icon: FileText,
+        roles: BUSINESS_ROLES,
+        feature: "crm",
+      },
+      {
+        href: "/crm/setup",
+        label: "Work set-up",
+        icon: ClipboardList,
+        roles: ["BUSINESS_ADMIN"],
       },
       {
         href: "/appointments",

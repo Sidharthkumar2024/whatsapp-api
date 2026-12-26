@@ -9,11 +9,12 @@ import { phoneLabel } from "../../src/lib/contactIdentity";
 import { PortalLoading } from "../../src/components/PortalLoading";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { BarChart3, Columns, List, Plus, Search, Settings } from "lucide-react";
-import { DashboardShell } from "../../src/components/DashboardShell";
+import { CrmShell } from "../../src/components/crm/CrmShell";
 import { useAuth } from "../../src/hooks/useAuth";
 import { api, ApiClientError } from "../../src/lib/api";
 import { modalProps } from "../../src/lib/modalProps";
 import { DealPanel } from "../../src/components/pipeline/DealPanel";
+import { SavedViews } from "../../src/components/pipeline/SavedViews";
 import { PipelineSettings } from "../../src/components/pipeline/PipelineSettings";
 import { LOST_REASONS, inr, shortDate, type BoardStage, type DealCard, type DealField, type Member, type Pipeline } from "../../src/components/pipeline/types";
 import { KpiRow } from "../../src/components/console/KpiCard";
@@ -147,7 +148,7 @@ export default function PipelinesPage() {
   if (loading || !user) return <PortalLoading />;
 
   return (
-    <DashboardShell user={user} features={features} signOut={signOut}>
+    <CrmShell user={user} features={features} signOut={signOut}>
       <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold text-[var(--nx-text)]">Sales pipeline</h1>
@@ -230,6 +231,9 @@ export default function PipelinesPage() {
           </select>
         )}
       </div>
+
+      {view !== "reports" && <SavedViews filters={filters} pipelineId={pipelineId} role={user.role} onError={setErr}
+        onApply={(next, nextPipeline) => { setFilters(next); if (nextPipeline && nextPipeline !== pipelineId && pipelines.some((p) => p.id === nextPipeline)) { setBoard(null); setPipelineId(nextPipeline); } }} />}
 
       {err && <p role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{err}</p>}
       <div id="pipeline-view-content" role="tabpanel" aria-labelledby={`pipeline-${view}-tab`} aria-busy={view === "reports" ? reportLoading : boardLoading} className="min-w-0">
@@ -323,7 +327,7 @@ export default function PipelinesPage() {
             setShowSettings(false);
           }} />
       )}
-    </DashboardShell>
+    </CrmShell>
   );
 }
 

@@ -170,6 +170,8 @@ export interface CustomRoleRules {
   numberIds?: string[];
   signReplies?: boolean;
   sessionHours?: number | null;
+  /** ADR-173: all | team | own | none; missing = usual for the base role. */
+  crmScope?: string | null;
 }
 
 export async function getAuthContext(

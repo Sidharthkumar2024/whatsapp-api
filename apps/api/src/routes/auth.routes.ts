@@ -1032,7 +1032,9 @@ router.get(
       res.json({
         success: true,
         data: {
-          user: toPublicUser(user), features, products, productAccess,
+          user: toPublicUser(user), products, productAccess,
+          // A role without CRM access sees no CRM pages (ADR-173).
+          features: req.customRole?.crmScope === "none" ? { ...features, crm: false } : features,
           // Custom role rules (ADR-073) so the app can hide what this member can't use.
           access: req.customRole ?? null,
           // Set when the partner that sold this account is paused: reads work, changes are refused.

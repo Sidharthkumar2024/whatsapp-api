@@ -8,6 +8,7 @@ vi.mock("../services/agentTask.service", () => ({
   TASK_PRIORITIES: ["LOW", "MEDIUM", "HIGH"], TASK_STATUSES: ["TODO", "IN_PROGRESS", "DONE"],
   getTask: mocks.getTask, deleteTask: mocks.deleteTask,
   listTasks: vi.fn(), createTask: vi.fn(), setStatus: vi.fn(), updateTask: vi.fn(),
+  taskViewer: () => undefined, addTaskComment: vi.fn(), listTaskComments: vi.fn(),
 }));
 vi.mock("../middleware/auth", () => ({
   requireAuth: (req: { tenantId: string; userId: string }, _res: unknown, next: () => void) => { req.tenantId = "workspace-a"; req.userId = "manager-a"; next(); },
@@ -40,8 +41,8 @@ describe("Team Tasks deletion response", () => {
     const response = await fetch(`${origin}/api/v1/agent-tasks/task-a`, { method: "DELETE" });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ success: true, data: { id: "task-a" } });
-    expect(mocks.getTask).toHaveBeenCalledWith("workspace-a", "task-a");
-    expect(mocks.deleteTask).toHaveBeenCalledWith("workspace-a", "task-a");
+    expect(mocks.getTask).toHaveBeenCalledWith("workspace-a", "task-a", undefined);
+    expect(mocks.deleteTask).toHaveBeenCalledWith("workspace-a", "task-a", undefined);
     expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "workspace-a", userId: "manager-a", action: "DELETE", resourceId: "task-a" }));
   });
 });

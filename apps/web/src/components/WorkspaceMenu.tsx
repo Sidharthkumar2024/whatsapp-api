@@ -93,8 +93,8 @@ function MenuEditor({groups,initial,save,close}:{groups:Group[];initial:Preferen
   const rows=arrange(groups,draft);
   const presets = [
     ["Support", ["Conversations","Overview","AI & Automation"]],
-    ["Sales", ["Audience & CRM","Conversations","Overview"]],
-    ["Marketing", ["Marketing","Ads & growth","Audience & CRM"]],
+    ["Sales", ["CRM","Conversations","Overview"]],
+    ["Marketing", ["Marketing","Ads & growth","Audience"]],
   ] as const;
   return <dialog ref={dialog} aria-label="Customise menu" onCancel={close} className="m-auto w-[min(94vw,580px)] rounded-2xl bg-white text-slate-900 shadow-2xl backdrop:bg-black/45">
     <div className="flex max-h-[85dvh] flex-col text-sm">

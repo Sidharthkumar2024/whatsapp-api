@@ -14,6 +14,7 @@
 import { auditAfter } from "../middleware/auditAfter";
 import { Router, Response, NextFunction } from "express";
 import { z } from "zod";
+import { prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
 import {
   requireAuth,
@@ -28,6 +29,7 @@ import {
   transitionFollowUpTask,
 } from "../services/followUpTask.service";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
+import { dealScope } from "../services/crmAccess.service";
 
 const router = Router();
 router.use(requireAuth, requireTenantScope);
@@ -104,6 +106,10 @@ router.post(
       // assigneeId in the body is silently overridden to self.
       // BUSINESS_ADMIN / TEAM_LEAD pick freely.
       const assigneeId = pin ?? body.assigneeId ?? req.userId!;
+
+      if (body.leadId && !(await prisma.lead.findFirst({ where: { id: body.leadId, tenantId: req.tenantId!, ...dealScope(req) }, select: { id: true } }))) {
+        throw new ApiError(ErrorCodes.NOT_FOUND, 404, "Deal not found.");
+      }
 
       const task = await createFollowUpTask({
         tenantId: req.tenantId!,

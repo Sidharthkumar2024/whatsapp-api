@@ -6,6 +6,7 @@ import {
   requireTenantScope,
   RequestWithAuth,
 } from "../middleware/auth";
+import { dealScope } from "../services/crmAccess.service";
 import { requirePermission } from "../middleware/rbac";
 import { getContactTimeline } from "../services/cdpTimeline.service";
 
@@ -25,7 +26,7 @@ router.get(
   async (req: RequestWithAuth, res: Response, next: NextFunction) => {
     try {
       const { limit } = timelineSchema.parse(req.query);
-      const data = await getContactTimeline(req.tenantId!, req.params.id, limit ?? 50);
+      const data = await getContactTimeline(req.tenantId!, req.params.id, limit ?? 50, dealScope(req));
       res.json({ success: true, data });
     } catch (err) {
       next(err);

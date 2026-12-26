@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { Building2, Plus, Search } from "lucide-react";
 import { CompanyForm } from "../../src/components/crm/CompanyForm";
 import type { CompanyRow, Paged } from "../../src/components/crm/types";
-import { DashboardShell } from "../../src/components/DashboardShell";
+import { CrmShell } from "../../src/components/crm/CrmShell";
 import { inr } from "../../src/components/pipeline/types";
 import { PortalLoading } from "../../src/components/PortalLoading";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -45,7 +45,7 @@ export default function CompaniesPage() {
   const pages = data ? Math.max(1, Math.ceil(data.total / data.limit)) : 1;
 
   return (
-    <DashboardShell user={user} features={features} signOut={signOut}>
+    <CrmShell user={user} features={features} signOut={signOut}>
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-[var(--nx-text)]">Companies</h1>
@@ -94,6 +94,6 @@ export default function CompaniesPage() {
         </>
       )}
       {adding && <CompanyForm onClose={() => setAdding(false)} onSaved={(id) => router.push(`/companies/${id}`)} />}
-    </DashboardShell>
+    </CrmShell>
   );
 }

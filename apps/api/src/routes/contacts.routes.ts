@@ -14,6 +14,7 @@ import { requireExportAllowed, requirePermission } from "../middleware/rbac";
 import { redisRateLimit } from "../middleware/redisRateLimit";
 import { isMaskedValue } from "../middleware/privacy";
 import { logAudit, extractRequestMeta } from "../services/audit.service";
+import { dealScope } from "../services/crmAccess.service";
 import { assertContactQuota } from "../services/quota.service";
 import { dispatchFlowTriggers, tagsAdded } from "../services/flow/flowTrigger.service";
 import { LEAD_SOURCES } from "../services/contactSegment.service";
@@ -335,7 +336,7 @@ router.get(
       const contact = await prisma.contact.findFirst({
         where: { id: req.params.id, tenantId: req.tenantId },
         include: {
-          leads: { orderBy: { createdAt: "desc" }, take: 10 },
+          leads: { where: { tenantId: req.tenantId, ...(req.userRole === "AGENT" ? {} : dealScope(req)) }, orderBy: { createdAt: "desc" }, take: 10 },
           conversations: {
             where: {
               tenantId: req.tenantId,

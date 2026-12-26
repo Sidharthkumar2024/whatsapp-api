@@ -192,6 +192,8 @@ import adminPartnerHealthRoutes from "./routes/admin-partner-health.routes";
 import adminTrialsRoutes from "./routes/admin-trials.routes";
 import inboxSettingsRoutes from "./routes/inbox-settings.routes";
 import { pipelinesRouter, dealsRouter } from "./routes/pipelines.routes";
+import crmRoutes from "./routes/crm.routes";
+import quotationsRoutes, { publicQuotationsRouter } from "./routes/quotations.routes";
 import companiesRoutes from "./routes/companies.routes";
 import publicPortalStatusRoutes from "./routes/public-portal-status.routes";
 import adminPartnerApplicationRoutes, { publicPartnerApplicationRouter } from "./routes/partner-applications.routes";
@@ -541,6 +543,8 @@ app.use("/api/v1/conversations", conversationsRoutes);
 app.use("/api/v1/inbox-settings", inboxSettingsRoutes);
 app.use("/api/v1/pipelines", pipelinesRouter);
 app.use("/api/v1/deals", dealsRouter);
+app.use("/api/v1/crm", crmRoutes);
+app.use("/api/v1/quotations", quotationsRoutes);
 app.use("/api/v1/companies", companiesRoutes);
 app.use("/api/v1/whatsapp", whatsappRoutes);
 app.use("/api/v1/whatsapp-calls", whatsAppCallsRoutes);
@@ -663,6 +667,8 @@ const webchatLimiter = redisRateLimit({
   max: 120,
 });
 app.use("/api/v1/public/webchat", webchatLimiter, publicWebchatRoutes);
+// Customer links to quotations: 60 requests per IP per minute.
+app.use("/api/v1/public/quotations", redisRateLimit({ name: "public-quotations", windowMs: 60 * 1000, max: 60 }), publicQuotationsRouter);
 app.use("/api/v1/public", publicProposalRoutes);
 app.use("/api/v1/partner/whitelabel", whitelabelRoutes);
 app.use("/api/v1/partner/review-requests", partnerReviewRequestsRoutes);

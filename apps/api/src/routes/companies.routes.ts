@@ -2,7 +2,7 @@
 // Companies   /api/v1/companies
 //   A business the team sells to, with its people (contacts) and deals.
 // Reads need CONTACT_READ, edits LEAD_UPDATE, deleting TEAM_MANAGE. Agents see
-// every company, but only the deals assigned to them.
+// every company, but only the deals their role allows (crmAccess.service).
 // ============================================================================
 
 import { Router, Response, NextFunction } from "express";
@@ -11,17 +11,18 @@ import { prisma, Prisma } from "@nexaflow/db";
 import { ApiError, ErrorCodes, Permissions } from "@nexaflow/shared";
 import { requireAuth, requireTenantScope, RequestWithAuth } from "../middleware/auth";
 import { requirePermission } from "../middleware/rbac";
+import { dealScope, requireCrmAccess } from "../services/crmAccess.service";
 import { requireFeature } from "../services/features.service";
 import { extractRequestMeta, logAudit } from "../services/audit.service";
 
 const router = Router();
-router.use(requireAuth, requireTenantScope, requireFeature("crm"));
+router.use(requireAuth, requireTenantScope, requireFeature("crm"), requireCrmAccess);
 
 const read = requirePermission(Permissions.CONTACT_READ);
 const write = requirePermission(Permissions.LEAD_UPDATE);
 const manage = requirePermission(Permissions.TEAM_MANAGE);
 
-const ownDeals = (req: RequestWithAuth): Prisma.LeadWhereInput => (req.userRole === "AGENT" ? { assigneeId: req.userId ?? "" } : {});
+const ownDeals = dealScope;
 
 /** Empty text clears a field. */
 const text = (max: number) => z.string().trim().max(max).transform((v) => v || null).nullable();

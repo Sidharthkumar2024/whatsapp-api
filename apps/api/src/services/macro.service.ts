@@ -17,6 +17,7 @@ export const MACRO_ACTION_TYPES = [
   "RESOLVE",
   "SNOOZE",
   "REOPEN",
+  "CREATE_TASK",
 ] as const;
 export type MacroActionType = (typeof MACRO_ACTION_TYPES)[number];
 

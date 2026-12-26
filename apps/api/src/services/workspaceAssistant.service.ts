@@ -10,6 +10,8 @@ import { Permissions, RolePermissions, UserRole, type Permission } from "@nexafl
 import { hasConfiguredAiClient, runTenantLlmJson } from "./ai.service";
 import { addDays, localDateOf, zonedToUtc } from "./bookingSlots";
 import { conversationScopeConditions, isChatRestricted, type ChatAccess } from "./conversationAccess";
+import type { CustomRoleRules } from "../lib/redis";
+import { dealScope } from "./crmAccess.service";
 import { getUserFeatures } from "./features.service";
 
 export const ASSISTANT_INTENTS = ["call_list", "waiting_chats", "appointments", "today_summary", "campaign_results", "make_image", "draft", "help"] as const;
@@ -146,6 +148,7 @@ async function answerFor(actor: AssistantActor, message: string, language: Assis
 
   const chatAllowed = can(actor, Permissions.CONVERSATION_READ);
   const contactsAllowed = can(actor, Permissions.CONTACT_READ);
+  const deals = dealScope({ userRole: actor.userRole, userId, customRole: actor.access as CustomRoleRules | null });
   const taskWhere: Prisma.FollowUpTaskWhereInput = { tenantId, status: "PENDING", dueAt: { lt: end }, ...(own ? { assigneeId: userId } : {}) };
   const unreadWhere: Prisma.ConversationWhereInput = {
     tenantId, contact: { whatsappBlockedAt: null },
@@ -205,7 +208,7 @@ async function answerFor(actor: AssistantActor, message: string, language: Assis
   if (intent === "today_summary") {
     const [chats, leads, bookings, tasks] = await Promise.all([
       chatAllowed ? prisma.conversation.count({ where: { tenantId, AND: scope, lastMessageAt: { gte: start, lt: end } } }) : 0,
-      contactsAllowed && features.crm ? prisma.lead.count({ where: { tenantId, createdAt: { gte: start, lt: end }, ...(own ? { assigneeId: userId } : {}) } }) : 0,
+      contactsAllowed && features.crm ? prisma.lead.count({ where: { tenantId, createdAt: { gte: start, lt: end }, ...(own ? { assigneeId: userId } : {}), ...deals } }) : 0,
       contactsAllowed && features.appointments ? prisma.appointment.count({ where: bookedWhere }) : 0,
       chatAllowed ? prisma.followUpTask.count({ where: taskWhere }) : 0,
     ]);
@@ -226,7 +229,7 @@ async function answerFor(actor: AssistantActor, message: string, language: Assis
       orderBy: { createdAt: "desc" }, take: 20, select: { createdAt: true, conversation: { select: { contact: contactPick } } },
     }) : [],
     contactsAllowed && features.crm ? prisma.lead.findMany({
-      where: { tenantId, status: OPEN_LEADS, ...(own ? { assigneeId: userId } : {}), OR: [{ followUpDueAt: { lt: end } }, { followUpPriority: "high" }, { status: "NEW", createdAt: { gte: new Date(now.getTime() - 3 * 86_400_000) } }] },
+      where: { tenantId, status: OPEN_LEADS, ...(own ? { assigneeId: userId } : {}), ...deals, OR: [{ followUpDueAt: { lt: end } }, { followUpPriority: "high" }, { status: "NEW", createdAt: { gte: new Date(now.getTime() - 3 * 86_400_000) } }] },
       orderBy: [{ value: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }], take: 30, select: { title: true, followUpDueAt: true, contact: contactPick },
     }) : [],
     waiting(), booked(),

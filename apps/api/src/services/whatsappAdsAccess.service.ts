@@ -11,7 +11,7 @@ export interface WhatsAppAdsScope { tenantId: string; userId: string }
 export async function whatsappAdsActor(scope: WhatsAppAdsScope, mode: "read" | "manage" | "export" = "read", db: Prisma.TransactionClient = prisma) {
   const actor = await db.user.findFirst({
     where: { id: scope.userId, tenantId: scope.tenantId, status: "ACTIVE", tenant: { status: "ACTIVE", OR: [{ parentTenantId: null }, { parentTenant: { status: "ACTIVE" } }] } },
-    select: { role: true, assignedTeamId: true, customRole: { select: { tenantId: true, permissions: true, chatScope: true, numberIds: true, maskPhone: true, allowExport: true } } },
+    select: { role: true, assignedTeamId: true, customRole: { select: { tenantId: true, permissions: true, chatScope: true, numberIds: true, maskPhone: true, allowExport: true, crmScope: true } } },
   });
   const has = (permission: Permission) => Boolean(actor && RolePermissions[actor.role as UserRole]?.includes(permission) &&
     (!actor.customRole || actor.customRole.tenantId === scope.tenantId && actor.customRole.permissions.includes(permission)));
@@ -25,7 +25,7 @@ export async function whatsappAdsActor(scope: WhatsAppAdsScope, mode: "read" | "
   const access: ChatAccess | null = actor.customRole ? { chatScope: actor.customRole.chatScope === "assigned" ? "assigned" : actor.customRole.chatScope === "team" ? "team" : "all",
     teamId: actor.assignedTeamId, numberIds: actor.customRole.numberIds } : null;
   return { ...actor, access, features, canManage: has(Permissions.META_ADS_MANAGE), canCreateFlow: has(Permissions.FLOW_PUBLISH) && features.flows,
-    canExport: actor.customRole?.allowExport !== false, canReadDeals: features.crm && has(Permissions.CONTACT_READ),
+    canExport: actor.customRole?.allowExport !== false, canReadDeals: features.crm && has(Permissions.CONTACT_READ) && (actor.customRole?.crmScope ?? "all") === "all",
     conditions: conversationScopeConditions(actor.role, scope.userId, access) };
 }
 export type WhatsAppAdsActor = Awaited<ReturnType<typeof whatsappAdsActor>>;

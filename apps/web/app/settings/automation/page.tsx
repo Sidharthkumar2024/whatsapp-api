@@ -4,6 +4,7 @@
 // actions through the workspace's inbound WhatsApp automation runner.
 
 import { FormEvent, useEffect, useRef, useState } from "react";
+import type { WorkType } from "../../../src/components/crm/TaskComposer";
 import { PortalLoading } from "../../../src/components/PortalLoading";
 import { FlaskConical, Pencil, Plus, Power, Tag, Trash2, X } from "lucide-react";
 import { Permissions, RolePermissions } from "@nexaflow/shared";
@@ -20,7 +21,8 @@ type ActionType =
   | "ADD_PRIVATE_NOTE"
   | "RESOLVE"
   | "SNOOZE"
-  | "REOPEN";
+  | "REOPEN"
+  | "CREATE_TASK";
 type Operator =
   | "EQUALS"
   | "NOT_EQUALS"
@@ -86,6 +88,7 @@ const ACTION_TYPES: ActionType[] = [
   "RESOLVE",
   "SNOOZE",
   "REOPEN",
+  "CREATE_TASK",
 ];
 const VALUELESS_OPS: Operator[] = ["IS_PRESENT", "IS_NOT_PRESENT"];
 const VALUELESS_ACTIONS: ActionType[] = ["RESOLVE", "REOPEN"];
@@ -112,6 +115,7 @@ export default function AutomationPage() {
     required: true,
     roles: ["BUSINESS_ADMIN", "TEAM_LEAD"],
   });
+  const [workTypes, setWorkTypes] = useState<WorkType[]>([]);
   const [items, setItems] = useState<Rule[]>([]);
   const [labelPresets, setLabelPresets] = useState<LabelPreset[]>([]);
   const [presetsUnavailable, setPresetsUnavailable] = useState(false);
@@ -136,6 +140,7 @@ export default function AutomationPage() {
       const [rules, presets] = await Promise.allSettled([
         api.get<Rule[]>("/api/v1/automation-rules"),
         api.get<LabelPreset[]>("/api/v1/automation-rules/label-presets"),
+        api.get<WorkType[]>("/api/v1/crm/work-types").then(setWorkTypes).catch(() => undefined),
       ]);
       if (rules.status === "rejected") throw rules.reason;
       setItems(rules.value);
@@ -487,7 +492,7 @@ export default function AutomationPage() {
                   <span className="w-5 text-right text-xs text-[var(--nx-muted)]">{i + 1}.</span>
                   <select
                     value={a.type}
-                    onChange={(e) => setAct(i, { type: e.target.value as ActionType })}
+                    onChange={(e) => setAct(i, { type: e.target.value as ActionType, ...((e.target.value === "CREATE_TASK") !== (a.type === "CREATE_TASK") ? { value: "" } : {}) })}
                     className="nx-workspace-field nx-workspace-select min-h-10 w-full min-w-0 rounded-xl"
                   >
                     {ACTION_TYPES.map((t) => (
@@ -496,7 +501,18 @@ export default function AutomationPage() {
                       </option>
                     ))}
                   </select>
-                  {!VALUELESS_ACTIONS.includes(a.type) && (
+                  {a.type === "CREATE_TASK" ? (
+                    <select
+                      required
+                      aria-label="Kind of work"
+                      value={a.value}
+                      onChange={(e) => setAct(i, { value: e.target.value })}
+                      className="nx-workspace-field nx-workspace-select min-h-10 w-full min-w-0 rounded-xl"
+                    >
+                      <option value="">Choose the kind of work</option>
+                      {workTypes.map((row) => <option key={row.id} value={row.id}>{row.name}{row.team ? ` · ${row.team.name}` : ""}</option>)}
+                    </select>
+                  ) : !VALUELESS_ACTIONS.includes(a.type) && (
                     <input
                       value={a.value}
                       onChange={(e) => setAct(i, { value: e.target.value })}
