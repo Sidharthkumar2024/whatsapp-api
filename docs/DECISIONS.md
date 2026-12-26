@@ -3729,6 +3729,20 @@ page while the button sits at the bottom, so nobody saw it.
   connection, no permission, rate limit, no network) stops the run, because every remaining template would fail the same way.
 - One run sends at most 100, Meta's hourly limit for new templates on one WhatsApp account.
 
+## ADR-166: Real names for Messenger and Instagram contacts
+
+**Date**: 2026-12-26
+
+**Problem.** Meta's message webhook carries only an ID, so the inbox showed "facebook:<page>:<id>" as the customer's name.
+
+**Decision.** New contacts start as "Messenger contact" or "Instagram contact". After the message is saved,
+`fillSocialContactName` asks Meta for the name with the connected account's own token, inside the same workspace, and refreshes the
+inbox. It is not awaited, so Meta's webhook still gets its answer at once. A failure keeps the label and the next message tries again.
+
+**Rules.** Only a label or the raw ID is replaced, never a name the team typed. The raw ID stays the contact's key.
+
+---
+
 ## ADR-165: One success popup for every connected account
 
 **Date**: 2026-12-26

@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConversationChannel, prisma } from "@nexaflow/db";
 vi.mock("./routing.service", () => ({ pickNextAgent: async () => null }));
+// No real call to Meta from tests.
+vi.mock("./socialContactName.service", () => ({ SOCIAL_CONTACT_LABEL: { FACEBOOK: "Messenger contact", INSTAGRAM: "Instagram contact" }, fillSocialContactName: vi.fn() }));
 const events = vi.hoisted(() => ({ emit: vi.fn() }));
 vi.mock("../lib/realtime", () => ({ emitToConversation: events.emit }));
 import { ingestInboundChannelMessage } from "./channelIngest.service";

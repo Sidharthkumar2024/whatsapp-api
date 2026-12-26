@@ -11,6 +11,7 @@ import { emitToConversation } from "../lib/realtime";
 import { pickNextAgent } from "./routing.service";
 import { createHash } from "node:crypto";
 import { createNativeAiReplyOutbox } from "./nativeAiReplyOutbox.service";
+import { fillSocialContactName, SOCIAL_CONTACT_LABEL } from "./socialContactName.service";
 
 // =====================================================================
 // Omnichannel inbound ingestion (T-042). The single seam every
@@ -87,7 +88,8 @@ export async function ingestInboundChannelMessage(input: IngestInput): Promise<I
       ? `webchat:${createHash("sha256").update(JSON.stringify([input.tenantId, input.externalId, input.clientMessageId])).digest("hex")}` : null;
   const key = channelContactKey(input.channel, input.externalId, social ? input.receivingAccountId : undefined);
   const telegramConsent = input.channel === "TELEGRAM" ? input.telegramConsent : undefined;
-  const name = input.displayName?.trim() || key;
+  const metaChannel = input.channel === ConversationChannel.FACEBOOK || input.channel === ConversationChannel.INSTAGRAM ? input.channel : null;
+  const name = input.displayName?.trim() || (metaChannel ? SOCIAL_CONTACT_LABEL[metaChannel] : key);
   const now = new Date();
   const persist = () => prisma.$transaction(async tx => {
     // Serialize first-contact and active-thread creation across deliveries/processes.
@@ -151,6 +153,9 @@ export async function ingestInboundChannelMessage(input: IngestInput): Promise<I
   if (!result.duplicate) {
     emitToConversation(input.tenantId, result.conversationId, "message:received", { conversationId: result.conversationId, messageId: result.messageId });
     emitToConversation(input.tenantId, result.conversationId, "conversation:updated", { conversationId: result.conversationId });
+    // Not awaited: Meta must get its answer without waiting for a profile lookup.
+    if (metaChannel) void fillSocialContactName({ tenantId: input.tenantId, channel: metaChannel, accountId: input.receivingAccountId!, externalId: input.externalId,
+      contactId: result.contactId, conversationId: result.conversationId });
   }
   return result;
 }

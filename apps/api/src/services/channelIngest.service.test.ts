@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   msgCreate: vi.fn(),
   pickNextAgent: vi.fn(),
   emitToConversation: vi.fn(),
+  fillName: vi.fn(),
 }));
 
 vi.mock("@nexaflow/db", async (importOriginal) => {
@@ -33,6 +34,7 @@ vi.mock("../lib/realtime", () => ({
   emitToConversation: mocks.emitToConversation,
 }));
 vi.mock("./routing.service", () => ({ pickNextAgent: mocks.pickNextAgent }));
+vi.mock("./socialContactName.service", () => ({ SOCIAL_CONTACT_LABEL: { FACEBOOK: "Messenger contact", INSTAGRAM: "Instagram contact" }, fillSocialContactName: mocks.fillName }));
 
 import { ConversationChannel } from "@nexaflow/db";
 import {
@@ -115,6 +117,16 @@ describe("ingestInboundChannelMessage", () => {
       "conversation:updated",
       { conversationId: "conv1" },
     );
+  });
+
+  it("labels a new Messenger contact and asks for the name once, not on a replay", async () => {
+    const event = { tenantId: "t1", channel: ConversationChannel.FACEBOOK, externalId: "USER", receivingAccountId: "PAGE", providerMessageId: "mid-1", text: "hi" };
+    await ingestInboundChannelMessage(event);
+    expect(mocks.contactUpsert.mock.calls[0][0].create).toMatchObject({ name: "Messenger contact", phoneNumber: "facebook:PAGE:USER" });
+    expect(mocks.fillName).toHaveBeenCalledWith({ tenantId: "t1", channel: "FACEBOOK", accountId: "PAGE", externalId: "USER", contactId: "c1", conversationId: "conv1" });
+    mocks.replay.mockResolvedValue({ id: "m1", conversation: { id: "conv1", tenantId: "t1", contactId: "c1", channel: "FACEBOOK", channelUserId: "USER" } });
+    await ingestInboundChannelMessage(event);
+    expect(mocks.fillName).toHaveBeenCalledTimes(1);
   });
 
   it("reuses an existing active conversation instead of creating one", async () => {

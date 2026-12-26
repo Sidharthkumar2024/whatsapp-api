@@ -1,7 +1,7 @@
 "use client";
 
 import { startWhatsAppCall, useWhatsAppCallsEnabled } from "../lib/whatsappCallUi";
-import { isUsernameOnly, phoneLabel } from "../lib/contactIdentity";
+import { contactDisplayName, isUsernameOnly, phoneLabel } from "../lib/contactIdentity";
 import { visibleMetaInboxChannels } from "../lib/metaPublicAvailability";
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type SetStateAction } from "react";
@@ -1826,12 +1826,12 @@ export function WhatsAppInbox({
                     className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-semibold text-white"
                     style={{ backgroundColor: avatarColor(c.contact.id) }}
                   >
-                    {initials(c.contact.name)}
+                    {initials(contactDisplayName(c.contact))}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center justify-between gap-2">
                       <span className="truncate text-sm font-semibold">
-                        {c.contact.name}
+                        {contactDisplayName(c.contact)}
                       </span>
                       <span className="flex shrink-0 items-center gap-2 text-[11px] text-[#667781] dark:text-[#8696a0]">
                         {c.lastMessageAt && <time dateTime={c.lastMessageAt} title={`${fmtDay(c.lastMessageAt)} · ${fmtTime(c.lastMessageAt)}`}>{fmtListTime(c.lastMessageAt, listNow)}</time>}
@@ -1905,11 +1905,11 @@ export function WhatsAppInbox({
                   backgroundColor: avatarColor(selectedConvo.contact.id),
                 }}
               >
-                {initials(selectedConvo.contact.name)}
+                {initials(contactDisplayName(selectedConvo.contact))}
               </span>
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-semibold">
-                  {selectedConvo.contact.name}
+                  {contactDisplayName(selectedConvo.contact)}
                 </div>
                 <div className="truncate text-xs text-[#667781] dark:text-[#8696a0]">
                   {phoneLabel(selectedConvo.contact.phoneNumber, selectedConvo.contact.whatsappUsername)}
@@ -2605,10 +2605,10 @@ export function WhatsAppInbox({
               className="grid h-20 w-20 place-items-center rounded-full text-2xl font-semibold text-white"
               style={{ backgroundColor: avatarColor(selectedConvo.contact.id) }}
             >
-              {initials(selectedConvo.contact.name)}
+              {initials(contactDisplayName(selectedConvo.contact))}
             </span>
-            <p className="mt-2 text-base font-medium">
-              {selectedConvo.contact.name}
+            <p className="mt-2 max-w-full break-words text-center text-base font-medium">
+              {contactDisplayName(selectedConvo.contact)}
             </p>
             <p className="text-sm text-[#667781] dark:text-[#8696a0]">
               {phoneLabel(selectedConvo.contact.phoneNumber, selectedConvo.contact.whatsappUsername)}
@@ -2953,7 +2953,7 @@ export function WhatsAppInbox({
           userName={user.name}
           contactId={selectedConvo.contact.id}
           conversationId={selectedConvo.id}
-          contextLabel={selectedConvo.contact.name}
+          contextLabel={contactDisplayName(selectedConvo.contact)}
           onClose={() => setShowFollowUp(false)}
           onCreated={() => setShowFollowUp(false)}
         />

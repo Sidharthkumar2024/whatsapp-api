@@ -1869,3 +1869,18 @@ test("A username customer can be asked for a phone number and blocked", async ({
     { path: "block", body: { blocked: true } },
   ]);
 });
+
+test("A Messenger contact Meta has not named yet never shows its raw ID", async ({ page, baseURL }) => {
+  await mockInbox(page, baseURL!);
+  const rawId = "facebook:1000000000001:2000000000002";
+  await page.route("**/api/v1/conversations?*", route => route.request().method() !== "GET" ? route.fallback() : route.fulfill({
+    headers: { "Access-Control-Allow-Origin": new URL(baseURL!).origin, "Access-Control-Allow-Credentials": "true" },
+    json: { success: true, data: [{ ...conversation("facebook-thread", rawId, 1), channel: "FACEBOOK", contact: { id: "contact-raw", name: rawId, phoneNumber: rawId } }] },
+  }));
+  await page.goto("/inbox");
+  const row = page.getByRole("button", { name: /Facebook Messenger account/ }).first();
+  await expect(row).toBeVisible();
+  await row.click();
+  await expect(page.getByText("Facebook Messenger account").nth(1)).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("facebook:1000");
+});
