@@ -3,7 +3,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Card, IconButton, PageHeader, Screen } from "../../src/components/ui";
+import { Card, PageHeader, Screen } from "../../src/components/ui";
 import { API_BASE, authSession, type AuthUser } from "../../src/lib/api";
 import { PARTNER_APP_BRAND } from "../../src/lib/appBrand";
 import { mobileWorkspaceDestinations, resolveWorkspaceOrigin } from "../../src/lib/workspaceWebLinks";
@@ -30,8 +30,7 @@ function AccountWorkspace({ user }: { user: AuthUser }) {
     catch { if (current()) setNotice("Could not open the browser. Try again or open your workspace on another device."); }
   }
   return <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]} edges={["top"]}>
-    <Screen>
-      <View style={styles.back}><IconButton icon="arrow-back" label="Back to Inbox" onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)/inbox")} /></View>
+    <Screen edges={["left", "right"]}>
       <PageHeader title="Web workspace & help" subtitle="Advanced management tools open in your browser." />
       <Card><Text style={[styles.title, { color: colors.text }]}>A separate browser sign-in</Text><Text style={[styles.body, { color: colors.textMuted }]}>These are web tools, not native editors. Sign in separately and check the workspace shown in your browser. Access and provider readiness are checked there. Your app session and tokens are never added to these links.</Text></Card>
       {notice && <Text accessibilityRole="alert" style={[styles.body, { color: colors.danger }]}>{notice}</Text>}
@@ -42,7 +41,7 @@ function AccountWorkspace({ user }: { user: AuthUser }) {
   </SafeAreaView>;
 }
 const styles = StyleSheet.create({
-  safe: { flex: 1 }, back: { alignSelf: "flex-start" }, copy: { flex: 1, minWidth: 0, gap: space.xs },
+  safe: { flex: 1 }, copy: { flex: 1, minWidth: 0, gap: space.xs },
   link: { flexDirection: "row", alignItems: "center", gap: space.md, padding: space.md, minHeight: 84, borderRadius: 16, borderWidth: 1 },
   title: { fontSize: 16, fontWeight: "700" }, body: { fontSize: 14, lineHeight: 21 },
 });

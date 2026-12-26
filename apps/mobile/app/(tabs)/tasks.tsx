@@ -1,8 +1,8 @@
 import { useCallback, useRef, useState } from "react";
-import { Redirect, useFocusEffect, useRouter } from "expo-router";
+import { Redirect, useFocusEffect } from "expo-router";
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Badge, Card, ErrorBanner, IconButton, PageHeader, PrimaryButton, StateView } from "../../src/components/ui";
+import { Badge, Card, ErrorBanner, PageHeader, PrimaryButton, StateView } from "../../src/components/ui";
 import { canViewAssignedAgentTasks } from "../../src/lib/agentTasks";
 import { api, ApiClientError } from "../../src/lib/api";
 import { useAuth } from "../../src/store/auth";
@@ -50,7 +50,6 @@ export default function AgentTasksScreen() {
 
 function AssignedTasks({ userId }: { userId: string }) {
   const colors = usePalette();
-  const router = useRouter();
   const [tasks, setTasks] = useState<AgentTask[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [operation, setOperation] = useState<Operation | null>(null);
@@ -105,13 +104,8 @@ function AssignedTasks({ userId }: { userId: string }) {
   });
 
   return (
-    <SafeAreaView style={[styles.screen, { backgroundColor: colors.background }]}>
+    <SafeAreaView edges={["top", "left", "right"]} style={[styles.screen, { backgroundColor: colors.background }]}>
       <View style={styles.header}>
-        <IconButton
-          icon="arrow-back"
-          label="Back to inbox"
-          onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)/inbox")}
-        />
         <View style={styles.heading}>
           <PageHeader title="My tasks" subtitle="Follow up on work assigned to you." />
         </View>

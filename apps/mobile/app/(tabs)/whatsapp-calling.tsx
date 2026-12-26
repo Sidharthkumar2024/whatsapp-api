@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import { useFocusEffect, useRouter } from "expo-router";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
-import { Card, IconButton, PageHeader, PrimaryButton, Screen } from "../../src/components/ui";
+import { Card, PageHeader, PrimaryButton, Screen } from "../../src/components/ui";
 import { callAccount, callRequest, type CallAccount } from "../../src/lib/callAccount";
 import { nativeCallingSupported } from "../../src/lib/callingPlatform";
 import { useAuth } from "../../src/store/auth";
@@ -46,8 +46,7 @@ function CallingAvailability({ account }: { account: CallAccount | null }) {
   }, [account, revision]));
   const unavailable = !supported || state === "disabled" || state === "unconfigured";
   const title = !account ? "Calling access restricted" : state === "checking" ? "Checking availability" : state === "error" ? "Availability not verified" : unavailable ? "Coming soon for this account or device" : "Incoming calls · Beta";
-  return <Screen>
-    <View style={styles.back}><IconButton icon="arrow-back" label="Back to Inbox" onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)/inbox")} /></View>
+  return <Screen edges={["top", "left", "right"]}>
     <PageHeader title="WhatsApp Calling" eyebrow="Beta" subtitle="Human voice calls through Meta WhatsApp." />
     <Card>
       <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={[styles.title, { color: colors.text }]}>{title}</Text>
@@ -73,4 +72,4 @@ function CallingAvailability({ account }: { account: CallAccount | null }) {
     </Card>
   </Screen>;
 }
-const styles = StyleSheet.create({ back: { alignSelf: "flex-start" }, title: { fontSize: 17, lineHeight: 23, fontWeight: "700" }, body: { fontSize: 14, lineHeight: 21, marginTop: space.sm, marginBottom: space.md } });
+const styles = StyleSheet.create({ title: { fontSize: 17, lineHeight: 23, fontWeight: "700" }, body: { fontSize: 14, lineHeight: 21, marginTop: space.sm, marginBottom: space.md } });

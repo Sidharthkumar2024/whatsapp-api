@@ -16,8 +16,8 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { ChatListSkeleton } from "../../src/components/kit/Skeleton";
 import { Avatar, SurfaceSheen } from "../../src/components/ui";
-import { canViewAssignedAgentTasks } from "../../src/lib/agentTasks";
 import { api, ApiClientError, authSession, type AuthUser } from "../../src/lib/api";
 import { availableInboxChannels, visibleInboxChannels, channelInfo, enabledInboxRows, inboxEndpoint, parseChannelAvailability, type ChannelAvailability, type InboxChannelFilter } from "../../src/lib/inboxChannels";
 import { createChannelRequestGuard } from "../../src/lib/channelRequestGuard";
@@ -188,7 +188,7 @@ function AccountInbox({ user }: { user: AuthUser }) {
   }
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+    <SafeAreaView edges={["top", "left", "right"]} style={[styles.safe, { backgroundColor: colors.background }]}>
       <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
         <SurfaceSheen rounded={0} />
         <View style={styles.brandRow}>
@@ -199,21 +199,6 @@ function AccountInbox({ user }: { user: AuthUser }) {
           </View>
         </View>
         <View style={styles.headerActions}>
-          {canViewAssignedAgentTasks(user) && (
-            <Pressable
-              accessibilityLabel="Open agent tasks"
-              accessibilityRole="button"
-              onPress={() => router.push("/(tabs)/tasks")}
-              style={({ pressed }) => [
-                styles.tasksButton,
-                { backgroundColor: colors.primarySoft },
-                pressed && styles.pressed,
-              ]}
-            >
-              <Ionicons name="checkbox-outline" color={colors.primaryStrong} size={16} />
-              <Text style={[styles.tasksLabel, { color: colors.primaryStrong }]}>Tasks</Text>
-            </Pressable>
-          )}
           <Pressable
             accessibilityLabel="Open account menu"
             accessibilityRole="button"
@@ -345,19 +330,15 @@ function AccountInbox({ user }: { user: AuthUser }) {
             </Pressable>
           );
         }}
-        ListEmptyComponent={
+        ListEmptyComponent={loading || searchPending ? <ChatListSkeleton label={searchPending ? "Searching chats…" : "Syncing chats…"} /> :
           <View style={styles.emptyState}>
-            {loading || searchPending ? (
-              <ActivityIndicator color={colors.primary} size="small" />
-            ) : (
               <View style={[styles.emptyIcon, { backgroundColor: colors.primarySoft }]}>
                 <Ionicons color={colors.primary} name={query ? "search-outline" : "chatbubbles-outline"} size={30} />
               </View>
-            )}
             <Text style={[styles.emptyTitle, { color: colors.text }]}>
-              {error ? "Chats could not load" : loading || searchPending ? searchPending ? "Searching chats…" : "Syncing chats…" : nextCursor ? "More chats are available" : query || filter === "UNREAD" ? "No matching chats" : "Your inbox is clear"}
+              {error ? "Chats could not load" : nextCursor ? "More chats are available" : query || filter === "UNREAD" ? "No matching chats" : "Your inbox is clear"}
             </Text>
-            {!loading && !searchPending && !error ? (
+            {!error ? (
               <Text style={[styles.emptyBody, { color: colors.textMuted }]}>{availability && !available.length ? "Channels are disabled for this account. Contact your administrator." : "Incoming conversations from enabled channels will appear here."}</Text>
             ) : null}
           </View>
@@ -430,8 +411,6 @@ const styles = StyleSheet.create({
   title: { fontSize: 24, lineHeight: 29, fontWeight: "800", letterSpacing: -0.4 },
   subtitle: { fontSize: 12, lineHeight: 16 },
   headerActions: { flexDirection: "row", alignItems: "center", gap: 8 },
-  tasksButton: { minHeight: 48, borderRadius: radius.pill, paddingHorizontal: 10, flexDirection: "row", alignItems: "center", gap: 4 },
-  tasksLabel: { fontSize: 12, fontWeight: "800" },
   profileButton: { minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center", borderRadius: radius.pill },
   pressed: { opacity: 0.72 },
   search: { minHeight: 48, marginHorizontal: 16, marginTop: 8, borderWidth: 1, borderRadius: radius.pill, paddingLeft: 14, paddingRight: 4, flexDirection: "row", alignItems: "center", gap: 9 },

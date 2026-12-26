@@ -11,7 +11,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, type Edge } from "react-native-safe-area-context";
 import { radius, shadow, space, usePalette } from "../theme";
 
 type IconName = ComponentProps<typeof Ionicons>["name"];
@@ -20,10 +20,12 @@ export function Screen({
   children,
   scroll = true,
   contentStyle,
+  edges = ["left", "right", "bottom"],
 }: {
   children: ReactNode;
   scroll?: boolean;
   contentStyle?: StyleProp<ViewStyle>;
+  edges?: Edge[];
 }) {
   const colors = usePalette();
   const content = scroll ? (
@@ -40,7 +42,7 @@ export function Screen({
   );
   return (
     <SafeAreaView
-      edges={["left", "right", "bottom"]}
+      edges={edges}
       style={[styles.flex, { backgroundColor: colors.background }]}
     >
       {content}

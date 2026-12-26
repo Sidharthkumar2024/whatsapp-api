@@ -19,7 +19,16 @@ export type AssistantLanguage = "en" | "hi";
 export interface AssistantActor { tenantId: string; userId: string; userRole: UserRole; access: (ChatAccess & { permissions: string[] }) | null }
 export interface AssistantItem { name: string; phoneNumber?: string; detail: string; href: string; at?: string }
 export interface AssistantGroup { title: string; items: AssistantItem[]; total: number; href: string }
-export interface AssistantAnswer { intent: AssistantIntent; reply: string; groups: AssistantGroup[]; prompt?: string }
+/** A figure shown as a tile. */
+export interface AssistantMetric { label: string; value: number; href: string }
+/** One broadcast's results, drawn as bars against the number sent. */
+export interface AssistantChartRow { label: string; href: string; values: { label: string; value: number }[] }
+export interface AssistantAnswer {
+  intent: AssistantIntent; reply: string; groups: AssistantGroup[]; prompt?: string;
+  metrics?: AssistantMetric[]; chart?: { title: string; rows: AssistantChartRow[] };
+  /** Questions worth asking next. */
+  next?: string[];
+}
 
 // Order matters: "make a Diwali offer image" is an image, not a draft.
 const RULES: Array<[AssistantIntent, RegExp]> = [
@@ -80,7 +89,9 @@ const WORDS = {
     image: "I can make this image. Check the wording, then press Create image.", draft: "I can draft this. Nothing is sent until you review it.",
     help: "Ask me whom to call today, who is waiting for a reply, today's appointments, how your broadcasts did, or tell me to write a message or make an image.",
     denied: "Your role does not include this. Ask your workspace admin for access.",
-    stats: (s: number, d: number, r: number) => `${s} sent, ${d} delivered, ${r} read`, chat: "Unread message", missedCall: "Missed call", value: "Value",
+    sent: "Sent", delivered: "Delivered", read: "Read", chats: "Active chats", newLeads: "New leads", visits: "Appointments left", followUps: "Open follow-ups",
+    ask: { call_list: "Whom should I call today?", waiting_chats: "Who is waiting for a reply?", appointments: "Today's appointments", today_summary: "How is today going?", campaign_results: "How did my broadcasts do?" },
+    chat: "Unread message", missedCall: "Missed call", value: "Value",
   },
   hi: {
     overdue: "जिनका समय निकल चुका है", due: "आज के follow-up", missed: "आज की missed WhatsApp calls", leads: "इन leads से बात करनी है", waiting: "जवाब का इंतज़ार कर रहे हैं", booked: "आज की booking", campaigns: "पिछले broadcast", today: "आज अब तक",
@@ -89,10 +100,12 @@ const WORDS = {
     bookedReply: (n: number) => n ? `आज ${n} appointment हैं।` : "आज कोई appointment बाकी नहीं है।",
     campaignReply: (n: number) => n ? `ये आपके पिछले ${n} broadcast हैं।` : "अभी तक कोई broadcast नहीं भेजा गया है।",
     summary: (chats: number, leads: number, booked: number, tasks: number) => `आज ${chats} chats चलीं, ${leads} नई leads आईं, ${booked} appointment हैं और ${tasks} follow-up बाकी हैं।`,
-    image: "मैं यह image बना सकता हूँ। शब्द देख लें, फिर Create image दबाएँ।", draft: "मैं इसे लिख सकता हूँ। आपके देखे बिना कुछ नहीं भेजा जाएगा।",
+    image: "मैं यह image बना सकती हूँ। शब्द देख लें, फिर Create image दबाएँ।", draft: "मैं इसे लिख सकती हूँ। आपके देखे बिना कुछ नहीं भेजा जाएगा।",
     help: "मुझसे पूछें: आज किसको call करना है, किसका जवाब बाकी है, आज की booking, broadcast कैसे रहे। मैसेज लिखने या image बनाने को भी कह सकते हैं।",
     denied: "यह आपके role में नहीं है। अपने workspace admin से access माँगें।",
-    stats: (s: number, d: number, r: number) => `${s} भेजे, ${d} पहुँचे, ${r} पढ़े गए`, chat: "बिना पढ़ा मैसेज", missedCall: "Missed call", value: "कीमत",
+    sent: "भेजे", delivered: "पहुँचे", read: "पढ़े गए", chats: "चल रही chats", newLeads: "नई leads", visits: "बाकी appointment", followUps: "बाकी follow-up",
+    ask: { call_list: "आज किसको call करना है?", waiting_chats: "किसका जवाब बाकी है?", appointments: "आज की booking दिखाओ", today_summary: "आज का हाल बताओ", campaign_results: "पिछले broadcast कैसे रहे?" },
+    chat: "बिना पढ़ा मैसेज", missedCall: "Missed call", value: "कीमत",
   },
 } as const;
 
@@ -101,6 +114,20 @@ const can = (actor: AssistantActor, permission: Permission) =>
 const day = (at: Date) => at.toISOString();
 
 export async function askAssistant(actor: AssistantActor, message: string, language: AssistantLanguage, timeZone: string, now = new Date()): Promise<AssistantAnswer> {
+  const features = await getUserFeatures(actor.tenantId, actor.userId);
+  const answer = await answerFor(actor, message, language, timeZone, now, features);
+  // Offer only questions this member's role and features can answer.
+  const chats = can(actor, Permissions.CONVERSATION_READ);
+  const allowed: Record<keyof (typeof WORDS)["en"]["ask"], boolean> = {
+    call_list: chats, waiting_chats: chats, today_summary: true,
+    appointments: features.appointments && can(actor, Permissions.CONTACT_READ),
+    campaign_results: features.campaigns && !isChatRestricted(actor.userRole, actor.access) && can(actor, Permissions.CAMPAIGN_CREATE),
+  };
+  const next = (Object.keys(allowed) as (keyof typeof allowed)[]).filter((key) => allowed[key] && key !== answer.intent).map((key) => WORDS[language].ask[key]);
+  return { ...answer, next };
+}
+
+async function answerFor(actor: AssistantActor, message: string, language: AssistantLanguage, timeZone: string, now: Date, features: Awaited<ReturnType<typeof getUserFeatures>>): Promise<AssistantAnswer> {
   const intent = await chooseIntent(actor.tenantId, message);
   const words = WORDS[language];
   const { tenantId, userId } = actor;
@@ -115,7 +142,6 @@ export async function askAssistant(actor: AssistantActor, message: string, langu
   const today = localDateOf(now, timeZone);
   const start = zonedToUtc(today, "00:00", timeZone);
   const end = zonedToUtc(addDays(today, 1), "00:00", timeZone);
-  const features = await getUserFeatures(tenantId, userId);
   const scope = conversationScopeConditions(actor.userRole, userId, actor.access);
 
   const chatAllowed = can(actor, Permissions.CONVERSATION_READ);
@@ -168,7 +194,13 @@ export async function askAssistant(actor: AssistantActor, message: string, langu
       where: { tenantId, startedAt: { not: null } }, orderBy: { startedAt: "desc" }, take: 5,
       select: { id: true, name: true, startedAt: true, sentCount: true, deliveredCount: true, readCount: true },
     });
-    return { intent, reply: words.campaignReply(rows.length), groups: clean([{ title: words.campaigns, total: rows.length, href: "/campaigns", items: rows.map((row) => ({ name: row.name, detail: words.stats(row.sentCount, row.deliveredCount, row.readCount), at: row.startedAt ? day(row.startedAt) : undefined, href: `/campaigns/${encodeURIComponent(row.id)}/report` })) }]) };
+    return {
+      intent, reply: words.campaignReply(rows.length), groups: [],
+      ...(rows.length ? { chart: { title: words.campaigns, rows: rows.map((row) => ({
+        label: row.name, href: `/campaigns/${encodeURIComponent(row.id)}/report`,
+        values: [{ label: words.sent, value: row.sentCount }, { label: words.delivered, value: row.deliveredCount }, { label: words.read, value: row.readCount }],
+      })) } } : {}),
+    };
   }
   if (intent === "today_summary") {
     const [chats, leads, bookings, tasks] = await Promise.all([
@@ -177,7 +209,13 @@ export async function askAssistant(actor: AssistantActor, message: string, langu
       contactsAllowed && features.appointments ? prisma.appointment.count({ where: bookedWhere }) : 0,
       chatAllowed ? prisma.followUpTask.count({ where: taskWhere }) : 0,
     ]);
-    return { intent, reply: words.summary(chats, leads, bookings, tasks), groups: clean([await waiting(), await booked()]) };
+    const metrics: AssistantMetric[] = [
+      ...(chatAllowed ? [{ label: words.chats, value: chats, href: inbox }] : []),
+      ...(contactsAllowed && features.crm ? [{ label: words.newLeads, value: leads, href: pages.leads }] : []),
+      ...(contactsAllowed && features.appointments ? [{ label: words.visits, value: bookings, href: pages.appointments }] : []),
+      ...(chatAllowed ? [{ label: words.followUps, value: tasks, href: pages.tasks }] : []),
+    ];
+    return { intent, reply: words.summary(chats, leads, bookings, tasks), metrics, groups: clean([await waiting(), await booked()]) };
   }
 
   // call_list: one person appears once, in the most urgent group they belong to.

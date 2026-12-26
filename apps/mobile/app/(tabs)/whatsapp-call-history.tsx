@@ -11,7 +11,7 @@ const empty: WhatsAppHistoryFilters = { numberId: "", status: "", from: "", to: 
 const endpoint = "/api/v1/whatsapp-calls";
 export default function WhatsAppCallHistoryScreen() {
   const user = useAuth(state => state.user), account = callAccount(user), colors = usePalette();
-  if (!account) return <Screen><PageHeader title="WhatsApp call history" /><Card><Text style={{ color: colors.text }}>Your role does not have access to WhatsApp call history.</Text></Card></Screen>;
+  if (!account) return <Screen edges={["top", "left", "right", "bottom"]}><PageHeader title="WhatsApp call history" /><Card><Text style={{ color: colors.text }}>Your role does not have access to WhatsApp call history.</Text></Card></Screen>;
   return <CallHistory key={account.key} account={account} />;
 }
 
@@ -47,7 +47,7 @@ function CallHistory({ account }: { account: CallAccount }) {
   };
   const choice = (key: string, label: string, selected: boolean, onPress: () => void) => <Pressable key={key} accessibilityRole="button" accessibilityState={{ selected, disabled: loading }} disabled={loading} onPress={onPress} style={[styles.choice, { backgroundColor: selected ? colors.primarySoft : colors.surface, borderColor: selected ? colors.primary : colors.border }]}><Text style={{ color: selected ? colors.primaryStrong : colors.text, fontSize: 13, fontWeight: "600" }}>{label}</Text></Pressable>;
 
-  return <Screen>
+  return <Screen edges={["top", "left", "right", "bottom"]}>
     <View style={styles.back}><IconButton icon="arrow-back" label="Back to WhatsApp Calling" onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)/whatsapp-calling")} /></View>
     <PageHeader title="WhatsApp call history" eyebrow="Incoming calls · Beta" subtitle="Recorded calls on numbers and conversations you can access." />
     <Card muted><Text style={[styles.body, { color: colors.textMuted }]}>Reading history does not open your microphone or start a call. Times and inclusive date filters use {timezone}. Android call audio remains foreground-only.</Text></Card>

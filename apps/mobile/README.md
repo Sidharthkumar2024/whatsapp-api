@@ -17,9 +17,12 @@ JWT/RBAC boundary.
   WhatsApp, Instagram, Messenger and website chat are separate filters; unknown
   or disabled channels do not expose reply tools. Telegram is not implemented;
   its server availability no longer disables the supported native channels.
-- Agents and team leads can open **Tasks** from the Inbox to see their own assigned
+- Agents and team leads can open the **Tasks** tab to see their own assigned
   work, refresh the list, and update task status. Managers create and assign tasks
   in the web workspace.
+- A bottom tab bar opens Chats, Tasks (agents and team leads), Vani, Calls and More.
+  **Vani** answers questions about the member's own chats, follow-ups, bookings and
+  broadcasts. It only reads; it never sends or changes anything.
 - Text replies, delivery ticks, emoji composer, long-press reply/reaction/copy
   actions and AI reply suggestions.
 - Gallery, camera, image preview, video and document sharing through the

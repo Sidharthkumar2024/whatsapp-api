@@ -14,7 +14,12 @@ import { platformAppHref } from "../lib/platformOrigins";
 import { AI_DRAFT_EVENT } from "./AiCommandBar";
 
 interface Item { name: string; phoneNumber?: string; detail: string; href: string; at?: string }
-interface Answer { intent: string; reply: string; prompt?: string; groups: Array<{ title: string; total: number; href: string; items: Item[] }> }
+interface Answer {
+  intent: string; reply: string; prompt?: string; groups: Array<{ title: string; total: number; href: string; items: Item[] }>;
+  metrics?: Array<{ label: string; value: number; href: string }>;
+  chart?: { title: string; rows: Array<{ label: string; href: string; values: Array<{ label: string; value: number }> }> };
+  next?: string[];
+}
 type Language = "hi" | "en";
 interface Recognition {
   lang: string; interimResults: boolean; continuous: boolean;
@@ -188,6 +193,42 @@ export function WorkspaceAssistant({ canDraft }: { canDraft: boolean }) {
               )}
               {error && <p role="alert" className="rounded-lg border border-[var(--nx-danger-border)] bg-[var(--nx-danger-surface)] px-3 py-2 text-sm text-[var(--nx-danger-text)]">{error}</p>}
               {answer && <p className="text-base font-medium leading-relaxed">{answer.reply}</p>}
+              {answer?.metrics && answer.metrics.length > 0 && (
+                <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {answer.metrics.map((metric) => (
+                    <li key={metric.label}>
+                      <Link href={platformAppHref(metric.href)} onClick={() => setOpen(false)} className={`block h-full rounded-xl border border-[var(--nx-border)] px-3 py-2.5 hover:bg-[var(--nx-surface-raised)] ${focusRing}`}>
+                        <span className="block text-2xl font-semibold tabular-nums">{metric.value.toLocaleString("en-IN")}</span>
+                        <span className="block text-xs text-[var(--nx-muted)]">{metric.label}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {answer?.chart && (
+                <section aria-label={answer.chart.title}>
+                  <h3 className="mb-2 text-sm font-semibold">{answer.chart.title}</h3>
+                  <ul className="space-y-3">
+                    {answer.chart.rows.map((row) => {
+                      const most = Math.max(1, ...row.values.map((item) => item.value));
+                      return (
+                        <li key={row.href} className="rounded-xl border border-[var(--nx-border)] p-3">
+                          <Link href={platformAppHref(row.href)} onClick={() => setOpen(false)} className={`mb-2 flex items-center justify-between gap-2 rounded text-sm font-medium hover:underline ${focusRing}`}><span className="min-w-0 truncate">{row.label}</span><ArrowRight aria-hidden="true" className="size-3.5 shrink-0" /></Link>
+                          <dl className="space-y-1.5">
+                            {row.values.map((item) => (
+                              <div key={item.label} className="grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-center gap-2 text-xs">
+                                <dt className="text-[var(--nx-muted)]">{item.label}</dt>
+                                <dd aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-[var(--nx-surface-raised)]"><span className="nx-vani-bar block h-full rounded-full bg-[#1b8f5f]" style={{ width: `${(item.value / most) * 100}%` }} /></dd>
+                                <dd className="min-w-14 text-end font-medium tabular-nums">{item.value.toLocaleString("en-IN")}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              )}
               {answer?.groups.map((group) => (
                 <section key={group.title} aria-label={group.title}>
                   <div className="mb-2 flex items-center justify-between gap-3">
@@ -228,7 +269,12 @@ export function WorkspaceAssistant({ canDraft }: { canDraft: boolean }) {
                   </figure>}
                 </div>
               )}
-              {busy && <p role="status" className="flex items-center gap-2 text-sm text-[var(--nx-muted)]"><Loader2 aria-hidden="true" className="size-4 motion-safe:animate-spin" />{language === "hi" ? "देख रहा हूँ…" : "Checking…"}</p>}
+              {answer?.next && answer.next.length > 0 && !busy && (
+                <div role="group" aria-label={language === "hi" ? "आगे पूछें" : "Ask next"} className="flex flex-wrap gap-2 border-t border-[var(--nx-border)] pt-3">
+                  {answer.next.map((item) => <button key={item} type="button" onClick={() => { setQuestion(item); void ask(item); }} className={`min-h-9 rounded-full border border-[var(--nx-border)] px-3 text-start text-xs font-medium hover:bg-[var(--nx-surface-raised)] ${focusRing}`}>{item}</button>)}
+                </div>
+              )}
+              {busy && <p role="status" className="flex items-center gap-2 text-sm text-[var(--nx-muted)]"><Loader2 aria-hidden="true" className="size-4 motion-safe:animate-spin" />{language === "hi" ? "देख रही हूँ…" : "Checking…"}</p>}
             </div>
 
             <form onSubmit={(event: FormEvent) => { event.preventDefault(); void ask(question); }} className="flex items-center gap-2 border-t border-[var(--nx-border)] p-3">
@@ -241,7 +287,7 @@ export function WorkspaceAssistant({ canDraft }: { canDraft: boolean }) {
               )}
               <label className="sr-only" htmlFor="assistant-question">Your question</label>
               <input id="assistant-question" ref={field} value={question} maxLength={500} autoComplete="off" onChange={(event) => setQuestion(event.target.value)}
-                placeholder={listening ? (language === "hi" ? "सुन रहा हूँ…" : "Listening…") : language === "hi" ? "अपना सवाल लिखें" : "Type your question"} className="nx-workspace-field min-h-11 min-w-0 flex-1 rounded-xl px-3 text-sm" />
+                placeholder={listening ? (language === "hi" ? "सुन रही हूँ…" : "Listening…") : language === "hi" ? "अपना सवाल लिखें" : "Type your question"} className="nx-workspace-field min-h-11 min-w-0 flex-1 rounded-xl px-3 text-sm" />
               <button type="submit" aria-label="Ask" disabled={busy || question.trim().length < 2} className="nx-workspace-button min-h-11 w-11 justify-center px-0 disabled:opacity-50"><Send aria-hidden="true" className="size-4" /></button>
             </form>
           </section>

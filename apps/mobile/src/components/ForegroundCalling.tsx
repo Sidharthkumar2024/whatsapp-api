@@ -147,7 +147,7 @@ function AccountCalling({ account }: { account: CallAccount }) {
   const ringing = calls.filter(call => canAnswerNativeCall(call, clock) && !dismissedIds.includes(call.id));
   const current = calls.find(call => call.id === selected);
   return <>
-    <Pressable accessibilityRole="button" accessibilityLabel="Open WhatsApp calls" onPress={() => setOpen(true)} style={[styles.pill, { bottom: insets.bottom + 78, backgroundColor: colors.elevated, borderColor: colors.border }]}><Text style={{ color: colors.text, fontWeight: "700" }}>☎ {phase === "connected" ? "Call connected" : "WhatsApp Calling · Beta"}{ringing.length ? ` · ${ringing.length} incoming` : ""}</Text></Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel="Open WhatsApp calls" onPress={() => setOpen(true)} style={[styles.pill, { bottom: insets.bottom + 92, backgroundColor: colors.elevated, borderColor: colors.border }]}><Text style={{ color: colors.text, fontWeight: "700" }}>☎ {phase === "connected" ? "Call connected" : "WhatsApp Calling · Beta"}{ringing.length ? ` · ${ringing.length} incoming` : ""}</Text></Pressable>
     <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
       <View style={[styles.backdrop, { backgroundColor: colors.overlay, paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}><View accessibilityViewIsModal style={[styles.panel, { backgroundColor: colors.surface, borderColor: colors.border }]}>
         <View style={styles.heading}><Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>WhatsApp Calling · Beta</Text><CallButton title="Close" action={() => setOpen(false)} /></View>

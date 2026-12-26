@@ -3846,3 +3846,15 @@ name only.
 
 **Limits.** Saving checks the format, not the provider account: the first real connection proves the keys. Feature switches
 (calling, repeat broadcasts) stay in the server settings. PAN and TAN are not stored.
+
+## ADR-170: App tab bar and Vani, and visual answers in Vani
+
+- **Date**: 2026-12-26
+- **Status**: Accepted
+- **Context**: The owner asked us to improve the app with ExpoKit and the web with OpenUI. The app had no tab bar, so Calls, Tasks and help were hidden in menus, and Vani was missing. Vani's web answers were plain lists.
+- **Decision**:
+  - ExpoKit (MIT) is copied in, not installed. We adapted its floating tab bar and loading placeholders into `apps/mobile/src/components/kit`, with the licence beside them. They use our palette, so partner colours still apply, and follow the reduce-motion setting. They need no new native library.
+  - The app has five tabs: Chats, Tasks (agents and team leads only), Vani, Calls and More.
+  - OpenUI is not installed. It lets the model write the interface, which conflicts with ADR-130: the model only picks the question, and customer data never reaches it. Its core package also runs an install script that reports usage to its makers. We took the idea instead: the server returns typed figures, bars and next questions, and our own components draw them on web and app.
+  - Suggested next questions are limited to what the member's role and features allow.
+- **Consequences**: Broadcast results moved from `groups` to `chart` in the assistant answer. The app reads answers from an older server without the new fields. The new app screens reach phones only with a new build.

@@ -68,4 +68,22 @@ describe("workspace assistant", () => {
     expect((await askAssistant(admin, "zzz qqq", "en", "UTC", now)).intent).toBe("help");
     expect(m.llm.mock.calls[0][0].prompt).toBe("<request>zzz qqq</request>");
   });
+
+  it("shows the day as figures and broadcasts as bars, and suggests only what the member may ask", async () => {
+    m.count.mockResolvedValue(4);
+    m.campaigns.mockResolvedValue([{ id: "c1", name: "Diwali", startedAt: now, sentCount: 100, deliveredCount: 90, readCount: 40 }]);
+    const today = await askAssistant(admin, "How is today going?", "en", "UTC", now);
+    expect(today.metrics).toHaveLength(4);
+    expect(today.metrics?.every((metric) => metric.value === 4)).toBe(true);
+    expect(today.next).not.toContain("How is today going?");
+    const results = await askAssistant(admin, "how did my broadcasts do", "en", "UTC", now);
+    expect(results.chart?.rows[0].values.map((value) => value.value)).toEqual([100, 90, 40]);
+    const agent = await askAssistant({ ...admin, userRole: UserRole.AGENT }, "zzz", "en", "UTC", now);
+    expect(agent.next).not.toContain("How did my broadcasts do?");
+    expect(agent.next?.length).toBeGreaterThan(0);
+    m.features.mockResolvedValue({ crm: false, appointments: false, campaigns: false, aiStudio: false });
+    const small = await askAssistant(admin, "How is today going?", "en", "UTC", now);
+    expect(small.metrics?.map((metric) => metric.label)).toEqual(["Active chats", "Open follow-ups"]);
+    expect(small.next).toEqual(["Whom should I call today?", "Who is waiting for a reply?"]);
+  });
 });
